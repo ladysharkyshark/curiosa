@@ -40,6 +40,11 @@ impl Fetch for Fake {
                 "/away" => to("https://evil.test/"),
                 "/forever" => to("/forever"),
                 "/gone" => Response { status: 404, ..Response::default() },
+                "/picture-for-the-site" => {
+                    let referer = request.headers.iter().find(|header| header.name == "referer");
+                    let fine = referer.is_some_and(|h| h.value == "https://www.example.com/");
+                    Response { status: if fine { 200 } else { 403 }, ..Response::default() }
+                }
                 "/slow" => std::future::pending().await,
                 _ => Response {
                     status: 200,
@@ -209,6 +214,14 @@ async fn images_only_come_from_media_hosts() {
     let evil = plugin.image("https://evil.test/1.jpg").await;
     assert!(matches!(evil, Err(RequestError::NotAllowed(_))));
     assert_eq!(fake.all.load(Relaxed), 2);
+}
+
+/// PornHub's picture servers refuse others.
+#[tokio::test]
+async fn images_say_which_site_shows_them() {
+    let (plugin, _) = load().await;
+    let picture = plugin.image("https://a.examplecdn.com/picture-for-the-site").await;
+    assert_eq!(picture, Ok(vec![]));
 }
 
 /// The app runs calls as tasks of their own.

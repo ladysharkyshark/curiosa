@@ -295,11 +295,17 @@ impl Plugin {
 
     /// Downloads a thumbnail or avatar.
     pub async fn image(&self, url: &str) -> Result<Vec<u8>, RequestError> {
-        let accept = "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5";
+        // No AVIF, because the app cannot decode it, and servers send the first type that they have.
+        let accept = "image/webp,image/png,image/*;q=0.8,*/*;q=0.5";
+        let mut headers = vec![Header { name: "accept".into(), value: accept.into() }];
+        // Some servers refuse pictures without it. As in a browser, it only names the site.
+        if let Some(host) = self.info.site_hosts.iter().find(|host| !host.starts_with('*')) {
+            headers.push(Header { name: "referer".into(), value: format!("https://{host}/") });
+        }
         let request = http::Request {
             method: Method::Get,
             url: self.media.check(url)?,
-            headers: vec![Header { name: "accept".into(), value: accept.into() }],
+            headers,
             body: vec![],
             cookies: Cookies::default(),
         };
