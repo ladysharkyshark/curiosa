@@ -37,6 +37,7 @@ impl Hosts {
     }
 
     /// The addresses of the hosts. For `*.example.com`, the one of `example.com`.
+    #[cfg(target_os = "linux")]
     pub fn addresses(&self) -> Vec<String> {
         self.0.iter().map(|pattern| format!("https://{}/", pattern.host)).collect()
     }

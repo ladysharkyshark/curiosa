@@ -2,7 +2,7 @@
 //!
 //! A plugin's `tests/site.json` names a video and a creator that the saved pages have, and says which
 //! file answers which addresses: the first one whose `url` is the start of the address. Everything
-//! else is a 404.
+//! else is a 404. Those with `"login": true` only answer someone who is logged in.
 
 mod common;
 
@@ -16,7 +16,7 @@ use curiosa_core::types::{
     ChosenFilter, CreatorItem, Error, Features, Link, Query, RequestError, Sort, VideoItem,
     VideoPage,
 };
-use curiosa_core::{CallError, Fetch, Plugin, Request, Response, Runtime};
+use curiosa_core::{CallError, Cookie, Cookies, Engine, Fetch, Plugin, Request, Response, Runtime};
 use futures_util::future::join_all;
 use serde_json::Value;
 use tokio::sync::{Mutex, MutexGuard};
@@ -41,6 +41,8 @@ enum Mood {
 
 struct Page {
     url: String,
+    /// Only for someone who is logged in.
+    login: bool,
     body: String,
 }
 
@@ -55,7 +57,9 @@ impl Fetch for Saved {
         &self,
         request: Request,
     ) -> Pin<Box<dyn Future<Output = Result<Response, RequestError>> + Send + '_>> {
-        let page = self.pages.iter().find(|page| request.url.as_str().starts_with(&page.url));
+        let logged_in = request.cookies.header(&request.url).contains("test-login=1");
+        let mut pages = self.pages.iter().filter(|page| logged_in || !page.login);
+        let page = pages.find(|page| request.url.as_str().starts_with(&page.url));
         self.requests.lock().unwrap().push(request.url);
         let page = page.map(|page| page.body.as_str());
         let (status, body) = match (*self.mood.lock().unwrap(), page) {
@@ -86,6 +90,7 @@ enum List {
     Home,
     Search,
     Creator,
+    Favourites,
 }
 
 struct Site {
@@ -116,6 +121,7 @@ impl Site {
             (List::Home, Features::HOME),
             (List::Search, Features::SEARCH),
             (List::Creator, Features::CREATORS),
+            (List::Favourites, Features::FAVOURITES),
         ];
         lists.into_iter().filter(|(_, feature)| self.has(*feature)).map(|(list, _)| list)
     }
@@ -125,7 +131,36 @@ impl Site {
             List::Home => self.plugin.home(cursor).await,
             List::Search => self.plugin.search(query("a"), cursor).await,
             List::Creator => self.plugin.creator_videos(self.creator.0.clone(), cursor).await,
+            List::Favourites => self.with_login("1").favourites(cursor).await,
         }
+    }
+
+    /// The plugin for someone with a login, which the site only accepts if it is `1`.
+    fn with_login(&self, value: &str) -> Plugin {
+        let cookies = self.plugin.info().site_hosts.iter().map(|host| Cookie {
+            name: "test-login".into(),
+            value: value.into(),
+            domain: host.trim_start_matches("*.").into(),
+            host_only: false,
+            path: "/".into(),
+            expires: None,
+        });
+        self.plugin.logged_in(Cookies::of(&cookies.collect::<Vec<_>>(), Engine::Firefox))
+    }
+
+    /// Calls everything that needs a login.
+    async fn call_account(&self, plugin: &Plugin) -> Vec<(&'static str, Result<(), CallError>)> {
+        let mut results = Vec::new();
+        if self.has(Features::ACCOUNT) {
+            results.push(("account", plugin.account().await.map(drop)));
+        }
+        if self.has(Features::FAVOURITES) {
+            results.push(("favourites", plugin.favourites(None).await.map(drop)));
+        }
+        if self.has(Features::SUBSCRIPTIONS) {
+            results.push(("subscriptions", plugin.subscriptions(None).await.map(drop)));
+        }
+        results
     }
 
     /// Calls everything that the plugin says it can do.
@@ -137,6 +172,8 @@ impl Site {
                 List::Home => "home",
                 List::Search => "search",
                 List::Creator => "creator_videos",
+                // Below, with the rest of the account.
+                List::Favourites => continue,
             };
             results.push((name, self.list(list, None).await.map(drop)));
         }
@@ -146,6 +183,7 @@ impl Site {
         if self.has(Features::COMMENTS) {
             results.push(("comments", plugin.comments(video.clone(), None).await.map(drop)));
         }
+        results.extend(self.call_account(&self.with_login("1")).await);
         results
     }
 }
@@ -179,6 +217,7 @@ async fn load(runtime: &Runtime, folder: PathBuf) -> Site {
     let pair = |value: &Value| (text(&value["id"]), text(&value["url"]));
     let page = |page: &Value| Page {
         url: text(&page["url"]),
+        login: page["login"] == true,
         body: text(&page["before"]) + &read(&text(&page["file"])) + &text(&page["after"]),
     };
     let saved = Arc::new(Saved {
@@ -257,6 +296,9 @@ async fn describes_itself() {
         let filters: HashSet<_> = info.filters.iter().map(|filter| &filter.id).collect();
         assert_eq!(filters.len(), info.filters.len());
         assert!(info.filters.iter().all(|filter| !filter.options.is_empty()));
+        // The app can only tell whether a login works by asking who it is.
+        let needs = Features::FAVOURITES | Features::SUBSCRIPTIONS | Features::NEEDS_ACCOUNT;
+        assert!(site.has(Features::ACCOUNT) || !info.features.intersects(needs));
         assert!(site.requests().is_empty());
     }
 }
@@ -333,6 +375,47 @@ async fn shows_a_creator_and_comments() {
 }
 
 #[tokio::test]
+async fn shows_an_account() {
+    for site in sites().await.iter().filter(|site| site.has(Features::ACCOUNT)) {
+        let plugin = site.with_login("1");
+        check_text(&plugin.account().await.unwrap().name);
+        if site.has(Features::SUBSCRIPTIONS) {
+            let (mut cursor, mut ids) = (None, HashSet::new());
+            for page in 0.. {
+                assert!(page < 10, "the subscriptions never end");
+                let page = plugin.subscriptions(cursor.clone()).await.unwrap();
+                for creator in page.items {
+                    check_creator(&creator);
+                    assert!(ids.insert(creator.id.clone()), "{} is there twice", creator.id);
+                    if site.has(Features::CREATORS) {
+                        site.requests();
+                        let _ = plugin.creator(creator.id.clone()).await;
+                        assert!(!site.requests().is_empty(), "refuses {}", creator.id);
+                    }
+                }
+                assert!(page.next.is_none() || page.next != cursor);
+                cursor = page.next;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            assert!(!ids.is_empty());
+        }
+    }
+}
+
+/// Otherwise the app would keep a login that stopped working, and show an empty list.
+#[tokio::test]
+async fn notices_when_nobody_is_logged_in() {
+    for site in sites().await.iter() {
+        for (name, result) in site.call_account(&site.with_login("old")).await {
+            let noticed = matches!(result, Err(CallError::Site(Error::LoginRequired)));
+            assert!(noticed, "{}: {name}: {result:?}", site.folder);
+        }
+    }
+}
+
+#[tokio::test]
 async fn recognises_only_its_own_addresses() {
     for site in sites().await.iter() {
         let ((video, video_url), (creator, creator_url)) = (&site.video, &site.creator);
@@ -392,6 +475,10 @@ async fn refuses_broken_ids_and_cursors() {
             for list in site.lists() {
                 let page = site.list(list, Some(cursor.into())).await;
                 assert!(refused(page.map(drop)), "{list:?} from {cursor:?}");
+            }
+            if site.has(Features::SUBSCRIPTIONS) {
+                let page = site.with_login("1").subscriptions(Some(cursor.into())).await;
+                assert!(refused(page.map(drop)), "subscriptions from {cursor:?}");
             }
         }
         assert!(site.requests().is_empty());
