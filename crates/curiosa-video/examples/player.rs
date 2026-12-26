@@ -28,11 +28,12 @@ enum Message {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let uri = |source: String| {
+    let uri = |source: String| -> Result<_, Box<dyn std::error::Error>> {
         if source.contains("://") {
             return Ok(source);
         }
-        std::fs::canonicalize(source).map(|path| format!("file://{}", path.display()))
+        let path = std::fs::canonicalize(source)?;
+        Ok(gstreamer::glib::filename_to_uri(path, None)?.to_string())
     };
     let mut sources = std::env::args().skip(1);
     let video = uri(sources.next().ok_or("Give a file or URL to play")?)?;

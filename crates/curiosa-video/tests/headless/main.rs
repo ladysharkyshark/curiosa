@@ -38,6 +38,8 @@ const TESTS: &[(&str, Test)] = &[
     ("subtitle_file", |videos| exits("subtitle_file", videos)),
     ("missing_subtitle_file", |videos| exits("missing_subtitle_file", videos)),
     ("missing_file", missing_file),
+    ("retry", |videos| exits("retry", videos)),
+    ("early_speed", |videos| exits("early_speed", videos)),
     ("resize", |videos| exits("resize", videos)),
     ("resize_while_loading", resize_while_loading),
     ("create_and_drop", |videos| exits("create_and_drop", videos)),

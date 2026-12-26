@@ -112,9 +112,10 @@ pub enum Event {
     State(State),
     /// The length of the video is known, or changed.
     Duration(Duration),
-    /// This much of the buffer is full, in percent.
+    /// This much of the buffer is full, in percent. Below 100, the video waits.
     Buffering(u8),
-    /// The last [`Video::seek`] or [`Video::set_speed`] did not work, because this video cannot.
+    /// The last [`Video::seek`] or [`Video::set_speed`] did not work, because this video cannot. It
+    /// keeps the speed that it had.
     NotSeekable,
     /// [`Video::subtitle_tracks`] changed.
     SubtitleTracks,
@@ -122,12 +123,13 @@ pub enum Event {
     Subtitle,
     /// The subtitles from a separate file could not be loaded. The video plays without them.
     SubtitlesFailed(Error),
-    /// Playback stopped.
+    /// Playback stopped, and the state is now [`State::Failed`].
     Error(Error),
 }
 
 /// Where the decoded frames are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Memory {
     /// In GPU memory that the compositor uses directly.
     DmaBuf,
@@ -137,7 +139,11 @@ pub enum Memory {
 
 /// A video from a file or the internet.
 ///
-/// It loads once the widget for it is visible, and stops when it is dropped.
+/// It loads once the widget for it is visible, and stops when it is dropped. Dropping it waits until
+/// GStreamer has stopped.
+///
+/// The methods return immediately, and what they lead to is reported by [`Self::events`]. They can be
+/// called at any time: before the video has loaded, they apply as soon as it has.
 pub struct Video {
     player: Arc<Player>,
     bus: Option<JoinHandle<()>>,
@@ -162,6 +168,8 @@ struct Control {
     /// Whether the app wants it to play.
     playing: bool,
     speed: f64,
+    /// The speed that GStreamer plays at. It only changes with a seek.
+    applied_speed: f64,
     /// Whether there is a picture, so that seeking works.
     loaded: bool,
     /// Whether the video cannot be paused, because it is live. Then it cannot buffer either.
@@ -203,13 +211,24 @@ const CLOSE: &str = "curiosa-close";
 impl Video {
     /// Prepares the video at a URI, such as `https://…` or `file:///…`. It starts out paused.
     ///
-    /// Problems with the address or the video itself are reported as an [`Event::Error`] later.
+    /// The path in a `file` URI needs escapes for some characters, such as `%25` for `%`. GLib's
+    /// `filename_to_uri` makes one from a path.
+    ///
+    /// # Errors
+    ///
+    /// If GStreamer or a plugin that every video needs is missing. Problems with the address or the
+    /// video itself are reported as an [`Event::Error`] later.
     pub fn new(uri: &str) -> Result<Self, Error> {
         Self::create(uri, None)
     }
 
     /// The same as [`Self::new`], with subtitles from another URI, such as an SRT or WebVTT file.
     /// They are one of the [`Self::subtitle_tracks`], and also start out hidden.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`Self::new`]. Problems with the subtitles are reported as an
+    /// [`Event::SubtitlesFailed`] later.
     pub fn with_subtitles(uri: &str, subtitles: &str) -> Result<Self, Error> {
         Self::create(uri, Some(subtitles))
     }
@@ -249,6 +268,7 @@ impl Video {
                 failed_window: None,
                 playing: false,
                 speed: 1.0,
+                applied_speed: 1.0,
                 loaded: false,
                 live: false,
                 buffering: false,
@@ -317,6 +337,7 @@ impl Video {
         control.playing = playing;
         if playing {
             control.failed = false;
+            control.failed_window = None;
             if control.ended {
                 control.ended = false;
                 control.next_seek = Some(Duration::ZERO);
@@ -327,7 +348,9 @@ impl Video {
         self.player.report_state(&mut control);
     }
 
-    /// Goes to a position. If several calls follow each other quickly, some are skipped.
+    /// Goes to a position. The picture is exactly from there, not from the nearest key frame.
+    ///
+    /// If several calls follow each other quickly, some are skipped.
     pub fn seek(&self, position: Duration) {
         let mut control = self.player.control();
         control.ended = false;
@@ -341,15 +364,7 @@ impl Video {
     /// Speeds outside of 0.1 to 10 are changed to the nearest one that works.
     pub fn set_speed(&self, speed: f64) {
         let mut control = self.player.control();
-        let speed = if speed.is_nan() { 1.0 } else { speed.clamp(0.1, 10.0) };
-        if control.speed == speed {
-            return;
-        }
-        control.speed = speed;
-        // GStreamer changes the speed as a part of seeking.
-        if control.loaded && control.next_seek.is_none() {
-            control.next_seek = Some(self.player.position(&control));
-        }
+        control.speed = if speed.is_nan() { 1.0 } else { speed.clamp(0.1, 10.0) };
         self.player.continue_seek(&mut control);
     }
 
@@ -420,12 +435,13 @@ impl Video {
         Some((get("width")?, get("height")?))
     }
 
-    /// The subtitles that the video offers.
+    /// The subtitles that the video offers. They are known some time after loading, and
+    /// [`Event::SubtitleTracks`] tells when they change.
     pub fn subtitle_tracks(&self) -> Vec<SubtitleTrack> {
         self.player.subtitles().tracks.clone()
     }
 
-    /// Shows the track with this ID, or none.
+    /// Shows the track with this [`SubtitleTrack::id`], or none.
     pub fn set_subtitles(&self, id: Option<&str>) {
         let position = self.position();
         let mut new_line = false;
@@ -475,7 +491,8 @@ impl Video {
         Some((line.text.clone(), playing.then(|| left.div_f64(speed))))
     }
 
-    /// Reports what happens to the video. Only one subscription per video gets the events.
+    /// Reports what happens to the video. Only one subscription per video gets the events. If nobody
+    /// listens, only the last 64 are kept.
     pub fn events(&self) -> iced::Subscription<Event> {
         iced::Subscription::run_with(
             Source { id: self.player.id, player: Arc::downgrade(&self.player) },
@@ -633,7 +650,12 @@ impl Player {
         if control.closed || !control.loaded || control.seeking.is_some() {
             return;
         }
-        let Some(position) = control.next_seek.take() else { return };
+        // GStreamer changes the speed as a part of seeking.
+        let position = match control.next_seek.take() {
+            Some(position) => position,
+            None if control.speed != control.applied_speed => self.position(control),
+            None => return,
+        };
         // Before the seek, because the next line can arrive during it.
         self.subtitles().line = None;
         let result = self.pipeline.seek(
@@ -645,8 +667,14 @@ impl Player {
             gst::ClockTime::NONE,
         );
         match result {
-            Ok(()) => control.seeking = Some(position),
-            Err(_) => self.emit(Event::NotSeekable),
+            Ok(()) => {
+                control.seeking = Some(position);
+                control.applied_speed = control.speed;
+            }
+            Err(_) => {
+                control.speed = control.applied_speed;
+                self.emit(Event::NotSeekable);
+            }
         }
     }
 
@@ -747,6 +775,7 @@ impl Player {
                     let position = self.position(&control);
                     control.stop();
                     control.failed = true;
+                    self.subtitles().stop();
                     // For when the app tries again.
                     control.next_seek = (!position.is_zero()).then_some(position);
                     let _ = self.pipeline.set_state(gst::State::Null);
@@ -846,12 +875,7 @@ impl Player {
             control.stop();
             let _ = self.pipeline.set_state(gst::State::Null);
         }
-        {
-            let mut subtitles = self.subtitles();
-            subtitles.line = None;
-            subtitles.selected.clear();
-            subtitles.requested = false;
-        }
+        self.subtitles().stop();
         self.pipeline.set_property("video-sink", &sink);
         stage.show();
         control.screen = Some(Screen { window, stage, sink, area, visible: true });
@@ -894,6 +918,7 @@ impl Control {
         self.buffering = false;
         self.ended = false;
         self.seeking = None;
+        self.applied_speed = 1.0;
     }
 }
 

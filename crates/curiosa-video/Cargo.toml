@@ -6,6 +6,10 @@ rust-version = "1.101"
 description = "Zero-copy video for Iced on Wayland, with GStreamer"
 repository = "https://github.com/ladysharkyshark/curiosa"
 license = "Apache-2.0"
+readme = "README.md"
+keywords = ["iced", "video", "gstreamer", "wayland", "player"]
+categories = ["gui", "multimedia::video"]
+# Not yet.
 publish = false
 
 [lints]

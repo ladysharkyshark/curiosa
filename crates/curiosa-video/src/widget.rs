@@ -9,6 +9,9 @@ use crate::{Element, Renderer, State, Video};
 
 /// Shows a [`Video`]. It fills the space it gets, with black bars if the shapes differ.
 ///
+/// It is black while the video loads and after it failed. What is drawn after it, such as the next
+/// layer of a `stack`, appears on top.
+///
 /// A video can only be in one place at a time. If it is in several, the last one counts.
 pub fn video(video: &Video) -> VideoView<'_> {
     VideoView { video, width: Length::Fill, height: Length::Fill, app_scale: 1.0, subtitles: true }
@@ -69,15 +72,16 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for VideoView<'_> {
         &mut self,
         _tree: &mut Tree,
         event: &iced::Event,
-        _layout: Layout<'_>,
+        layout: Layout<'_>,
         _cursor: mouse::Cursor,
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         // Black changes to the picture, also in an app that does not listen to the events.
         if let iced::Event::Window(window::Event::RedrawRequested(_)) = event
+            && layout.bounds().intersects(viewport) // Otherwise it does not load.
             && self.video.state() == State::Loading
         {
             shell.request_redraw_at(Instant::now() + Duration::from_millis(50));

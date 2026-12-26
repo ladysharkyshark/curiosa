@@ -117,7 +117,7 @@ pub fn run(name: &str) {
             scrollable(page).id("page").direction(direction).width(Fill).height(Fill).into()
         }),
         "hidden" => app(|app| if app.step == 1 { space().into() } else { app.video() }),
-        "controls" => app(App::video),
+        "controls" | "retry" | "early_speed" => app(App::video),
         "missing_file" | "subtitles" | "subtitle_file" | "missing_subtitle_file" => app(App::video),
         "resize" => app(|app| {
             // A different size and place every time, including nothing at all.
@@ -153,6 +153,7 @@ fn load() -> Video {
     let uri = |file| format!("file://{folder}/{file}");
     let video = match name().as_str() {
         "missing_file" => Video::new(&uri("missing.webm")),
+        "retry" => Video::new(&uri("later.webm")),
         "hdr" => Video::new(&uri("hdr.mkv")),
         "cropped" => Video::new(&uri("halves.webm")),
         "subtitles" => Video::new(&uri("subtitles.mkv")),
@@ -163,6 +164,9 @@ fn load() -> Video {
         _ => Video::new(&uri("green.webm")),
     }
     .unwrap();
+    if name() == "early_speed" {
+        video.set_speed(5.0);
+    }
     video.play();
     video
 }
@@ -262,10 +266,26 @@ impl App {
                 if self.name != "controls" && !self.name.contains("subtitle") =>
             {
                 println!("playing");
+                if self.name == "retry" {
+                    return iced::exit();
+                }
                 if self.name == "scrolled" {
                     let offset = scrollable::AbsoluteOffset { x: 0.0, y: 50.0 };
                     return iced::widget::operation::scroll_to("page", offset);
                 }
+            }
+            Message::Video(Event::Error(error)) if self.name == "retry" && self.step < 100 => {
+                assert_eq!(error.kind(), ErrorKind::NotFound);
+                // Now the file appears.
+                let folder = std::env::var("CURIOSA_TEST_VIDEOS").unwrap();
+                std::fs::copy(format!("{folder}/green.webm"), format!("{folder}/later.webm"))
+                    .unwrap();
+                self.video.as_ref().unwrap().play();
+            }
+            Message::Video(Event::State(State::Ended)) if self.name == "early_speed" => {
+                // 10 seconds of video.
+                assert!(self.step < 50, "{} steps", self.step);
+                return iced::exit();
             }
             Message::Video(Event::Error(error)) => {
                 assert_eq!(

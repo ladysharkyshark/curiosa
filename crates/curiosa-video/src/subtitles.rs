@@ -13,8 +13,8 @@ use crate::player::Error;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SubtitleTrack {
-    /// Identifies it for [`Video::set_subtitles`](crate::Video::set_subtitles). It is different
-    /// every time the video is loaded.
+    /// Identifies it for [`Video::set_subtitles`](crate::Video::set_subtitles). It can be
+    /// different every time the video is loaded, so remember the language instead.
     pub id: String,
     /// The language as an ISO 639 code, such as `en`.
     pub language: Option<String>,
@@ -50,6 +50,13 @@ pub(crate) struct Line {
 }
 
 impl Subtitles {
+    /// Forgets what was true for a running pipeline. The track is requested again in the next one.
+    pub fn stop(&mut self) {
+        self.line = None;
+        self.selected.clear();
+        self.requested = false;
+    }
+
     /// Takes over the tracks of the video. The one from a separate file stays.
     pub fn set_tracks(&mut self, collection: &gst::StreamCollection) {
         self.tracks.retain(|track| track.id == FILE);

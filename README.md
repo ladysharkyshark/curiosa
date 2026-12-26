@@ -12,6 +12,8 @@ nix develop
 cargo run --release --example player -- video.mp4  # or a URL
 ```
 
+[The player's own README](crates/curiosa-video/README.md) explains how to use it in another app.
+
 It prints where the decoded frames are. `DmaBuf` means that they stay on the GPU.
 
 ## Tests
