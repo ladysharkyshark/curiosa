@@ -21,6 +21,9 @@
 //!   is visible beneath it.
 //! - A video that is partly outside the window shrinks to the part that is inside, because the
 //!   compositor would otherwise show it outside the window.
+//! - Subtitles are not shown.
+//! - HDR videos only have the right colours if the compositor supports `wp_color_manager_v1`. niri
+//!   26.04 does not.
 
 mod hole;
 mod player;
