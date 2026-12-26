@@ -107,15 +107,21 @@ fn followed(page: &Html) -> Result<Vec<CreatorItem>> {
     let list = first(page.root_element(), "ul#moreData").or_changed("no list of creators")?;
     let cards = all(list, "li");
     let items: Vec<_> = cards.iter().filter_map(|card| creator(*card)).collect();
-    if items.is_empty() && !cards.is_empty() {
+    // An empty list can have an entry that says so.
+    let is_about_someone = |card: &ElementRef| {
+        all(*card, "a[href]").iter().any(|link| link.attr("href").and_then(creator_id).is_some())
+    };
+    if items.is_empty() && cards.iter().any(is_about_someone) {
         return Err(Error::SiteChanged("no creator in the list can be read".into()));
     }
     Ok(items)
 }
 
 fn creator(card: ElementRef) -> Option<CreatorItem> {
-    let link = first(card, "a.usernameLink[href]")?;
-    let avatar = first(card, "img.avatar").and_then(|image| image.attr("src"));
+    // The second ones are for channels.
+    let link = first(card, "a.usernameLink[href]").or_else(|| first(card, ".wtitle a[href]"))?;
+    let avatar = first(card, "img.avatar").or_else(|| first(card, "a[href^='/channels/'] > img"));
+    let avatar = avatar.and_then(|image| image.attr("src"));
     Some(CreatorItem {
         id: creator_id(link.attr("href")?)?,
         name: link.attr("title").filter(|name| !name.is_empty()).map(Into::into).or(text(link))?,
@@ -144,6 +150,14 @@ mod tests {
         assert_eq!((&*items[0].id, &*items[0].name), ("model/sample-model-1", "Sample Name 1"));
         assert!(items[0].avatar.as_ref().unwrap().ends_with("avatar1.jpg"));
         assert!(has_more(&page, 1) && !has_more(&page, 2));
+        let page = Html::parse_document(include_str!("../tests/my-channels.html"));
+        let items = followed(&page).unwrap();
+        assert_eq!((&*items[0].id, &*items[0].name), ("channels/sample-channel-1", "Channel 1"));
+        assert!(items[0].avatar.as_ref().unwrap().ends_with("channel1.jpg"));
+
+        let list = |card| Html::parse_document(&format!("<ul id='moreData'><li>{card}</li></ul>"));
+        assert_eq!(followed(&list("<p>Nobody yet")), Ok(vec![]));
+        assert!(followed(&list("<a href='/model/a'>")).is_err());
         assert!(followed(&Html::parse_document("<p>")).is_err());
     }
 

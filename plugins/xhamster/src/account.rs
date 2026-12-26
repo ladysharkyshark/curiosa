@@ -93,8 +93,9 @@ pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
 fn people(page: &Value) -> Result<(Vec<CreatorItem>, bool)> {
     let list = &page["layoutPage"];
     let items = creators(&list["pornstars"], |person| {
-        // Some have only one of them, and an empty text for the other.
-        let avatar = text(&person["logoThumbUrl"]).or_else(|| text(&person["imageThumbUrl"]));
+        // Most have only some of them, and some none.
+        let avatars = ["logoThumbUrl", "imageThumbUrl", "imageUserAvatarUrl"];
+        let avatar = avatars.into_iter().find_map(|key| text(&person[key]));
         Some(CreatorItem { avatar, ..creator(&person["pageURL"], &person["name"], &Value::Null)? })
     })?;
     let pages = &list["paginationProps"];

@@ -39,8 +39,9 @@
     "name": "Sample Name 2",
     "inurl": "sample-creator-2",
     "pageURL": "https://xhamster.com/gay/creators/sample-creator-2",
-    "imageThumbUrl": "https://ic-tt-nss.xhcdn.com/a/Z/image.jpg",
-    "logoThumbUrl": "",
+    "imageThumbUrl": null,
+    "imageUserAvatarUrl": "https://ic-ut-nss.xhcdn.com/a/Z/image.jpg",
+    "logoThumbUrl": null,
     "videoCount": 396,
     "subscriptionModel": {
      "id": 2,
