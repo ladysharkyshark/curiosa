@@ -109,7 +109,7 @@
           rustPlatform.bindgenHook
         ];
         dontUseCmakeConfigure = true;
-        buildInputs = gstreamer ++ [ pkgs.wayland pkgs.libxkbcommon pkgs.zstd ];
+        buildInputs = gstreamer ++ [ pkgs.wayland pkgs.libxkbcommon pkgs.sqlite pkgs.zstd ];
         postInstall = ''
           wrapProgram $out/bin/curiosa ${pkgs.lib.escapeShellArgs wrapperArguments}
         '';

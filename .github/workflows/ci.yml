@@ -16,7 +16,7 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
-# Two jobs, because the results of both do not fit on one disk.
+# Several jobs, because the results of all do not fit on one disk.
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -100,3 +100,12 @@ jobs:
           key: asan-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: asan-
       - run: ./test-asan.sh
+
+  # What `nix run` starts. It is built without the development shell, so other things can be missing.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - run: nix build --no-link --print-build-logs
