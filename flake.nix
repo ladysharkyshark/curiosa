@@ -1,5 +1,5 @@
 {
-  description = "Curiosa: development shell";
+  description = "Curiosa";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -65,21 +65,68 @@
         ] ++ extraPackages;
 
         # GStreamer's setup hook also puts the plugins of these where GStreamer looks for them.
-        buildInputs = [
-          waylandsink # Before gst-plugins-bad, which has it too.
-          pkgs.gst_all_1.gstreamer
-          pkgs.gst_all_1.gst-plugins-base
-          pkgs.gst_all_1.gst-plugins-good # MP4 and HTTP.
-          pkgs.gst_all_1.gst-plugins-bad # waylandsink, HLS and hardware decoding.
-          pkgs.gst_all_1.gst-libav # Software decoding.
-          pkgs.wayland
-          pkgs.libxkbcommon
+        buildInputs = gstreamer ++ [ pkgs.wayland pkgs.libxkbcommon ];
+        env = environment // wasmLinker;
+      };
+
+      rustPlatform = pkgs.makeRustPlatform { cargo = rust; rustc = rust; };
+      source = {
+        version = "0.0.0";
+        src = nixpkgs.lib.fileset.toSource {
+          root = ./.;
+          fileset = nixpkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./plugins ];
+        };
+        cargoLock.lockFile = ./Cargo.lock;
+        # CI runs the tests.
+        doCheck = false;
+      };
+
+      plugins = rustPlatform.buildRustPackage (source // {
+        pname = "curiosa-plugins";
+        env = wasmLinker;
+        buildPhase = ''
+          cargo build --profile plugin --target wasm32-unknown-unknown --offline \
+            -p plugin-pornhub -p plugin-xhamster
+        '';
+        installPhase = ''
+          mkdir $out
+          cp target/wasm32-unknown-unknown/plugin/{pornhub,xhamster}.wasm $out
+        '';
+      });
+
+      curiosa = rustPlatform.buildRustPackage (source // {
+        pname = "curiosa";
+        cargoBuildFlags = [ "-p" "curiosa" ];
+        nativeBuildInputs = [
+          pkgs.cmake # Builds BoringSSL, for `wreq`, and Git patches it.
+          pkgs.git
+          pkgs.makeWrapper
+          pkgs.pkg-config
+          rustPlatform.bindgenHook
         ];
+        dontUseCmakeConfigure = true;
+        buildInputs = gstreamer ++ [ pkgs.wayland pkgs.libxkbcommon pkgs.zstd ];
+        postInstall = ''
+          wrapProgram $out/bin/curiosa ${pkgs.lib.escapeShellArgs wrapperArguments}
+        '';
+        meta.mainProgram = "curiosa";
+      });
 
-        # Makes plugins components. It comes with Rust, but not in PATH.
-        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER =
-          "${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld";
+      # Makes plugins components. It comes with Rust, but not in PATH.
+      wasmLinker.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER =
+        "${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld";
 
+      gstreamer = [
+        waylandsink # Before gst-plugins-bad, which has it too.
+        pkgs.gst_all_1.gstreamer
+        pkgs.gst_all_1.gst-plugins-base
+        pkgs.gst_all_1.gst-plugins-good # MP4 and HTTP.
+        pkgs.gst_all_1.gst-plugins-bad # waylandsink, HLS and hardware decoding.
+        pkgs.gst_all_1.gst-libav # Software decoding.
+      ];
+
+      # What the app needs while it runs.
+      environment = {
         # Iced loads these while it runs, so the linker does not record where they are.
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
           pkgs.vulkan-loader
@@ -96,8 +143,17 @@
         GBM_BACKENDS_PATH = "${pkgs.mesa}/lib/gbm";
         __EGL_VENDOR_LIBRARY_DIRS = "${pkgs.mesa}/share/glvnd/egl_vendor.d";
       };
+
+      wrapperArguments = [
+        "--set" "CURIOSA_PLUGINS" "${plugins}"
+        "--set" "GST_PLUGIN_SYSTEM_PATH_1_0" (pkgs.lib.makeSearchPath "lib/gstreamer-1.0" (map pkgs.lib.getLib gstreamer))
+        # Apart from the system's GStreamer, which has other plugins.
+        "--run" "export GST_REGISTRY=\"\${XDG_CACHE_HOME:-$HOME/.cache}/curiosa/gstreamer.bin\""
+      ] ++ pkgs.lib.concatLists (pkgs.lib.mapAttrsToList (name: value: [ "--set" name value ]) environment);
     in
     {
+      packages.${system} = { default = curiosa; inherit curiosa plugins; };
+
       devShells.${system} = {
         default = mkDevShell [ pkgs.claude-code ];
         # Without the tools that only people need.
