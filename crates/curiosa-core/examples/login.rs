@@ -205,7 +205,7 @@ async fn main() -> Result<()> {
         }
     }
     if has(Features::SUBSCRIPTIONS) {
-        let mut cursor = None;
+        let (mut cursor, mut seen) = (None, HashSet::new());
         for page in 1..=MAX_PAGES {
             let name = format!("subscriptions, page {page}");
             let call = || core.site_subscriptions(id, cursor.clone());
@@ -217,7 +217,12 @@ async fn main() -> Result<()> {
                 let avatars = part(items, |item| item.avatar.is_some());
                 format!("creators, with pictures: {avatars}, more: {more}")
             });
-            cursor = found.await?.next;
+            let found = found.await?;
+            let new = found.items.iter().filter(|item| seen.insert(item.id.clone())).count();
+            if new < found.items.len() {
+                println!("  some of these were there before");
+            }
+            cursor = found.next;
             if cursor.is_none() {
                 break;
             }

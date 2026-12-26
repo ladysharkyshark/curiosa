@@ -93,9 +93,9 @@ pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
 fn people(page: &Value) -> Result<(Vec<CreatorItem>, bool)> {
     let list = &page["layoutPage"];
     let items = creators(&list["pornstars"], |person| {
-        let avatar = [&person["logoThumbUrl"], &person["imageThumbUrl"]];
-        let avatar = avatar.into_iter().find(|url| url.is_string()).unwrap_or(&Value::Null);
-        creator(&person["pageURL"], &person["name"], avatar)
+        // Some have only one of them, and an empty text for the other.
+        let avatar = text(&person["logoThumbUrl"]).or_else(|| text(&person["imageThumbUrl"]));
+        Some(CreatorItem { avatar, ..creator(&person["pageURL"], &person["name"], &Value::Null)? })
     })?;
     let pages = &list["paginationProps"];
     Ok((items, pages["currentPageNumber"].as_u64() < pages["lastPageNumber"].as_u64()))
@@ -166,6 +166,7 @@ mod tests {
             ("creators/sample-creator-1", "Sample Name 1")
         );
         assert_eq!(items[1].id, "gay/creators/sample-creator-2");
+        assert!(items[1].avatar.as_ref().unwrap().ends_with("image.jpg"));
         let page = saved_page(include_str!("../tests/my-channels.json"));
         assert_eq!(channels(&page).unwrap().0[0].id, "channels/sample-channel-1");
         // Suggestions.
