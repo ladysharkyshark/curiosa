@@ -59,6 +59,10 @@ sleep 6; step scrolled
 for _ in $(seq 40); do wlrctl pointer scroll -400 0; done
 sleep 1
 # The first cards take turns between the sites.
+for column in 1 2 3; do
+  point $((column * 349 + 45)) 220
+  sleep 8; step "preview-$column"
+done
 for column in 1 2; do
   click $((column * 349 + 45)) 220
   sleep 25; step "video-$column"

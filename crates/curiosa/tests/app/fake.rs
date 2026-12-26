@@ -39,29 +39,35 @@ impl Fake {
 /// With this file in its folder, no site has details of videos.
 pub const OFFLINE: &str = "offline";
 
-/// Makes a green video of 60 seconds, with a quiet tone.
+/// Makes a green video of 60 seconds and a white one of 2, with a quiet tone.
 pub fn make_video(folder: &Path) {
     gst::init().unwrap();
-    make(folder, "vp8enc deadline=1 keyframe-max-dist=30", "webmmux", "green.webm");
+    let vp8 = "vp8enc deadline=1 keyframe-max-dist=30";
+    let green = ("green", 60);
+    make(folder, green, vp8, "webmmux", "green.webm");
+    make(folder, ("white", 2), vp8, "webmmux", "preview.webm");
     std::fs::copy(folder.join("green.webm"), folder.join("adaptive.webm")).unwrap();
     // For downloads, which have to be MP4.
     make(
         folder,
+        green,
         "vp9enc deadline=1 cpu-used=8 keyframe-max-dist=30 ! vp9parse",
         "mp4mux",
         "green.mp4",
     );
 }
 
-fn make(folder: &Path, encoder: &str, mux: &str, file: &str) {
+fn make(folder: &Path, (pattern, seconds): (&str, u32), encoder: &str, mux: &str, file: &str) {
     let queue = "queue max-size-buffers=0 max-size-bytes=0 max-size-time=0";
     let pipeline = format!(
-        "videotestsrc pattern=green num-buffers=1800 ! video/x-raw,format=I420,width=320,height=180,\
+        "videotestsrc pattern={pattern} num-buffers={} ! video/x-raw,format=I420,width=320,height=180,\
          framerate=30/1 ! {encoder} ! {queue} ! {mux} name=mux ! \
          filesink location={}/{file} \
-         audiotestsrc volume=0.01 num-buffers=3000 samplesperbuffer=960 ! audio/x-raw,rate=48000 ! \
+         audiotestsrc volume=0.01 num-buffers={} samplesperbuffer=960 ! audio/x-raw,rate=48000 ! \
          opusenc ! {queue} ! mux. ",
-        folder.display()
+        seconds * 30,
+        folder.display(),
+        seconds * 50,
     );
     let pipeline = gst::parse::launch(&pipeline).unwrap();
     pipeline.set_state(gst::State::Playing).unwrap();
@@ -72,12 +78,16 @@ fn make(folder: &Path, encoder: &str, mux: &str, file: &str) {
     assert_eq!(message.expect("it takes too long").type_(), gst::MessageType::Eos);
 }
 
+/// The folder with the videos, in the app's process.
+pub const FOLDER: &str = "CURIOSA_TEST_FOLDER";
+
 fn item(site: &str, words: &str, number: usize) -> VideoItem {
+    let folder = PathBuf::from(std::env::var_os(FOLDER).unwrap());
     VideoItem {
         id: format!("{words}-{number}"),
         title: format!("Video {number} for {words}, with a title that needs two lines on a card"),
         thumbnail: (number % 10 != 9).then(|| format!("https://{site}.test/{number}.png")),
-        preview: None,
+        preview: Some(format!("file://{}/preview.webm", folder.display())),
         duration: Some(20 + number as u32 * 97),
         height: Some(if number.is_multiple_of(3) { 2160 } else { 1080 }),
         views: Some(1234 * number as u64),

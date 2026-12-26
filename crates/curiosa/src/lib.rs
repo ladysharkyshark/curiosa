@@ -14,6 +14,7 @@ mod look;
 mod menu;
 mod pictures;
 mod playlists;
+mod preview;
 mod settings;
 mod subscriptions;
 mod watch;
@@ -41,6 +42,7 @@ use lock::Lock;
 use look::Icon;
 use pictures::Pictures;
 use playlists::Playlists;
+use preview::Preview;
 use settings::Settings;
 use subscriptions::Subscriptions;
 use watch::{Sound, Watch};
@@ -192,6 +194,12 @@ enum Message {
     Retry(u64, String),
     Shown(Arc<SiteVideo>),
     Hidden,
+    /// The mouse is over a card with a preview.
+    Enter(Arc<SiteVideo>),
+    Leave(Arc<SiteVideo>),
+    /// It has been there for a while.
+    Preview(Arc<SiteVideo>),
+    PreviewEvent(Event),
     Picture(String, Option<image::Handle>),
     /// The site and address of a creator's picture that is visible.
     Avatar(String, String),
@@ -290,6 +298,7 @@ impl App {
             self.notices.clear();
         }
         self.searching = false;
+        self.pictures.preview = None;
         self.pages.push(page);
         // At the start, one can type at once.
         if self.next_id == 1 { operation::focus(SEARCH) } else { self.scroll(0.0) }
@@ -516,6 +525,27 @@ impl App {
                 return if follow { self.check(CHECK) } else { Task::none() };
             }
             Message::Hidden => {}
+            Message::Enter(card) => {
+                let (preview, wait) = Preview::enter(card);
+                self.pictures.preview = Some(preview);
+                return wait;
+            }
+            // Perhaps the mouse is over another one already.
+            Message::Leave(card) => {
+                self.pictures.preview.take_if(|preview| preview.is_of(&card));
+            }
+            Message::Preview(card) => {
+                if let Some(preview) = &mut self.pictures.preview
+                    && preview.is_of(&card)
+                {
+                    preview.start(&self.core);
+                }
+            }
+            Message::PreviewEvent(event) => {
+                if let Some(preview) = &mut self.pictures.preview {
+                    preview.update(event);
+                }
+            }
             Message::Picture(url, handle) => self.pictures.loaded(&url, handle),
             Message::Open(card) => {
                 self.queue.clear();
@@ -626,6 +656,7 @@ impl App {
         if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
             watch.pause();
         }
+        self.pictures.preview = None;
         self.lock = Some(Lock::default());
         operation::focus(lock::PASSWORD)
     }
@@ -733,6 +764,7 @@ impl App {
             self.queue.clear();
         }
         self.searching = false;
+        self.pictures.preview = None;
         self.notices.clear();
         let window = if self.fullscreen { self.set_fullscreen(false) } else { Task::none() };
         if let Some(Page::List(list)) = self.pages.last() {
@@ -874,9 +906,11 @@ impl App {
         } else {
             Subscription::none()
         };
+        let preview = self.pictures.preview.as_ref();
+        let preview = preview.map_or_else(Subscription::none, Preview::subscription);
         let check = iced::time::every(CHECK).map(|_| Message::Check);
         let keys = keyboard::listen().map(Message::Key);
-        Subscription::batch([keys, window, watch, drop, away, check])
+        Subscription::batch([keys, window, watch, preview, drop, away, check])
     }
 
     fn view(&self) -> Element<'_> {

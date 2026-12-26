@@ -5,10 +5,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use curiosa_core::{Progress, SiteVideo};
-use iced::widget::{button, column, container, image, row, sensor, space, stack, text};
+use iced::widget::{button, column, container, image, mouse_area, row, sensor, space, stack, text};
 use iced::{Center, ContentFit, Fill, Theme, padding};
 
 use crate::pictures::Pictures;
+use crate::preview::Preview;
 use crate::{Element, Message, look, words};
 
 const SPACING: f32 = 20.0;
@@ -67,12 +68,26 @@ fn view<'a>(
         line(site, 15.0).style(text::secondary),
     ]
     .spacing(8);
-    let picture = stack![picture].push(duration).width(width).height(height);
+    let preview = pictures.preview.as_ref().filter(|preview| preview.is_of(card));
+    let picture = match preview.and_then(Preview::video) {
+        // The picture stays on top until there is another one.
+        Some((video, plays)) => {
+            stack![curiosa_video::video(video)].push((!plays).then_some(picture))
+        }
+        None => stack![picture],
+    };
+    let picture = picture.push(duration).width(width).height(height);
     let content = column![picture, title, facts];
     let card_view = button(content.spacing(6).width(width))
         .padding(0)
         .on_press_with(|| Message::Open(card.clone()))
         .style(look::plain);
+    if item.preview.is_none() {
+        return seen(card, card_view);
+    }
+    let card_view = mouse_area(card_view)
+        .on_enter(Message::Enter(card.clone()))
+        .on_exit(Message::Leave(card.clone()));
     seen(card, card_view)
 }
 

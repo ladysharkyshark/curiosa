@@ -188,7 +188,6 @@ missing, or not tried:
 
 - Trying all of it with the real sites, and the dialogs for export and import on a real desktop.
 - More than the videos of a creator. Both plugins offer it already.
-- Previews when the mouse is over a card.
 
 ## 5. Downloads
 

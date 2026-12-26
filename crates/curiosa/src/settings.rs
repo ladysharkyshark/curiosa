@@ -8,7 +8,7 @@ use iced::widget::{button, column, container, operation, pick_list, row, space, 
 use iced::{Border, Center, Fill, Task, Theme, border, padding};
 use rfd::AsyncFileDialog;
 
-use crate::{Element, downloads, lock, look, watch};
+use crate::{Element, downloads, lock, look, preview, watch};
 
 /// Narrower pages have everything below each other.
 const TWO_COLUMNS: f32 = 760.0;
@@ -53,6 +53,7 @@ pub enum Message {
     LockChanged(Result<(), String>),
     LockAway(bool),
     MaxHeight(Limit),
+    Previews(bool),
     DownloadHeight(Limit),
     AtOnce(usize),
     /// Asks for the folder of the downloads.
@@ -153,6 +154,7 @@ impl Settings {
                 watch::log_problem(lock::set_away(library, away));
             }
             Message::MaxHeight(limit) => change(&|settings| settings.max_height = limit.0),
+            Message::Previews(on) => change(&|settings| preview::set_on(settings, on)),
             Message::DownloadHeight(limit) => {
                 change(&|settings| settings.download_height = limit.0)
             }
@@ -433,6 +435,11 @@ fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
             "Quality",
             "Automatic follows your connection where the site can do that",
             limit(settings.max_height, Message::MaxHeight),
+        ),
+        setting(
+            "Previews",
+            "Play a bit of a video without sound while the mouse is over it",
+            switch(preview::is_on(core.library()), true, Message::Previews),
         ),
         container(look::heading("Downloads", 22.0)).padding(padding::top(14)),
         setting("Folder", downloads::folder(core).display().to_string(), folder),

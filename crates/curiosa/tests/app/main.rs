@@ -21,7 +21,7 @@ const SIZE: (u32, u32) = (1600, 1000);
 const SCALE: f64 = 1.25;
 
 fn main() {
-    if let Some(folder) = std::env::var_os("CURIOSA_TEST_FOLDER") {
+    if let Some(folder) = std::env::var_os(fake::FOLDER) {
         let folder = PathBuf::from(folder);
         let library = Library::open(&folder.join("library.db")).unwrap();
         let site = |id, name| Arc::new(fake::Fake::new(id, name, &folder)) as Arc<dyn Site>;
@@ -76,7 +76,7 @@ impl Test {
         );
         let weston = Weston::with_niri_config(SIZE, &config);
         let app = Command::new(std::env::current_exe().unwrap())
-            .env("CURIOSA_TEST_FOLDER", folder)
+            .env(fake::FOLDER, folder)
             .env("WAYLAND_DISPLAY", weston.socket())
             .env_remove("WAYLAND_SOCKET")
             .env_remove("DISPLAY")
@@ -153,6 +153,13 @@ impl Test {
         self.run("wtype", &["kiss", "-k", "Return"]);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("search results", |p| has(p, is_blue) && has(p, is_red));
+        self.point(350, 200);
+        self.expect("preview", |p| has(p, is_white));
+        // It starts again at the end.
+        std::thread::sleep(Duration::from_secs(4));
+        self.expect("preview again", |p| has(p, is_white));
+        self.point(100, 600);
+        self.expect("no preview", |p| !has(p, is_white));
         // To the end, which takes three pages. There, it can be one site or both, depending on which
         // one was faster.
         self.point(600, 400);
@@ -352,6 +359,10 @@ fn is_green([r, g, b]: Rgb) -> bool {
 
 fn is_pink([r, g, b]: Rgb) -> bool {
     [r, g, b] == [0xff, 0xa3, 0xb5]
+}
+
+fn is_white([r, g, b]: Rgb) -> bool {
+    [r, g, b].iter().all(|&part| part > 235)
 }
 
 /// The colour behind the menu.

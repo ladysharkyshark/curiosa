@@ -8,6 +8,8 @@ use curiosa_core::types::RequestError;
 use iced::Task;
 use iced::widget::image::Handle;
 
+use crate::preview::Preview;
+
 /// Each needs up to 0.5 MB.
 const KEEP: usize = 300;
 /// Enough for the size of a card on a screen with scale 1.5.
@@ -16,6 +18,8 @@ const SIZE: (u32, u32) = (480, 270);
 /// The pictures, by address.
 #[derive(Default)]
 pub struct Pictures {
+    /// The card that the mouse is over.
+    pub preview: Option<Preview>,
     pictures: HashMap<String, Picture>,
     clock: u64,
 }
