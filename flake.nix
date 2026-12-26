@@ -57,6 +57,8 @@
           pkgs.pkg-config
           pkgs.weston # The compositor that the tests run in, without a screen.
           pkgs.niri # Another one, which treats subsurfaces differently.
+          pkgs.wlrctl # Moves and clicks the mouse in tests.
+          pkgs.wtype # Types in tests.
           pkgs.gst_all_1.gstreamer.bin # gst-launch-1.0 and gst-inspect-1.0.
           pkgs.cmake # Builds BoringSSL, for `wreq`.
           pkgs.rustPlatform.bindgenHook # The same.
