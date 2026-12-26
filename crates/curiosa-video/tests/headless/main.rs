@@ -80,6 +80,13 @@ impl App {
             .env("WAYLAND_DISPLAY", weston.socket())
             .env_remove("WAYLAND_SOCKET")
             .env_remove("DISPLAY")
+            // Weston draws on the CPU here, and cannot use buffers from a real GPU. So the app must
+            // not use one either: for OpenGL, Vulkan and decoding.
+            .env("LIBGL_ALWAYS_SOFTWARE", "1")
+            .env("VK_LOADER_DRIVERS_SELECT", "*lvp*")
+            .env("LIBVA_DRIVER_NAME", "none")
+            // GStreamer remembers which decoders exist. This keeps that apart from other apps.
+            .env("GST_REGISTRY", videos.join("registry.bin"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
