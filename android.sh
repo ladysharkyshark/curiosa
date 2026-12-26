@@ -14,6 +14,8 @@ export CC_aarch64_linux_android=$bin/clang
 export CXX_aarch64_linux_android=$bin/clang++
 export CFLAGS_aarch64_linux_android=--target=$target$api
 export CXXFLAGS_aarch64_linux_android=--target=$target$api
+# For the headers of C libraries. NDK 30 refuses to work without a version.
+export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=$target$api
 export AR_aarch64_linux_android=$bin/llvm-ar
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/$target$api-clang
 command=$1
