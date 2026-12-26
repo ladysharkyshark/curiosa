@@ -15,7 +15,7 @@ use raw_window_handle::HasWindowHandle;
 use crate::Video;
 use crate::hole::Hole;
 use crate::player::{Error, Player};
-use crate::wayland::{Area, Display};
+use crate::wayland::{Area, Display, Rect};
 
 type Inner = iced::Renderer;
 type InnerCompositor = <Inner as compositor::Default>::Compositor;
@@ -140,11 +140,8 @@ impl graphics::Compositor for Compositor {
         background_color: Color,
         on_pre_present: impl FnOnce(),
     ) -> Result<(), SurfaceError> {
-        for video in surface.videos.drain(..).filter_map(|video| video.upgrade()) {
-            if !renderer.placements.iter().any(|new| Arc::ptr_eq(&new.player, &video)) {
-                video.hide(surface.id);
-            }
-        }
+        let mut removed: Vec<_> = surface.videos.drain(..).filter_map(|v| v.upgrade()).collect();
+        removed.retain(|old| !renderer.placements.iter().any(|new| Arc::ptr_eq(&new.player, old)));
         let mut unsettled = Vec::new();
         for Placement { player, bounds, app_scale } in &renderer.placements {
             let area = area(*bounds, viewport.logical_size(), *app_scale);
@@ -165,6 +162,9 @@ impl graphics::Compositor for Compositor {
         for player in unsettled {
             player.settle();
         }
+        for player in removed {
+            player.hide(surface.id);
+        }
         result
     }
 
@@ -180,18 +180,19 @@ impl graphics::Compositor for Compositor {
 
 /// Converts to whole surface coordinates, and cuts off what is outside the window.
 fn area(bounds: Rectangle, window: Size, app_scale: f32) -> Area {
-    let round = |start: f32, length: f32, limit: f32| {
-        let limit = (limit * app_scale).round();
-        let start_edge = (start * app_scale).round();
-        let end_edge = ((start + length) * app_scale).round();
-        let (first, last) = (start_edge.clamp(0.0, limit), end_edge.clamp(0.0, limit));
-        let [first, length, cut, full] =
-            [first, last - first, first - start_edge, end_edge - start_edge].map(|n| n as i32);
-        (first, length, cut, full)
+    let edge = |position: f32| (position * app_scale).round();
+    let (left, right) = (edge(bounds.x), edge(bounds.x + bounds.width));
+    let (top, bottom) = (edge(bounds.y), edge(bounds.y + bounds.height));
+    let rect = |left: f32, top: f32, right: f32, bottom: f32| {
+        let [x, y, width, height] = [left, top, right - left, bottom - top].map(|n| n as i32);
+        Rect { x, y, width, height }
     };
-    let (x, width, left, full_width) = round(bounds.x, bounds.width, window.width);
-    let (y, height, top, full_height) = round(bounds.y, bounds.height, window.height);
-    Area { x, y, width, height, cut: (left, top), full: (full_width, full_height) }
+    let across = |x: f32| x.clamp(0.0, edge(window.width));
+    let down = |y: f32| y.clamp(0.0, edge(window.height));
+    Area {
+        video: rect(left, top, right, bottom),
+        visible: rect(across(left), down(top), across(right), down(bottom)),
+    }
 }
 
 // Everything below passes the call on to Iced's renderer.
@@ -379,12 +380,17 @@ mod tests {
         Rectangle { x, y, width, height }
     }
 
+    fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+        Rect { x, y, width, height }
+    }
+
     #[test]
     fn edges_are_rounded() {
         // Rounding the width by itself would leave a gap before a neighbour at 100.6.
+        let video = rect(10, 0, 91, 20);
         assert_eq!(
             area(rectangle(10.4, 0.0, 90.2, 20.0), WINDOW, 1.0),
-            Area { x: 10, y: 0, width: 91, height: 20, cut: (0, 0), full: (91, 20) }
+            Area { video, visible: video }
         );
     }
 
@@ -392,9 +398,9 @@ mod tests {
     fn only_inside_the_window() {
         assert_eq!(
             area(rectangle(-50.0, 500.0, 200.0, 200.0), WINDOW, 1.0),
-            Area { x: 0, y: 500, width: 150, height: 100, cut: (50, 0), full: (200, 200) }
+            Area { video: rect(-50, 500, 200, 200), visible: rect(0, 500, 150, 100) }
         );
-        assert_eq!(area(rectangle(0.0, -300.0, 200.0, 200.0), WINDOW, 1.0).height, 0);
+        assert_eq!(area(rectangle(0.0, -300.0, 200.0, 200.0), WINDOW, 1.0).visible.height, 0);
     }
 
     #[test]
@@ -402,7 +408,7 @@ mod tests {
         // The window is as large as before, but the app sees half of the size.
         assert_eq!(
             area(rectangle(10.0, 10.0, 1000.0, 20.0), Size::new(400.0, 300.0), 2.0),
-            Area { x: 20, y: 20, width: 780, height: 40, cut: (0, 0), full: (2000, 40) }
+            Area { video: rect(20, 20, 2000, 40), visible: rect(20, 20, 780, 40) }
         );
     }
 }

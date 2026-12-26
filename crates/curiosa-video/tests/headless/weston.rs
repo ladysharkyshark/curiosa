@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 pub struct Weston {
     process: Child,
+    niri: Option<Child>,
     folder: tempfile::TempDir,
 }
 
@@ -22,6 +23,40 @@ impl Weston {
     #[allow(dead_code, reason = "the unit tests need no colours")]
     pub fn with_colour_management() -> Self {
         Self::start("kiosk", true)
+    }
+
+    /// Niri, as the only window. Every window in it fills the output.
+    #[allow(dead_code, reason = "the unit tests have no window")]
+    pub fn with_niri() -> Self {
+        const CONFIG: &str = "
+            hotkey-overlay { skip-at-startup; }
+            animations { off; }
+            cursor { hide-after-inactive-ms 1; }
+            window-rule { open-fullscreen true; }
+        ";
+        let mut weston = Self::fullscreen();
+        let config = weston.folder.path().join("niri.kdl");
+        std::fs::write(&config, CONFIG).unwrap();
+        let log = std::fs::File::create(weston.folder.path().join("niri.log")).unwrap();
+        let niri = Command::new("niri")
+            .arg(format!("--config={}", config.display()))
+            .env("XDG_RUNTIME_DIR", weston.folder.path())
+            .env("WAYLAND_DISPLAY", "wayland-test")
+            .env_remove("DISPLAY")
+            .env("LIBGL_ALWAYS_SOFTWARE", "1")
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .expect("niri is installed");
+        weston.niri = Some(niri);
+        let start = Instant::now();
+        while !weston.socket().exists() {
+            let log = std::fs::read_to_string(weston.folder.path().join("niri.log"));
+            assert!(start.elapsed() < Duration::from_secs(20), "{}", log.unwrap());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        weston
     }
 
     /// Windows are in random places.
@@ -48,7 +83,7 @@ impl Weston {
             .stderr(log)
             .spawn()
             .expect("weston is installed");
-        let weston = Self { process, folder };
+        let weston = Self { process, niri: None, folder };
         let start = Instant::now();
         while !weston.folder.path().join("wayland-test").exists() {
             assert!(start.elapsed() < Duration::from_secs(20), "{}", weston.log());
@@ -66,7 +101,9 @@ impl Weston {
     }
 
     pub fn socket(&self) -> std::path::PathBuf {
-        self.folder.path().join("wayland-test")
+        // Niri takes the first number that is free.
+        let name = if self.niri.is_some() { "wayland-1" } else { "wayland-test" };
+        self.folder.path().join(name)
     }
 
     pub fn log(&self) -> String {
@@ -77,6 +114,10 @@ impl Weston {
     }
 
     pub fn kill(&mut self) {
+        if let Some(niri) = &mut self.niri {
+            let _ = niri.kill();
+            let _ = niri.wait();
+        }
         let _ = self.process.kill();
         let _ = self.process.wait();
     }

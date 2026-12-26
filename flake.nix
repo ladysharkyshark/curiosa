@@ -55,6 +55,7 @@
           rust
           pkgs.pkg-config
           pkgs.weston # The compositor that the tests run in, without a screen.
+          pkgs.niri # Another one, which treats subsurfaces differently.
           pkgs.gst_all_1.gstreamer.bin # gst-launch-1.0 and gst-inspect-1.0.
         ] ++ extraPackages;
 

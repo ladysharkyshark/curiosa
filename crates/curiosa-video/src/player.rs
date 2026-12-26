@@ -14,7 +14,7 @@ use iced::futures::Stream;
 use raw_window_handle::HasWindowHandle;
 
 use crate::subtitles::{File, Line, SubtitleTrack, Subtitles};
-use crate::wayland::{Area, Display, Stage};
+use crate::wayland::{Area, Display, Rect, Stage};
 
 /// Something that went wrong with a video.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -782,10 +782,13 @@ impl Player {
         if control.closed || control.failed_window == Some(window) {
             return false;
         }
-        if area.width <= 0 || area.height <= 0 {
-            drop(control);
-            self.hide(window);
-            return false;
+        if area.visible.is_empty() {
+            let Some(screen) = &mut control.screen else { return false };
+            if screen.window != window || !screen.visible {
+                return false;
+            }
+            screen.area = area;
+            return true;
         }
         if control.screen.as_ref().is_none_or(|screen| screen.window != window) {
             if let Err(error) = self.enter(&mut control, display, window, handle, area) {
@@ -801,26 +804,20 @@ impl Player {
         if screen.visible && screen.area == area {
             return false;
         }
-        // A new size applies immediately, but the position and the hole in the window only change
-        // with the next frame. So the video grows before that frame and shrinks after it, because
-        // it may be too large for the hole, but never too small: the desktop would be visible.
-        let old = screen.area;
-        let before = if !screen.visible {
-            area
-        } else if area.width <= old.width && area.height <= old.height {
-            old
-        } else {
-            let (width, height) = (area.width.max(old.width), area.height.max(old.height));
-            Area { width, height, ..area }
-        };
-        set_size(&screen.sink, before);
-        screen.stage.move_to(area.x, area.y);
-        if !screen.visible {
+        // This applies immediately, but the hole in the window only changes with the next frame. So
+        // the video stays where it is until then, on a black area that also covers the new hole:
+        // otherwise the desktop would be visible through it.
+        let settled = !screen.visible;
+        if settled {
+            set_area(&screen.sink, area, area.visible);
             screen.stage.show();
+        } else {
+            set_area(&screen.sink, screen.area, screen.area.visible.union(area.visible));
+            screen.stage.commit();
         }
         screen.area = area;
         screen.visible = true;
-        before != area
+        !settled
     }
 
     /// Moves the video to another window. GStreamer's sink cannot change its window, so this makes a
@@ -839,7 +836,7 @@ impl Player {
             .map_err(|error| Error::new(ErrorKind::Display, error.to_string()))?;
         let stage = Stage::new(display, handle)?;
         let sink = stage.sink()?;
-        set_size(&sink, area);
+        set_area(&sink, area, area.visible);
         self.follow_frames(&sink);
 
         if control.screen.is_some() {
@@ -856,7 +853,6 @@ impl Player {
             subtitles.requested = false;
         }
         self.pipeline.set_property("video-sink", &sink);
-        stage.move_to(area.x, area.y);
         stage.show();
         control.screen = Some(Screen { window, stage, sink, area, visible: true });
         control.failed_window = None;
@@ -864,15 +860,21 @@ impl Player {
         Ok(())
     }
 
-    /// Gives the video its final size, after the frame that [`Self::place`] prepared.
+    /// Gives the video its final size and place, after the frame that [`Self::place`] prepared.
     pub fn settle(&self) {
-        if let Some(screen) = &self.control().screen {
-            set_size(&screen.sink, screen.area);
-            screen.stage.flush();
+        if let Some(screen) = &mut self.control().screen {
+            if screen.area.visible.is_empty() {
+                screen.visible = false;
+                screen.stage.hide();
+                return;
+            }
+            set_area(&screen.sink, screen.area, screen.area.visible);
+            screen.stage.commit();
         }
     }
 
-    /// Hides the video if it is in this window. It keeps playing.
+    /// Hides the video if it is in this window. It keeps playing. The window has to draw over it
+    /// before this.
     pub fn hide(&self, window: u64) {
         if let Some(screen) = &mut self.control().screen
             && screen.window == window
@@ -911,15 +913,18 @@ fn audio_filter(volume: &gst::Element) -> gst::Element {
     tempo().unwrap_or_else(|_| volume.clone())
 }
 
-fn set_size(sink: &gst::Element, area: Area) {
+/// Changes the place of the video, and shows only this part of the window. It applies when the stage
+/// commits.
+fn set_area(sink: &gst::Element, area: Area, part: Rect) {
     let Some(overlay) = sink.dynamic_cast_ref::<gstreamer_video::VideoOverlay>() else { return };
-    let Area { width, height, cut, full, .. } = area;
+    let Rect { x, y, width, height } = part;
     let _ = if sink.has_property_with_type("render-clip", gst::Array::static_type()) {
         // This only applies together with the rectangle.
-        sink.set_property("render-clip", gst::Array::new([0, 0, width, height]));
-        overlay.set_render_rectangle(-cut.0, -cut.1, full.0, full.1)
+        sink.set_property("render-clip", gst::Array::new([x, y, width, height]));
+        let Rect { x, y, width, height } = area.video;
+        overlay.set_render_rectangle(x, y, width, height)
     } else {
-        overlay.set_render_rectangle(0, 0, width, height)
+        overlay.set_render_rectangle(x, y, width, height)
     };
 }
 

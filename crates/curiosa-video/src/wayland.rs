@@ -37,17 +37,36 @@ use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, delegate_noop};
 
 use crate::player::{Error, ErrorKind};
 
-/// The visible part of a video, in the coordinates of the window's surface.
+/// A rectangle in the coordinates of the window's surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Area {
+pub(crate) struct Rect {
     pub x: i32,
     pub y: i32,
     pub width: i32,
     pub height: i32,
-    /// How much is cut off on the left and at the top.
-    pub cut: (i32, i32),
-    /// The size with everything that is cut off.
-    pub full: (i32, i32),
+}
+
+impl Rect {
+    pub fn is_empty(self) -> bool {
+        self.width <= 0 || self.height <= 0
+    }
+
+    /// The smallest rectangle around both.
+    pub fn union(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let right = (self.x + self.width).max(other.x + other.width);
+        let bottom = (self.y + self.height).max(other.y + other.height);
+        Self { x, y, width: right - x, height: bottom - y }
+    }
+}
+
+/// The place of a video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Area {
+    /// All of it, also outside the window.
+    pub video: Rect,
+    /// The part inside the window.
+    pub visible: Rect,
 }
 
 /// The connection to the compositor, shared with Iced.
@@ -125,6 +144,9 @@ impl Stage {
         let subsurface =
             display.subcompositor.get_subsurface(&surface, &parent, &display.queue, ());
         subsurface.place_below(&parent);
+        // It stays in the corner of the window, and only GStreamer's surfaces on it move. If it moved
+        // itself, that would wait for the window's next frame, but a new size of the video does not.
+        // Niri 26.04 also ignored it until this surface changed too.
         // Frames appear when they are ready, instead of when Iced draws. This must stay on: turning
         // it off for a moment while resizing would keep the sizes in step with the window, but then
         // the compositor can hold back a frame for good, and GStreamer waits for it forever.
@@ -185,15 +207,16 @@ impl Stage {
         Ok(sink)
     }
 
-    /// Moves the surface, together with the next frame of the window.
-    pub fn move_to(&self, x: i32, y: i32) {
-        self.subsurface.set_position(x, y);
-    }
-
     pub fn show(&self) {
         // Without a buffer of its own, everything on the surface would stay hidden.
         self.surface.attach(Some(&self.display.transparent), 0, 0);
         self.surface.commit();
+    }
+
+    /// Applies the new position of GStreamer's surfaces.
+    pub fn commit(&self) {
+        self.surface.commit();
+        self.flush();
     }
 
     pub fn hide(&self) {

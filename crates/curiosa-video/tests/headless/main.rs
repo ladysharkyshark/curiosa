@@ -28,7 +28,9 @@ const TESTS: &[(&str, Test)] = &[
     ("picture", picture),
     ("hdr", hdr),
     ("scrolled", scrolled),
-    ("cropped", cropped),
+    ("cropped", |videos| cropped(Weston::fullscreen(), videos)),
+    // Niri moves subsurfaces at other times than Weston.
+    ("cropped_in_niri", |videos| cropped(Weston::with_niri(), videos)),
     ("hidden", hidden),
     ("controls", |videos| exits("controls", videos)),
     ("subtitles", subtitles),
@@ -230,8 +232,7 @@ fn scrolled(videos: &Path) {
 }
 
 /// A video that is cut off at the edges of the window, also while it is paused.
-fn cropped(videos: &Path) {
-    let weston = Weston::fullscreen();
+fn cropped(weston: Weston, videos: &Path) {
     let mut app = App::start("cropped", &weston, videos);
     app.wait_for("top");
     expect_colours(

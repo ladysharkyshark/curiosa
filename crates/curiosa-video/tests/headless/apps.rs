@@ -218,7 +218,15 @@ fn app(view: fn(&App) -> Element<'_, Message>) -> iced::Result {
     )
     .subscription(App::subscription)
     .style(style)
-    .window(window::Settings { transparent: true, ..Default::default() })
+    .window(window::Settings {
+        transparent: true,
+        // For window rules, when it runs on a real screen.
+        platform_specific: window::settings::PlatformSpecific {
+            application_id: "curiosa-video-demo".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
     .run()
 }
 
@@ -312,14 +320,17 @@ impl App {
     /// Moves the page around, and stops at some places for long enough to look at them.
     fn scroll(&self) -> Task<Message> {
         let video = self.video.as_ref().unwrap();
+        // Around the video, also until it is outside the window.
+        let angle = f64::from(self.step) / 100.0 * std::f64::consts::TAU;
+        let moving = (800.0 + angle.sin() * 800.0, 750.0 - angle.cos() * 750.0);
         let (x, y) = match self.step {
-            ..200 => (self.step * 97 % 1600, self.step * 71 % 1500),
-            200..500 => (800, 900),
-            500..800 => (1000, 200),
+            ..200 => moving,
+            200..500 => (800.0, 900.0),
+            500..800 => (1000.0, 200.0),
             // From here on without new frames.
-            800..1000 => (self.step * 97 % 1600, self.step * 71 % 1500),
-            1000..1300 => (600, 1200),
-            1300..1600 => (800, 100),
+            800..1000 => moving,
+            1000..1300 => (600.0, 1200.0),
+            1300..1600 => (800.0, 100.0),
             _ => return iced::exit(),
         };
         match self.step {
