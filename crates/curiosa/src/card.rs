@@ -5,15 +5,16 @@ use std::time::Duration;
 
 use curiosa_core::types::VideoItem;
 use iced::widget::{button, column, container, image, row, sensor, space, stack, text};
-use iced::{Background, Color, ContentFit, Fill, Theme, alignment, border};
+use iced::{ContentFit, Fill, Theme, padding};
 
 use crate::pictures::Pictures;
-use crate::{Element, Message, words};
+use crate::{Element, Message, look, words};
 
-const SPACING: f32 = 16.0;
+const SPACING: f32 = 20.0;
 /// Cards are at least this wide, if the window is.
 const WIDTH: f32 = 260.0;
-const TEXT_SIZE: u32 = 14;
+const TITLE: f32 = 17.0;
+const LINE: f32 = 1.2;
 
 /// A video, and the site that it is from.
 #[derive(Debug)]
@@ -43,36 +44,33 @@ fn view<'a>(card: &'a Arc<Card>, width: f32, pictures: &'a Pictures) -> Element<
         }
         None => space().into(),
     };
-    let picture = container(picture).width(width).height(height).style(|theme: &Theme| {
-        container::background(theme.extended_palette().background.weak.color)
+    let picture = container(picture).width(width).height(height).style(look::panel);
+
+    let duration = item.duration.map(|seconds| {
+        let words = words::time(Duration::from_secs(u64::from(seconds)));
+        // A notch in the corner of the picture.
+        let notch = container(text(words).size(15).font(look::BOLD))
+            .padding(padding::top(3).left(8))
+            .style(|theme: &Theme| container::background(theme.palette().background));
+        container(notch).width(Fill).height(Fill).align_right(Fill).align_bottom(Fill)
     });
 
-    let quality = item.height.map(|height| format!("{height}p"));
-    let duration =
-        item.duration.map(|seconds| words::time(Duration::from_secs(u64::from(seconds))));
-    let badges = [quality, duration].into_iter().flatten().map(badge);
-    let badges = container(row(badges).spacing(4))
-        .padding(6)
-        .width(Fill)
-        .height(Fill)
-        .align_x(alignment::Horizontal::Right)
-        .align_y(alignment::Vertical::Bottom);
-
+    let line = |words, size| text(words).size(size).wrapping(text::Wrapping::None);
     // Two lines for every title, so that the rows line up.
-    let title = text(&item.title).size(TEXT_SIZE).height(TEXT_SIZE * 13 / 10 * 2 + 1);
-    let facts = text(words::facts(&card.site_name, item))
-        .size(12)
-        .wrapping(text::Wrapping::None)
-        .style(text::secondary);
-    let content = column![
-        stack![picture, badges].width(width).height(height),
-        title,
-        container(facts).width(width).clip(true),
-    ];
-    let card_view = button(content.spacing(4).width(width))
+    let title =
+        text(&item.title).size(TITLE).font(look::BOLD).line_height(LINE).height(TITLE * LINE * 2.0);
+    let creator = item.creator.as_ref().map_or("", |creator| &creator.name);
+    let facts = row![
+        container(line(creator, 15.0).style(text::secondary)).width(Fill).clip(true),
+        line(&card.site_name, 15.0).style(text::secondary),
+    ]
+    .spacing(8);
+    let picture = stack![picture].push(duration).width(width).height(height);
+    let content = column![picture, title, facts];
+    let card_view = button(content.spacing(6).width(width))
         .padding(0)
         .on_press_with(|| Message::Open(card.clone()))
-        .style(plain);
+        .style(look::plain);
     match url {
         Some(url) => sensor(card_view)
             .key_ref(url)
@@ -83,24 +81,4 @@ fn view<'a>(card: &'a Arc<Card>, width: f32, pictures: &'a Pictures) -> Element<
             .into(),
         None => card_view.into(),
     }
-}
-
-fn badge<'a>(words: String) -> Element<'a> {
-    let style = |_: &Theme| container::Style {
-        text_color: Some(Color::WHITE),
-        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.75))),
-        border: border::rounded(3),
-        ..Default::default()
-    };
-    container(text(words).size(12)).padding([1, 5]).style(style).into()
-}
-
-/// Looks like its content, with a hint while the mouse is over it.
-fn plain(theme: &Theme, status: button::Status) -> button::Style {
-    let palette = theme.extended_palette();
-    let text_color = match status {
-        button::Status::Hovered | button::Status::Pressed => palette.primary.strong.color,
-        _ => palette.background.base.text,
-    };
-    button::Style { text_color, ..Default::default() }
 }

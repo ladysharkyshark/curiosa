@@ -4,6 +4,7 @@
 
 mod card;
 mod list;
+mod look;
 mod pictures;
 mod source;
 mod watch;
@@ -22,6 +23,7 @@ use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, the
 
 use card::Card;
 use list::{List, What};
+use look::Icon;
 use pictures::Pictures;
 pub use source::{Answer, Source};
 use watch::{Sound, Watch};
@@ -30,7 +32,12 @@ type Element<'a> = curiosa_video::Element<'a, Message>;
 
 const SCROLL: &str = "page";
 const SEARCH: &str = "search";
-const PADDING: f32 = 16.0;
+const PADDING: f32 = 24.0;
+/// The menu at the left.
+const MENU: f32 = 206.0;
+const SMALL_MENU: f32 = 52.0;
+/// Narrower windows only show the menu's icons.
+const NARROW: f32 = 900.0;
 
 /// Opens the window, and returns when it is closed. With words, it starts with a search.
 pub fn run(source: impl Source, words: &str) -> iced::Result {
@@ -42,6 +49,13 @@ pub fn run(source: impl Source, words: &str) -> iced::Result {
         // Without the title of the video, because others can see it in lists of windows.
         .title("Curiosa")
         .subscription(App::subscription)
+        .theme(|_: &App| look::theme())
+        .settings(iced::Settings {
+            fonts: look::FONTS.map(Into::into).to_vec(),
+            default_font: look::FONT,
+            default_text_size: look::TEXT.into(),
+            ..Default::default()
+        })
         // The video is beneath the window.
         .style(|_, theme: &Theme| theme::Style {
             background_color: Color::TRANSPARENT,
@@ -68,6 +82,8 @@ struct App {
     pictures: Pictures,
     sound: Sound,
     fullscreen: bool,
+    /// Shows the search above a video, where it is hidden otherwise.
+    searching: bool,
     /// Something to tell, until the next page.
     notices: Vec<String>,
 }
@@ -88,6 +104,8 @@ enum Message {
     /// Whether a site knows the address that was typed.
     Found(Option<(String, String)>),
     Home,
+    /// Goes to the field for searching.
+    OpenSearch,
     Back,
     Scrolled(f32),
     Page(u64, String, Result<VideoPage, Arc<CallError>>),
@@ -116,6 +134,7 @@ impl App {
             pictures: Pictures::default(),
             sound: Sound { volume: 1.0, muted: false },
             fullscreen: false,
+            searching: false,
         };
         let task = if words.is_empty() { app.list(What::Home) } else { app.search(words.into()) };
         (app, task)
@@ -134,6 +153,7 @@ impl App {
         if !self.pages.is_empty() {
             self.notices.clear();
         }
+        self.searching = false;
         self.pages.push(page);
         // At the start, one can type at once.
         if self.next_id == 1 { operation::focus(SEARCH) } else { self.scroll(0.0) }
@@ -200,6 +220,10 @@ impl App {
                 self.typed.clear();
                 self.pages.clear();
                 return self.list(What::Home);
+            }
+            Message::OpenSearch => {
+                self.searching = true;
+                return Task::batch([operation::focus(SEARCH), operation::select_all(SEARCH)]);
             }
             Message::Back => return self.back(),
             Message::Scrolled(y) => match self.pages.last_mut() {
@@ -277,6 +301,7 @@ impl App {
             return Task::none();
         }
         self.pages.pop();
+        self.searching = false;
         self.notices.clear();
         let window = if self.fullscreen { self.set_fullscreen(false) } else { Task::none() };
         let y = match self.pages.last() {
@@ -324,10 +349,17 @@ impl App {
             return Task::none();
         }
         if key == Key::Named(Named::Escape) {
-            return if self.fullscreen { self.set_fullscreen(false) } else { self.back() };
+            if self.fullscreen {
+                return self.set_fullscreen(false);
+            }
+            if self.searching && matches!(self.pages.last(), Some(Page::Watch(..))) {
+                self.searching = false;
+                return operate(unfocus());
+            }
+            return self.back();
         }
         if key.as_ref() == Key::Character("/") && !self.fullscreen {
-            return Task::batch([operation::focus(SEARCH), operation::select_all(SEARCH)]);
+            return self.update(Message::OpenSearch);
         }
         let Some(Page::Watch(watch, _)) = self.pages.last_mut() else { return Task::none() };
         let volume = self.sound.volume;
@@ -365,21 +397,69 @@ impl App {
         {
             return watch.player(true);
         }
-        let back = (self.pages.len() > 1).then_some(Message::Back);
-        let header = row![
-            button("Back").style(button::secondary).on_press_maybe(back),
-            button("Home").style(button::secondary).on_press(Message::Home),
-            text_input("Search all sites, or paste the address of a video", &self.typed)
+        responsive(move |size| {
+            let small = size.width < NARROW;
+            row![self.menu(small), self.content()].into()
+        })
+        .into()
+    }
+
+    /// Where one can go, at the left of every page.
+    fn menu(&self, small: bool) -> Element<'_> {
+        let watching = matches!(self.pages.last(), Some(Page::Watch(..)));
+        let home = matches!(self.pages.last(), Some(Page::List(list)) if list.what == What::Home);
+        let item = |icon, name: &'static str, message, chosen: bool| {
+            let color = if chosen {
+                |theme: &Theme| theme.extended_palette().primary.base.text
+            } else {
+                |theme: &Theme| theme.palette().text
+            };
+            let name = (!small).then(|| {
+                let font = if chosen { look::BOLD } else { look::FONT };
+                text(name).size(17).font(font)
+            });
+            let content = row![look::icon(icon, 20.0, color)].push(name).spacing(12);
+            button(content.align_y(Center).height(Fill))
+                .padding([0.0, 16.0])
+                .width(Fill)
+                .height(look::HEIGHT)
+                .style(if chosen { look::chosen } else { look::plain })
+                .on_press(message)
+        };
+        let name = (!small).then(|| container(look::name(34.0)).padding([12.0, 16.0]));
+        let back = (self.pages.len() > 1).then(|| item(Icon::back, "Back", Message::Back, false));
+        let search = watching.then(|| item(Icon::search, "Search", Message::OpenSearch, false));
+        let items = column![name, item(Icon::home, "Home", Message::Home, home), search, back];
+        container(items)
+            .width(if small { SMALL_MENU } else { MENU })
+            .height(Fill)
+            .padding([6.0, 0.0])
+            .style(look::panel)
+            .into()
+    }
+
+    fn content(&self) -> Element<'_> {
+        let watching = matches!(self.pages.last(), Some(Page::Watch(..)));
+        let search = (!watching || self.searching).then(|| {
+            let field = text_input("Search every site, or paste an address", &self.typed)
                 .id(SEARCH)
                 .on_input(Message::Typed)
-                .on_submit(Message::Submit),
-            button("Search").on_press(Message::Submit),
-        ]
-        .spacing(8)
-        .align_y(Center);
-        let notices = self.notices.iter().map(|notice| {
-            container(text(notice)).padding(10).width(Fill).style(container::bordered_box).into()
+                .on_submit(Message::Submit)
+                .size(17)
+                .padding(0)
+                .style(look::field);
+            let icon = look::icon(Icon::search, 20.0, |theme| theme.palette().text);
+            container(row![icon, field].spacing(10).align_y(Center))
+                .padding([0.0, 14.0])
+                .center_y(look::HEIGHT)
+                .style(look::panel)
+                .into()
         });
+        let notices = self.notices.iter().map(|notice| {
+            container(text(notice)).padding([10, 14]).width(Fill).style(look::panel).into()
+        });
+        let top: Vec<Element<'_>> = search.into_iter().chain(notices).collect();
+        let top = (!top.is_empty()).then(|| column(top).spacing(8).padding([14.0, PADDING]));
         let page = responsive(move |size| {
             let width = size.width - 2.0 * PADDING;
             let page = match self.pages.last() {
@@ -392,9 +472,9 @@ impl App {
                 .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
                 .width(Fill)
                 .height(Fill)
+                .style(look::scrollbar)
                 .into()
         });
-        let top = column![header].extend(notices).spacing(8).padding([10.0, PADDING]);
         container(column![top, page])
             .width(Fill)
             .height(Fill)

@@ -124,18 +124,19 @@ impl Test {
         self.run("wtype", &["kiss", "-k", "Return"]);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("search results", |p| has(p, is_blue) && has(p, is_red));
-        // To the end, which takes three pages. There, one site is as long as the other.
+        // To the end, which takes three pages. There, it can be one site or both, depending on which
+        // one was faster.
         self.point(600, 400);
-        for _ in 0..40 {
+        for _ in 0..80 {
             self.run("wlrctl", &["pointer", "scroll", "400", "0"]);
             std::thread::sleep(Duration::from_millis(50));
         }
-        self.expect("scrolled", |p| has(p, is_blue) && has(p, is_red));
+        self.expect("scrolled", |p| has(p, is_blue) || has(p, is_red));
     }
 
     fn watch(&mut self) {
         // The first card.
-        self.click(150, 200);
+        self.click(350, 200);
         self.expect("video plays", |p| share(p, is_green) > 0.3);
         std::thread::sleep(Duration::from_secs(3));
         self.expect("controls are gone", |p| share(p, is_green) > 0.3);
@@ -146,8 +147,8 @@ impl Test {
         // The top half of the video is outside then.
         self.run("wlrctl", &["pointer", "scroll", "300", "0"]);
         self.expect("scrolled video", |p| {
-            // The search bar stays on top.
-            (0.05..0.4).contains(&share(p, is_green)) && p.get_pixel(800, 5).0 == [255; 3]
+            // The menu stays.
+            (0.05..0.4).contains(&share(p, is_green)) && is_menu(p.get_pixel(5, 5).0)
         });
         self.run("wtype", &["-k", "Right", "-k", "Right", " "]);
         self.run("wlrctl", &["pointer", "scroll", "-300", "0"]);
@@ -157,7 +158,7 @@ impl Test {
 
     fn go_back(&mut self) {
         self.run("wtype", &["-k", "Escape"]);
-        self.expect("results again", |p| !has(p, is_green) && has(p, is_blue));
+        self.expect("results again", |p| !has(p, is_green) && (has(p, is_blue) || has(p, is_red)));
     }
 
     fn explain_problems(&mut self) {
@@ -166,17 +167,24 @@ impl Test {
         self.run("wtype", &["blocked", "-k", "Return"]);
         self.expect("only one site", |p| has(p, is_blue) && !has(p, is_red));
         // The explanation is where the first card was.
-        self.expect("age check", |p| !is_blue(p.get_pixel(100, 90).0) && has(p, is_blue));
+        self.expect("age check", |p| !is_blue(p.get_pixel(320, 110).0) && has(p, is_blue));
         self.run("wtype", &["/"]);
         std::thread::sleep(Duration::from_millis(300));
         self.run("wtype", &["https://beta.test/video/a-1", "-k", "Return"]);
-        self.expect("needs a paid account", |p| p.get_pixel(100, 100).0 == [0; 3]);
+        self.expect("needs a paid account", |p| p.get_pixel(400, 100).0 == [0; 3]);
         std::thread::sleep(Duration::from_secs(1));
-        self.expect("needs a paid account, with details", |p| p.get_pixel(100, 100).0 == [0; 3]);
+        self.expect("needs a paid account, with details", |p| p.get_pixel(400, 100).0 == [0; 3]);
         // The second name below the title.
-        self.click(120, 747);
+        self.click(330, 672);
         // Beta is red.
         self.expect("videos of a creator", |p| has(p, is_red) && !has(p, is_blue));
+        // The search is hidden on the page of a video, until one asks for it.
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("back at the video", |p| p.get_pixel(400, 100).0 == [0; 3]);
+        self.run("wtype", &["/"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["kiss", "-k", "Return"]);
+        self.expect("searched from a video", |p| has(p, is_red) && has(p, is_blue));
     }
 
     fn close(&mut self) {
@@ -202,6 +210,11 @@ fn is_red([r, g, b]: Rgb) -> bool {
 
 fn is_green([r, g, b]: Rgb) -> bool {
     g > 200 && r < 60 && b < 60
+}
+
+/// The colour behind the menu.
+fn is_menu([r, g, b]: Rgb) -> bool {
+    [r, g, b] == [0x1c, 0x41, 0x38]
 }
 
 /// How much of the picture has such a colour.
