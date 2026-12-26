@@ -131,6 +131,8 @@ Found on 2026-12-26, with one or two videos per site, by [`spikes/reach`](spikes
   needs headers next to its address, in the plugin interface too.
 - Automatic quality works on xHamster, where one HLS playlist lists every quality. PornHub has a
   separate one for each, so there we may have to join them into one playlist ourselves (not tried).
+  Its HLS seems to have the same empty packets as xHamster's (see below), so its MP4 files come first
+  for now. Seeking in them worked, although its servers ignore ranges for some files at first.
 - xHamster changes how it scrambles addresses now and then. The constants come from yt-dlp, and the
   plugin will need updates like yt-dlp does.
 - From some places, PornHub only shows a safe-for-work catalogue, and xHamster wants to verify the
@@ -161,6 +163,8 @@ How it is built:
   old compiled plugins are kept for tests.
 - `cargo run -p curiosa-core --example check -- FOLDER` tries the plugins on the real sites. It
   prints no titles, names or addresses.
+- Still missing: one set of tests that every plugin has to pass, building `core` for Android in CI,
+  automatic quality on PornHub, and removing `spikes/reach`, which the plugins replace.
 - The addresses of MP4 files on both sites contain the visitor's IP address. Never log or share them.
 
 ## 4. The Linux app
