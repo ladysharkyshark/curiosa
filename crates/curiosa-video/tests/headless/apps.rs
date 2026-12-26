@@ -41,6 +41,13 @@ pub fn make_videos(folder: &Path) {
         )
     };
     make_video(&green("webmmux", "green.webm"));
+    // Red above green.
+    make_video(&format!(
+        "videotestsrc pattern=green num-buffers=300 ! video/x-raw,width=320,height=120,\
+         framerate=30/1 ! videobox top=-120 fill=red ! vp8enc deadline=1 keyframe-max-dist=30 ! \
+         webmmux ! filesink location={}/halves.webm",
+        folder.display()
+    ));
     make_video(&(green("matroskamux", "subtitles.mkv") + &track("en") + &track("de")));
     // HDR10. This grey stands for the white of an ordinary picture: 203 of up to 10,000 cd/m².
     make_video(&format!(
@@ -92,6 +99,23 @@ pub fn run(name: &str) {
             ]
             .into()
         }),
+        "cropped" => app(|app| {
+            // In the middle of a page of blue. The video is 800 × 600, with 150 black pixels above
+            // and below it.
+            let blue = |width, height| {
+                let style = |_: &_| container::background(BLUE);
+                container(space()).width(width).height(height).style(style)
+            };
+            let video = container(app.video()).width(800).height(900);
+            let page = column![
+                blue(2400, 600),
+                row![blue(800, 900), video, blue(800, 900)],
+                blue(2400, 600),
+            ];
+            let bar = scrollable::Scrollbar::hidden;
+            let direction = scrollable::Direction::Both { vertical: bar(), horizontal: bar() };
+            scrollable(page).id("page").direction(direction).width(Fill).height(Fill).into()
+        }),
         "hidden" => app(|app| if app.step == 1 { space().into() } else { app.video() }),
         "controls" => app(App::video),
         "missing_file" | "subtitles" | "subtitle_file" | "missing_subtitle_file" => app(App::video),
@@ -130,6 +154,7 @@ fn load() -> Video {
     let video = match name().as_str() {
         "missing_file" => Video::new(&uri("missing.webm")),
         "hdr" => Video::new(&uri("hdr.mkv")),
+        "cropped" => Video::new(&uri("halves.webm")),
         "subtitles" => Video::new(&uri("subtitles.mkv")),
         // Dropping it while it loads must not hang.
         "create_and_drop" => Video::with_subtitles(&uri("green.webm"), &uri("en.srt")),
@@ -211,7 +236,7 @@ impl App {
 
     fn subscription(&self) -> Subscription<Message> {
         let step = match self.name.as_str() {
-            "resize" | "resize_while_loading" => 10,
+            "resize" | "resize_while_loading" | "cropped" => 10,
             "create_and_drop" => 150,
             "exit_while_playing" => 700,
             "hidden" => 3000,
@@ -263,6 +288,9 @@ impl App {
                 if self.name.contains("subtitle") && (2.1..2.9).contains(&position) {
                     assert_eq!(self.video.as_ref().unwrap().subtitle(), None);
                 }
+                if self.name == "cropped" {
+                    return self.scroll();
+                }
                 match (self.name.as_str(), self.step) {
                     ("hidden", 1) => println!("hidden"),
                     ("hidden", 2) => println!("shown"),
@@ -279,6 +307,31 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    /// Moves the page around, and stops at some places for long enough to look at them.
+    fn scroll(&self) -> Task<Message> {
+        let video = self.video.as_ref().unwrap();
+        let (x, y) = match self.step {
+            ..200 => (self.step * 97 % 1600, self.step * 71 % 1500),
+            200..500 => (800, 900),
+            500..800 => (1000, 200),
+            // From here on without new frames.
+            800..1000 => (self.step * 97 % 1600, self.step * 71 % 1500),
+            1000..1300 => (600, 1200),
+            1300..1600 => (800, 100),
+            _ => return iced::exit(),
+        };
+        match self.step {
+            200 => println!("top"),
+            500 => println!("left"),
+            800 => video.pause(),
+            1000 => println!("paused"),
+            1300 => println!("only black"),
+            _ => {}
+        }
+        let offset = scrollable::AbsoluteOffset { x: x as f32, y: y as f32 };
+        iced::widget::operation::scroll_to("page", offset)
     }
 
     fn subtitles(&mut self, event: Event) -> Task<Message> {

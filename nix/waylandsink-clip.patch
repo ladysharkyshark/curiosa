@@ -1,0 +1,388 @@
+Adds the property `render-clip`, for a video that is partly outside the window. The compositor would
+show that part next to the window, so it has to be cut off.
+
+GStreamer's own way, a crop on every frame, does not work: with `videocrop` the old crop can stay
+for a frame of another size, which is a protocol error and closes the whole app, and a crop that
+changes by itself crashes, because `info` is NULL. Both are fixed here too. It also would not change
+anything while the video is paused.
+
+`window_lock` is now held while the size and position change, as in GStreamer's main branch. Without
+that, the display thread could change them at the same time.
+
+--- a/ext/wayland/gstwaylandsink.c
++++ b/ext/wayland/gstwaylandsink.c
+@@ -66,6 +66,7 @@
+   PROP_ROTATE_METHOD,
+   PROP_DRM_DEVICE,
+   PROP_FORCE_ASPECT_RATIO,
++  PROP_RENDER_CLIP,
+   PROP_LAST
+ };
+ 
+@@ -211,6 +212,22 @@
+           G_PARAM_READWRITE | GST_PARAM_MUTABLE_PLAYING |
+           G_PARAM_STATIC_STRINGS));
+ 
++ /**
++   * waylandsink:render-clip:
++   *
++   * The part of the render rectangle that is shown, in the same coordinates:
++   * x, y, width and height. An empty one shows everything. It is applied
++   * together with the next render rectangle.
++   */
++  g_object_class_install_property (gobject_class, PROP_RENDER_CLIP,
++      gst_param_spec_array ("render-clip", "Render clip",
++          "The part of the render rectangle that is shown "
++          "('<x, y, width, height>')",
++          g_param_spec_int ("value", "Value", "One of x, y, width or height",
++              G_MININT, G_MAXINT, 0,
++              G_PARAM_WRITABLE | G_PARAM_STATIC_STRINGS),
++          G_PARAM_WRITABLE | GST_PARAM_MUTABLE_PLAYING |
++          G_PARAM_STATIC_STRINGS));
+ 
+  /**
+   * waylandsink:render-rectangle:
+@@ -392,6 +409,22 @@
+           g_value_get_boolean (value));
+       GST_OBJECT_UNLOCK (self);
+       break;
++    case PROP_RENDER_CLIP:
++      if (gst_value_array_get_size (value) != 4) {
++        GST_WARNING_OBJECT (self, "render-clip needs 4 values");
++        break;
++      }
++      g_mutex_lock (&self->render_lock);
++      self->render_clip.x =
++          g_value_get_int (gst_value_array_get_value (value, 0));
++      self->render_clip.y =
++          g_value_get_int (gst_value_array_get_value (value, 1));
++      self->render_clip.w =
++          g_value_get_int (gst_value_array_get_value (value, 2));
++      self->render_clip.h =
++          g_value_get_int (gst_value_array_get_value (value, 3));
++      g_mutex_unlock (&self->render_lock);
++      break;
+     default:
+       if (!gst_video_overlay_set_property (object, PROP_LAST, prop_id, value))
+         G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+@@ -1335,7 +1368,8 @@
+ 
+   GST_DEBUG_OBJECT (self, "window geometry changed to (%d, %d) %d x %d",
+       x, y, w, h);
+-  gst_wl_window_set_render_rectangle (self->window, x, y, w, h);
++  gst_wl_window_set_clipped_render_rectangle (self->window, x, y, w, h,
++      &self->render_clip);
+ 
+   g_mutex_unlock (&self->render_lock);
+ }
+--- a/ext/wayland/gstwaylandsink.h
++++ b/ext/wayland/gstwaylandsink.h
+@@ -78,6 +78,7 @@
+   gchar *drm_device;
+   gboolean skip_dumb_buffer_copy;
+   gboolean force_aspect_ratio;
++  GstVideoRectangle render_clip; /* protected by render_lock */
+ };
+ 
+ struct _GstWaylandSinkClass
+--- a/gst-libs/gst/wayland/gstwlwindow.c
++++ b/gst-libs/gst/wayland/gstwlwindow.c
+@@ -24,6 +24,8 @@
+ #include <config.h>
+ #endif
+ 
++#include <string.h>
++
+ #include "gstwlwindow.h"
+ 
+ #include "color-management-v1-client-protocol.h"
+@@ -62,6 +64,13 @@
+   /* the size and position of the area_(sub)surface */
+   GstVideoRectangle render_rectangle;
+ 
++  /* the part of the render rectangle that is shown, in the same coordinates.
++   * All of it if the size is 0 */
++  GstVideoRectangle render_clip;
++
++  /* the video is outside of the clip, and hidden behind the area_surface */
++  gboolean is_video_clipped_away;
++
+   /* the size and position of the video_subsurface */
+   GstVideoRectangle video_rectangle;
+ 
+@@ -564,6 +573,88 @@
+   return (priv->xdg_toplevel != NULL);
+ }
+ 
++/* The part of the render rectangle that is shown */
++static GstVideoRectangle
++gst_wl_window_get_visible_rectangle (GstWlWindow * self)
++{
++  GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
++  GstVideoRectangle visible;
++
++  /* Without a viewport, nothing can be cut off */
++  if (priv->video_viewport && priv->render_clip.w > 0
++      && priv->render_clip.h > 0)
++    visible = priv->render_clip;
++  else
++    visible = priv->render_rectangle;
++
++  return visible;
++}
++
++/* Cuts off what is outside of the clip, from the source and the destination of
++ * the viewport. The result is always inside of the source, and never empty */
++static void
++gst_wl_window_clip_video (GstWlWindow * self, const GstVideoRectangle * src,
++    GstVideoRectangle * res)
++{
++  GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
++  GstVideoRectangle visible = gst_wl_window_get_visible_rectangle (self);
++  gint left, top, right, bottom;
++  wl_fixed_t src_left, src_top, src_right, src_bottom;
++  gboolean outside;
++
++  /* from here on, relative to the render rectangle */
++  visible.x -= priv->render_rectangle.x;
++  visible.y -= priv->render_rectangle.y;
++
++  left = MAX (res->x, visible.x);
++  top = MAX (res->y, visible.y);
++  right = MIN (res->x + res->w, visible.x + visible.w);
++  bottom = MIN (res->y + res->h, visible.y + visible.h);
++
++  /* A viewport cannot be empty, so the area surface covers the video instead */
++  outside = left >= right || top >= bottom;
++  if (outside != priv->is_video_clipped_away) {
++    if (outside)
++      wl_subsurface_place_below (priv->video_subsurface, priv->area_surface);
++    else
++      wl_subsurface_place_above (priv->video_subsurface, priv->area_surface);
++    priv->is_video_clipped_away = outside;
++  }
++
++  if (outside) {
++    left = res->x;
++    top = res->y;
++    right = left + res->w;
++    bottom = top + res->h;
++  }
++
++  src_left = wl_fixed_from_int (src->x) +
++      gst_util_uint64_scale_int (wl_fixed_from_int (src->w), left - res->x,
++      res->w);
++  src_top = wl_fixed_from_int (src->y) +
++      gst_util_uint64_scale_int (wl_fixed_from_int (src->h), top - res->y,
++      res->h);
++  src_right = wl_fixed_from_int (src->x) +
++      gst_util_uint64_scale_int_ceil (wl_fixed_from_int (src->w),
++      right - res->x, res->w);
++  src_bottom = wl_fixed_from_int (src->y) +
++      gst_util_uint64_scale_int_ceil (wl_fixed_from_int (src->h),
++      bottom - res->y, res->h);
++  wp_viewport_set_source (priv->video_viewport, src_left, src_top,
++      src_right - src_left, src_bottom - src_top);
++
++  if (outside) {
++    res->x = res->y = 0;
++    res->w = res->h = 1;
++  } else {
++    /* relative to the area surface, which only has the visible part */
++    res->x = left - visible.x;
++    res->y = top - visible.y;
++    res->w = right - left;
++    res->h = bottom - top;
++  }
++}
++
+ static void
+ gst_wl_window_resize_video_surface (GstWlWindow * self)
+ {
+@@ -649,14 +740,11 @@
+       res = dst;
+     else
+       gst_video_center_rect (&src, &dst, &res, TRUE);
+-    wp_viewport_set_source (priv->video_viewport, wl_fixed_from_int (wp_src.x),
+-        wl_fixed_from_int (wp_src.y), wl_fixed_from_int (wp_src.w),
+-        wl_fixed_from_int (wp_src.h));
+-
+     /* The protocol does not allow for a size set to 0 */
+     res.w = MAX (res.w, 1);
+     res.h = MAX (res.h, 1);
+ 
++    gst_wl_window_clip_video (self, &wp_src, &res);
+     wp_viewport_set_destination (priv->video_viewport, res.w, res.h);
+   } else {
+     gst_video_center_rect (&src, &dst, &res, FALSE);
+@@ -705,10 +793,10 @@
+   g_mutex_lock (&priv->window_lock);
+   next_buffer = priv->next_buffer = priv->staged_buffer;
+   priv->staged_buffer = NULL;
+-  g_mutex_unlock (&priv->window_lock);
+ 
+   if (next_buffer || priv->clear_window)
+     gst_wl_window_commit_buffer (self, next_buffer);
++  g_mutex_unlock (&priv->window_lock);
+ 
+   if (next_buffer)
+     gst_wl_buffer_unref_buffer (next_buffer);
+@@ -732,6 +820,7 @@
+   return TRUE;
+ }
+ 
++/* Must be called with window_lock held */
+ static void
+ gst_wl_window_commit_buffer (GstWlWindow * self, GstWlBuffer * buffer)
+ {
+@@ -749,6 +838,7 @@
+     priv->video_width = priv->buffer_width = info->width;
+     priv->video_height = priv->buffer_height = info->height;
+ 
++    crop.x = crop.y = 0;
+     crop.w = priv->video_width;
+     crop.h = priv->video_height;
+ 
+@@ -782,9 +872,10 @@
+   if (G_UNLIKELY (needs_layout_update)) {
+     wl_subsurface_set_sync (priv->video_subsurface);
+     gst_wl_window_resize_video_surface (self);
+-    gst_wl_window_set_opaque (self, info);
+-
+-    gst_wl_window_set_colorimetry (self, &info->colorimetry, minfo, linfo);
++    if (info) {
++      gst_wl_window_set_opaque (self, info);
++      gst_wl_window_set_colorimetry (self, &info->colorimetry, minfo, linfo);
++    }
+   }
+ 
+   if (G_LIKELY (buffer)) {
+@@ -838,9 +929,9 @@
+   g_mutex_lock (&priv->window_lock);
+   priv->commit_callback = NULL;
+   next_buffer = priv->next_buffer;
+-  g_mutex_unlock (&priv->window_lock);
+ 
+   gst_wl_window_commit_buffer (self, next_buffer);
++  g_mutex_unlock (&priv->window_lock);
+ 
+   if (next_buffer)
+     gst_wl_buffer_unref_buffer (next_buffer);
+@@ -941,6 +1032,7 @@
+ gst_wl_window_update_borders (GstWlWindow * self)
+ {
+   GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
++  GstVideoRectangle visible = gst_wl_window_get_visible_rectangle (self);
+   gint width, height;
+   GstBuffer *buf;
+   struct wl_buffer *wlbuf;
+@@ -949,7 +1041,7 @@
+ 
+   if (gst_wl_display_get_viewporter (priv->display)) {
+     wp_viewport_set_destination (priv->area_viewport,
+-        priv->render_rectangle.w, priv->render_rectangle.h);
++        visible.w, visible.h);
+ 
+     if (priv->is_area_surface_mapped) {
+       /* The area_surface is already visible and only needed to get resized.
+@@ -961,8 +1053,8 @@
+   if (gst_wl_display_get_viewporter (priv->display)) {
+     width = height = 1;
+   } else {
+-    width = priv->render_rectangle.w;
+-    height = priv->render_rectangle.h;
++    width = visible.w;
++    height = visible.h;
+   }
+ 
+   /* draw the area_subsurface */
+@@ -1003,6 +1095,7 @@
+   gst_buffer_unref (buf);
+ }
+ 
++/* Must be called with window_lock held */
+ static void
+ gst_wl_window_update_geometry (GstWlWindow * self)
+ {
+@@ -1010,8 +1103,8 @@
+ 
+   /* position the area inside the parent - needs a parent commit to apply */
+   if (priv->area_subsurface) {
+-    wl_subsurface_set_position (priv->area_subsurface, priv->render_rectangle.x,
+-        priv->render_rectangle.y);
++    GstVideoRectangle visible = gst_wl_window_get_visible_rectangle (self);
++    wl_subsurface_set_position (priv->area_subsurface, visible.x, visible.y);
+   }
+ 
+   if (priv->is_area_surface_mapped)
+@@ -1036,18 +1129,26 @@
+ gst_wl_window_set_render_rectangle (GstWlWindow * self, gint x, gint y,
+     gint w, gint h)
+ {
+-  GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
++  GstVideoRectangle clip = { 0, 0, 0, 0 };
+ 
+-  if (priv->render_rectangle.x == x && priv->render_rectangle.y == y &&
+-      priv->render_rectangle.w == w && priv->render_rectangle.h == h)
+-    return;
++  gst_wl_window_set_clipped_render_rectangle (self, x, y, w, h, &clip);
++}
+ 
+-  priv->render_rectangle.x = x;
+-  priv->render_rectangle.y = y;
+-  priv->render_rectangle.w = w;
+-  priv->render_rectangle.h = h;
++void
++gst_wl_window_set_clipped_render_rectangle (GstWlWindow * self, gint x, gint y,
++    gint w, gint h, const GstVideoRectangle * clip)
++{
++  GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
++  GstVideoRectangle rectangle = { x, y, w, h };
+ 
+-  gst_wl_window_update_geometry (self);
++  g_mutex_lock (&priv->window_lock);
++  if (memcmp (&priv->render_rectangle, &rectangle, sizeof (rectangle)) != 0 ||
++      memcmp (&priv->render_clip, clip, sizeof (*clip)) != 0) {
++    priv->render_rectangle = rectangle;
++    priv->render_clip = *clip;
++    gst_wl_window_update_geometry (self);
++  }
++  g_mutex_unlock (&priv->window_lock);
+ }
+ 
+ const GstVideoRectangle *
+@@ -1089,9 +1190,11 @@
+ {
+   GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
+ 
++  g_mutex_lock (&priv->window_lock);
+   priv->buffer_transform = output_transform_from_orientation_method (method);
+ 
+   gst_wl_window_update_geometry (self);
++  g_mutex_unlock (&priv->window_lock);
+ }
+ 
+ enum ImageDescriptionFeedback
+@@ -1401,7 +1504,9 @@
+ {
+   GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
+ 
++  g_mutex_lock (&priv->window_lock);
+   priv->force_aspect_ratio = force_aspect_ratio;
+ 
+   gst_wl_window_update_geometry (self);
++  g_mutex_unlock (&priv->window_lock);
+ }
+--- a/gst-libs/gst/wayland/gstwlwindow.h
++++ b/gst-libs/gst/wayland/gstwlwindow.h
+@@ -83,6 +83,10 @@
+         gint w, gint h);
+ 
+ GST_WL_API
++void gst_wl_window_set_clipped_render_rectangle (GstWlWindow * self, gint x,
++        gint y, gint w, gint h, const GstVideoRectangle * clip);
++
++GST_WL_API
+ const GstVideoRectangle *gst_wl_window_get_render_rectangle (GstWlWindow * self);
+ 
+ GST_WL_API

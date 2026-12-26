@@ -28,6 +28,7 @@ const TESTS: &[(&str, Test)] = &[
     ("picture", picture),
     ("hdr", hdr),
     ("scrolled", scrolled),
+    ("cropped", cropped),
     ("hidden", hidden),
     ("controls", |videos| exits("controls", videos)),
     ("subtitles", subtitles),
@@ -220,9 +221,59 @@ fn scrolled(videos: &Path) {
             ((400, 105), GREEN),
             // The video starts at y = -50, so it ends at 250.
             ((400, 245), GREEN),
+            // Cut off instead of smaller, which would be 333 pixels wide.
+            ((210, 200), GREEN),
+            ((590, 200), GREEN),
             ((400, 255), BLUE),
         ],
     );
+}
+
+/// A video that is cut off at the edges of the window, also while it is paused.
+fn cropped(videos: &Path) {
+    let weston = Weston::fullscreen();
+    let mut app = App::start("cropped", &weston, videos);
+    app.wait_for("top");
+    expect_colours(
+        &weston,
+        &[
+            // The video starts at y = -150.
+            ((400, 5), RED),
+            ((400, 140), RED),
+            ((400, 160), GREEN),
+            ((5, 440), GREEN),
+            ((795, 440), GREEN),
+            ((400, 460), BLACK),
+        ],
+    );
+    app.wait_for("left");
+    expect_colours(
+        &weston,
+        &[
+            // It starts at x = -200 and y = 550.
+            ((400, 390), BLUE),
+            ((10, 410), BLACK),
+            ((10, 560), RED),
+            ((590, 595), RED),
+            ((610, 595), BLUE),
+        ],
+    );
+    app.wait_for("paused");
+    expect_colours(
+        &weston,
+        &[
+            // It starts at x = 200 and y = -450.
+            ((190, 10), BLUE),
+            ((210, 10), GREEN),
+            ((795, 140), GREEN),
+            ((400, 160), BLACK),
+            ((400, 310), BLUE),
+        ],
+    );
+    app.wait_for("only black");
+    expect_colours(&weston, &[((400, 490), BLUE), ((5, 505), BLACK), ((400, 595), BLACK)]);
+    let status = app.wait();
+    assert!(status.success(), "{status}");
 }
 
 /// A video that is removed from the view, and comes back.

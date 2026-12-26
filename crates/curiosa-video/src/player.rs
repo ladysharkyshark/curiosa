@@ -804,19 +804,23 @@ impl Player {
         // A new size applies immediately, but the position and the hole in the window only change
         // with the next frame. So the video grows before that frame and shrinks after it, because
         // it may be too large for the hole, but never too small: the desktop would be visible.
-        let mut larger = area;
-        if screen.visible {
-            larger.width = area.width.max(screen.area.width);
-            larger.height = area.height.max(screen.area.height);
-        }
-        set_size(&screen.sink, larger);
+        let old = screen.area;
+        let before = if !screen.visible {
+            area
+        } else if area.width <= old.width && area.height <= old.height {
+            old
+        } else {
+            let (width, height) = (area.width.max(old.width), area.height.max(old.height));
+            Area { width, height, ..area }
+        };
+        set_size(&screen.sink, before);
         screen.stage.move_to(area.x, area.y);
         if !screen.visible {
             screen.stage.show();
         }
         screen.area = area;
         screen.visible = true;
-        larger != area
+        before != area
     }
 
     /// Moves the video to another window. GStreamer's sink cannot change its window, so this makes a
@@ -908,9 +912,15 @@ fn audio_filter(volume: &gst::Element) -> gst::Element {
 }
 
 fn set_size(sink: &gst::Element, area: Area) {
-    if let Some(overlay) = sink.dynamic_cast_ref::<gstreamer_video::VideoOverlay>() {
-        let _ = overlay.set_render_rectangle(0, 0, area.width, area.height);
-    }
+    let Some(overlay) = sink.dynamic_cast_ref::<gstreamer_video::VideoOverlay>() else { return };
+    let Area { width, height, cut, full, .. } = area;
+    let _ = if sink.has_property_with_type("render-clip", gst::Array::static_type()) {
+        // This only applies together with the rectangle.
+        sink.set_property("render-clip", gst::Array::new([0, 0, width, height]));
+        overlay.set_render_rectangle(-cut.0, -cut.1, full.0, full.1)
+    } else {
+        overlay.set_render_rectangle(0, 0, width, height)
+    };
 }
 
 struct Source {

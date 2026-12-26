@@ -19,8 +19,8 @@
 //! - It needs Wayland, and Iced's `wgpu` renderer.
 //! - The video is a plain rectangle without rounded corners or opacity, and nothing drawn before it
 //!   is visible beneath it.
-//! - A video that is partly outside the window shrinks to the part that is inside, because the
-//!   compositor would otherwise show it outside the window.
+//! - The part of a video that is outside the window is only cut off with the patched `waylandsink`
+//!   from `flake.nix`. With any other, the video shrinks to the part that is inside.
 //! - Subtitles have one plain style. Subtitles that are pictures, as on DVDs, are not shown.
 //! - HDR videos only have the right colours if the compositor supports `wp_color_manager_v1`, as
 //!   Weston does. Without it, as in niri 26.04, they look dark and pale.

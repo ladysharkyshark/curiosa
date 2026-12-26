@@ -178,17 +178,20 @@ impl graphics::Compositor for Compositor {
     }
 }
 
-/// Converts to whole surface coordinates, and leaves out what is outside the window.
+/// Converts to whole surface coordinates, and cuts off what is outside the window.
 fn area(bounds: Rectangle, window: Size, app_scale: f32) -> Area {
     let round = |start: f32, length: f32, limit: f32| {
         let limit = (limit * app_scale).round();
-        let start_edge = (start * app_scale).round().clamp(0.0, limit);
-        let end_edge = ((start + length) * app_scale).round().clamp(0.0, limit);
-        (start_edge as i32, (end_edge - start_edge) as i32)
+        let start_edge = (start * app_scale).round();
+        let end_edge = ((start + length) * app_scale).round();
+        let (first, last) = (start_edge.clamp(0.0, limit), end_edge.clamp(0.0, limit));
+        let [first, length, cut, full] =
+            [first, last - first, first - start_edge, end_edge - start_edge].map(|n| n as i32);
+        (first, length, cut, full)
     };
-    let (x, width) = round(bounds.x, bounds.width, window.width);
-    let (y, height) = round(bounds.y, bounds.height, window.height);
-    Area { x, y, width, height }
+    let (x, width, left, full_width) = round(bounds.x, bounds.width, window.width);
+    let (y, height, top, full_height) = round(bounds.y, bounds.height, window.height);
+    Area { x, y, width, height, cut: (left, top), full: (full_width, full_height) }
 }
 
 // Everything below passes the call on to Iced's renderer.
@@ -381,7 +384,7 @@ mod tests {
         // Rounding the width by itself would leave a gap before a neighbour at 100.6.
         assert_eq!(
             area(rectangle(10.4, 0.0, 90.2, 20.0), WINDOW, 1.0),
-            Area { x: 10, y: 0, width: 91, height: 20 }
+            Area { x: 10, y: 0, width: 91, height: 20, cut: (0, 0), full: (91, 20) }
         );
     }
 
@@ -389,7 +392,7 @@ mod tests {
     fn only_inside_the_window() {
         assert_eq!(
             area(rectangle(-50.0, 500.0, 200.0, 200.0), WINDOW, 1.0),
-            Area { x: 0, y: 500, width: 150, height: 100 }
+            Area { x: 0, y: 500, width: 150, height: 100, cut: (50, 0), full: (200, 200) }
         );
         assert_eq!(area(rectangle(0.0, -300.0, 200.0, 200.0), WINDOW, 1.0).height, 0);
     }
@@ -399,7 +402,7 @@ mod tests {
         // The window is as large as before, but the app sees half of the size.
         assert_eq!(
             area(rectangle(10.0, 10.0, 1000.0, 20.0), Size::new(400.0, 300.0), 2.0),
-            Area { x: 20, y: 20, width: 780, height: 40 }
+            Area { x: 20, y: 20, width: 780, height: 40, cut: (0, 0), full: (2000, 40) }
         );
     }
 }

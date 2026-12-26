@@ -30,7 +30,7 @@
       waylandsink = pkgs.stdenv.mkDerivation {
         pname = "gst-waylandsink";
         inherit (pkgs.gst_all_1.gst-plugins-bad) version src;
-        patches = [ ./nix/waylandsink-race.patch ];
+        patches = [ ./nix/waylandsink-race.patch ./nix/waylandsink-clip.patch ];
         nativeBuildInputs = [
           pkgs.meson
           pkgs.ninja

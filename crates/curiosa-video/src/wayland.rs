@@ -37,13 +37,17 @@ use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, delegate_noop};
 
 use crate::player::{Error, ErrorKind};
 
-/// A rectangle in the coordinates of the window's surface.
+/// The visible part of a video, in the coordinates of the window's surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Area {
     pub x: i32,
     pub y: i32,
     pub width: i32,
     pub height: i32,
+    /// How much is cut off on the left and at the top.
+    pub cut: (i32, i32),
+    /// The size with everything that is cut off.
+    pub full: (i32, i32),
 }
 
 /// The connection to the compositor, shared with Iced.
