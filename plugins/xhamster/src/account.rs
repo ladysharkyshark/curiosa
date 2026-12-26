@@ -3,7 +3,7 @@
 use curiosa_plugin::*;
 use serde_json::Value;
 
-use crate::list::{creator, text, videos};
+use crate::list::{creator, read_all, text, videos};
 use crate::{SITE, initials, is_id};
 
 /// Fetches a page, if it is for someone who is logged in.
@@ -86,7 +86,7 @@ pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
         Ok((items, more)) => (items, more, vec![]),
         // The other list can still work.
         Err(Error::SiteChanged(why)) => {
-            log(Level::Warn, &format!("can't read the followed {kind}: {why}"));
+            log::warn!("can't read the followed {kind}: {why}");
             (vec![], false, vec![kind.into()])
         }
         Err(error) => return Err(error),
@@ -129,11 +129,7 @@ fn creators(
     read: impl Fn(&Value) -> Option<CreatorItem>,
 ) -> Result<Vec<CreatorItem>> {
     let list = list.as_array().or_changed("no list of creators")?;
-    let items: Vec<_> = list.iter().filter_map(read).collect();
-    if items.is_empty() && !list.is_empty() {
-        return Err(Error::SiteChanged("no creator in the list can be read".into()));
-    }
-    Ok(items)
+    read_all(list, "creator", read)
 }
 
 #[cfg(test)]

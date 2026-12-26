@@ -40,7 +40,7 @@ pub async fn comments(video: &str, cursor: Option<&str>) -> Result<CommentPage> 
     });
     let replies = join_all(replies).await.into_iter().filter_map(|replies| {
         // The comments are still worth showing.
-        replies.inspect_err(|error| log(Level::Warn, &format!("no replies: {error:?}"))).ok()
+        replies.inspect_err(|error| log::warn!("no replies: {error:?}")).ok()
     });
     let items = read(&roots, &replies.collect::<Vec<_>>())?;
     let paging = &roots["extras"]["paging"];

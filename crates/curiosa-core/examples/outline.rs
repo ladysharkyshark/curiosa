@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use curiosa_core::types::{Header, Method};
-use curiosa_core::{Browser, Cookie, Cookies, Fetch, Request, installed_browsers};
+use curiosa_core::{Browser, Cookie, Cookies, Fetch, Request, installed_browsers, masked_url};
 use scraper::{ElementRef, Html, Selector};
 use serde_json::Value;
 
@@ -35,78 +35,9 @@ type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
 const MAX_LINES: usize = 400;
 
-/// The parts of addresses that belong to the site. Anything else could be a name, or say what someone
-/// likes, such as the section of the site that they use.
-const KNOWN: &[&str] = &[
-    "account",
-    "authenticate",
-    "channel",
-    "channels",
-    "creators",
-    "favorite",
-    "favorites",
-    "feed",
-    "feeds",
-    "following",
-    "history",
-    "liked",
-    "likes",
-    "login",
-    "logout",
-    "model",
-    "models",
-    "my",
-    "newest",
-    "photos",
-    "playlist",
-    "playlists",
-    "pornstar",
-    "pornstars",
-    "premium",
-    "profile",
-    "public",
-    "recent",
-    "recommended",
-    "settings",
-    "signout",
-    "subscriptions",
-    "user",
-    "users",
-    "video",
-    "videos",
-    "view_video.php",
-    "watched",
-    "watch-later",
-];
-
 /// Digits can be the number of an account.
 fn mask(text: &str) -> String {
     text.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect()
-}
-
-fn mask_url(url: &str) -> String {
-    let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    let (start, path) = match path.split_once("://") {
-        // Other hosts matter for pictures.
-        Some((_, rest)) => {
-            let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-            (format!("{}/", mask(host)), path)
-        }
-        None => (String::new(), path),
-    };
-    let known = |part: &str| {
-        // `{page}` or the like is a gap that a script fills in.
-        let gap = part.starts_with('{') && part.len() < 10;
-        if part.is_empty() || gap || KNOWN.contains(&part) { part.into() } else { "*".to_owned() }
-    };
-    let path: Vec<_> = path.split('/').map(known).collect();
-    let keys: Vec<_> = query
-        .split('&')
-        .filter_map(|pair| pair.split_once('='))
-        .map(|(key, _)| mask(key))
-        .collect();
-    let query = if keys.is_empty() { String::new() } else { format!("?{}", keys.join("&")) };
-    format!("{start}{}{query}", path.join("/"))
 }
 
 fn tag(element: ElementRef) -> String {
@@ -115,7 +46,7 @@ fn tag(element: ElementRef) -> String {
         line += &match name {
             "class" => value.split_whitespace().map(|class| format!(".{}", mask(class))).collect(),
             "id" => format!("#{}", mask(value)),
-            "href" | "src" | "action" => format!(" {name}={}", mask_url(value)),
+            "href" | "src" | "action" => format!(" {name}={}", masked_url(value)),
             name => format!(" {}", mask(name)),
         };
     }
@@ -160,7 +91,7 @@ fn outline_json(value: &Value, name: &str, depth: usize, lines: &mut Vec<String>
         Value::Bool(value) => lines.push(format!("{indent}{name}: {value}")),
         Value::Number(_) => lines.push(format!("{indent}{name}: number")),
         Value::String(text) if text.starts_with("http") || text.starts_with('/') => {
-            lines.push(format!("{indent}{name}: {}", mask_url(text)));
+            lines.push(format!("{indent}{name}: {}", masked_url(text)));
         }
         Value::String(text) => {
             let kind = if text.is_empty() { "empty text" } else { "text" };
@@ -209,11 +140,11 @@ impl Site {
             };
             let response = self.http.fetch(request).await.map_err(|error| format!("{error:?}"))?;
             let status = response.status;
-            println!("\n== {}: {status}", mask_url(&path));
+            println!("\n== {}: {status}", masked_url(&path));
             let location =
                 response.headers.iter().find(|h| h.name.eq_ignore_ascii_case("location"));
             if let Some(to) = location {
-                println!("goes to {}", mask_url(&to.value));
+                println!("goes to {}", masked_url(&to.value));
                 // Never sends the login anywhere else.
                 let to = to.value.strip_prefix(&self.address).unwrap_or(&to.value);
                 if !to.starts_with('/') || to.starts_with("//") {
@@ -393,7 +324,7 @@ mod tests {
         outline(div, 0, &mut lines);
         let expected = [
             "div#user-000 title",
-            "  a.b.a href=/users/*/videos?page&q (text)",
+            "  a.b.a href=/users/*/videos?page=2&q (text)",
             "  ... more like this",
             "  a.c (text)",
         ];

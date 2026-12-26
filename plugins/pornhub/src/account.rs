@@ -3,7 +3,7 @@
 use curiosa_plugin::*;
 use scraper::{ElementRef, Html};
 
-use crate::list::{all, creator_id, first, text, videos};
+use crate::list::{all, creator_id, first, ids, shape, text, videos};
 use crate::{SITE, refused};
 
 /// A page that every account has, for finding out whose it is.
@@ -96,7 +96,7 @@ pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
         Ok(items) => (items, vec![]),
         // The other lists can still work.
         Err(Error::SiteChanged(why)) => {
-            log(Level::Warn, &format!("can't read the followed {kind}, page {number}: {why}"));
+            log::warn!("can't read the followed {kind}, page {number}: {why}");
             (vec![], vec![kind.into()])
         }
         Err(error) => return Err(error),
@@ -117,14 +117,25 @@ fn has_more(page: &Html, number: u32) -> bool {
 }
 
 fn followed(page: &Html) -> Result<Vec<CreatorItem>> {
-    let list = first(page.root_element(), "ul#moreData").or_changed("no list of creators")?;
+    let page = page.root_element();
+    let list = first(page, "ul#moreData").ok_or_else(|| {
+        log::debug!("no ul#moreData on the page, only {}", ids(page));
+        Error::SiteChanged("no list of creators".into())
+    })?;
     let cards = all(list, "li");
     let items: Vec<_> = cards.iter().filter_map(|card| creator(*card)).collect();
     // An empty list can have an entry that says so.
     let is_about_someone = |card: &ElementRef| {
         all(*card, "a[href]").iter().any(|link| link.attr("href").and_then(creator_id).is_some())
     };
-    if items.is_empty() && cards.iter().any(is_about_someone) {
+    let mut unread =
+        cards.iter().filter(|card| is_about_someone(card) && creator(**card).is_none());
+    let example = unread.next();
+    if let Some(card) = example {
+        let count = 1 + unread.count();
+        log::debug!("can't read {count} of {} creators, such as\n{}", cards.len(), shape(*card));
+    }
+    if items.is_empty() && example.is_some() {
         return Err(Error::SiteChanged("no creator in the list can be read".into()));
     }
     Ok(items)

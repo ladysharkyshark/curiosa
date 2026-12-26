@@ -87,7 +87,7 @@ impl Plugin for PornHub {
             Some(url) => match Request::get(url).header("Referer", SITE).send().await {
                 Ok(response) => response.text(),
                 Err(error) => {
-                    log(Level::Warn, &format!("no MP4 files: {error:?}"));
+                    log::warn!("no MP4 files: {error:?}");
                     String::new()
                 }
             },
@@ -183,7 +183,7 @@ async fn both(
     let ((first, more), (second, more_too)) = match (first, second) {
         (Ok(first), Ok(second)) => (first, second),
         (Ok(one), Err(error)) | (Err(error), Ok(one)) => {
-            log(Level::Warn, &format!("a section is missing: {error:?}"));
+            log::warn!("a section is missing: {error:?}");
             (one, (vec![], false))
         }
         (Err(error), Err(_)) => return Err(error),
@@ -206,7 +206,10 @@ async fn list(url: String, list: &str) -> Result<(Vec<VideoItem>, bool)> {
     match status {
         200 => list::videos(&Html::parse_document(&page), list, now()),
         // Nothing found, or past the last page.
-        404 => Ok((vec![], false)),
+        404 => {
+            log::debug!("a 404 means an empty list here");
+            Ok((vec![], false))
+        }
         status => Err(RequestError::Status(status).into()),
     }
 }

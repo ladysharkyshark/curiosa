@@ -197,8 +197,12 @@ interface http {
 
 interface host {
     use types.{timestamp};
-    enum level { debug, info, warn, error }
+    enum level { trace, debug, info, warn, error }
+    /// Writes to the app's log. People share their logs, so no names, titles, whole addresses or
+    /// secrets.
     log: func(level: level, message: string);
+    /// The least important level that the log keeps, or none if it keeps nothing.
+    log-level: func() -> option<level>;
     now: func() -> timestamp;
 }
 

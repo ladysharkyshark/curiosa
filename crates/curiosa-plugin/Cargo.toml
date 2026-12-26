@@ -12,5 +12,6 @@ publish = false
 workspace = true
 
 [dependencies]
+log = "0.4"
 serde_json = "1"
 wit-bindgen = "0.64.1"

@@ -173,6 +173,8 @@ How it is built:
   old compiled plugins are kept for tests.
 - `cargo run -p curiosa-core --example check -- FOLDER` tries the plugins on the real sites. It
   prints no titles, names or addresses.
+- Plugins log with the usual macros of the crate `log`. The core logs every call and request itself. At
+  no level does the log have titles, names or whole addresses, and a test checks that.
 - Every plugin in `plugins` has to pass `crates/curiosa-core/tests/contract.rs`, with saved pages that
   its `tests/site.json` lists.
 - The addresses of MP4 files on both sites contain the visitor's IP address. Never log or share them.

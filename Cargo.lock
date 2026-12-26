@@ -1263,6 +1263,7 @@ dependencies = [
 name = "curiosa-plugin"
 version = "0.0.0"
 dependencies = [
+ "log",
  "serde_json",
  "wit-bindgen",
 ]

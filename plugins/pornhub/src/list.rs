@@ -17,14 +17,72 @@ pub fn text(element: ElementRef) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
+/// How an element is built, for the log: tags, classes, the names of attributes and where links go, but
+/// no texts or names.
+pub fn shape(element: ElementRef) -> String {
+    fn add(element: ElementRef, depth: usize, lines: &mut Vec<String>) {
+        // Enough to see what changed.
+        if lines.len() == 40 {
+            lines.push("…".into());
+        }
+        if lines.len() > 40 {
+            return;
+        }
+        let mut line = "  ".repeat(depth) + element.value().name();
+        for (name, value) in element.value().attrs() {
+            line += &match name {
+                "class" => value.split_whitespace().map(|class| format!(".{class}")).collect(),
+                // Only `/model/…`.
+                "href" => {
+                    match value.strip_prefix(SITE).unwrap_or(value).split(['/', '?']).nth(1) {
+                        Some(kind) => format!(" href=/{kind}/…"),
+                        None => " href=…".into(),
+                    }
+                }
+                name => format!(" {name}"),
+            };
+        }
+        if element
+            .children()
+            .filter_map(|node| node.value().as_text())
+            .any(|t| !t.trim().is_empty())
+        {
+            line += " (text)";
+        }
+        // Numbers can be the ID of someone.
+        lines.push(line.replace(|c: char| c.is_ascii_digit(), "0"));
+        element.child_elements().for_each(|child| add(child, depth + 1, lines));
+    }
+    let mut lines = Vec::new();
+    add(element, 0, &mut lines);
+    lines.join("\n")
+}
+
+/// The IDs on a page, for the log when one is missing.
+pub fn ids(page: ElementRef) -> String {
+    let ids = all(page, "div[id], section[id], ul[id]").into_iter().filter_map(|e| e.attr("id"));
+    // Those with a number are for a single video or person.
+    let ids = ids.filter(|id| !id.contains(|c: char| c.is_ascii_digit()));
+    ids.take(60).collect::<Vec<_>>().join(", ")
+}
+
 /// The videos in the list with this selector, and whether another page follows.
 pub fn videos(page: &Html, list: &str, now: Timestamp) -> Result<(Vec<VideoItem>, bool)> {
     let page = page.root_element();
-    let list = first(page, list).or_changed("no list of videos")?;
+    let list = first(page, list).ok_or_else(|| {
+        log::debug!("no {list} on the page, only {}", ids(page));
+        Error::SiteChanged("no list of videos".into())
+    })?;
     // Adverts have no key.
     let cards = all(list, "li[data-video-vkey]");
     let items: Vec<_> = cards.iter().filter_map(|card| video(*card, now)).collect();
-    if items.is_empty() && cards.iter().any(|card| !is_paid(*card)) {
+    let mut unread = cards.iter().filter(|card| !is_paid(**card) && video(**card, now).is_none());
+    let example = unread.next();
+    if let Some(card) = example {
+        let count = 1 + unread.count();
+        log::debug!("can't read {count} of {} videos, such as\n{}", cards.len(), shape(*card));
+    }
+    if items.is_empty() && example.is_some() {
         return Err(Error::SiteChanged("no video in the list can be read".into()));
     }
     Ok((items, first(page, "li.page_next a[href]").is_some()))
@@ -160,6 +218,19 @@ mod tests {
         assert!(matches!(read("<p>", "#a"), Err(Error::SiteChanged(_))));
         let page = r#"<ul id="a"><li data-video-vkey="1">"#;
         assert!(matches!(read(page, "#a"), Err(Error::SiteChanged(_))));
+    }
+
+    #[test]
+    fn shows_how_a_page_is_built() {
+        let page = r#"<ul id="names"><li class="a b7" title="Ann"><a href="/model/ann?a">Ann</a><b></b>
+            </li></ul><div id="user123">"#;
+        let page = Html::parse_document(page);
+        let entry = first(page.root_element(), "li").unwrap();
+        assert_eq!(
+            shape(entry).replace(" title.a.b0", ".a.b0 title"),
+            "li.a.b0 title\n  a href=/model/… (text)\n  b"
+        );
+        assert_eq!(ids(page.root_element()), "names");
     }
 
     #[test]

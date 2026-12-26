@@ -54,6 +54,17 @@
 //!
 //! Keep the parsing in functions of their own, so that ordinary tests can run them on saved pages.
 //! Outside of WebAssembly, sending a request panics.
+//!
+//! # Logging
+//!
+//! The usual macros of the crate [`log`], such as `log::debug!("no list on page {number}")`, write to
+//! the app's log. `RUST_LOG=curiosa_plugin::example=debug` shows the messages of the plugin with the
+//! ID `example`. The app already logs every call and request, and why a call failed. So what helps is
+//! what only the plugin knows, such as which part of a page is missing. [`json_shape`] shows how JSON
+//! is built.
+//!
+//! People share their logs, so leave out names, titles, whole addresses and secrets. Only messages
+//! from the plugin's own crate count, because the parsers log a lot, texts of the page included.
 
 /// Generated from `wit/plugin.wit`.
 #[doc(hidden)]
@@ -69,11 +80,11 @@ pub mod bindings {
     });
 }
 
-pub use bindings::curiosa::plugin::host::Level;
 pub use bindings::curiosa::plugin::http::{Method, Request, Response};
 pub use bindings::curiosa::plugin::types::*;
 use bindings::curiosa::plugin::{host, http};
 use bindings::exports::curiosa::plugin::site::Guest;
+pub use log;
 
 /// What most functions of a plugin return.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -151,6 +162,9 @@ macro_rules! export {
         #[cfg(target_family = "wasm")]
         #[allow(unsafe_code)]
         const _: () = {
+            impl $crate::Crate for $plugin {
+                const NAME: &'static str = env!("CARGO_CRATE_NAME");
+            }
             type Site = $crate::Adapter<$plugin>;
     $crate::bindings::export_site!(Site with_types_in $crate::bindings);
         };
@@ -163,71 +177,111 @@ macro_rules! export {
 #[doc(hidden)]
 pub struct Adapter<P>(std::marker::PhantomData<P>);
 
-/// Otherwise a panic would not say why.
-fn log_panics() {
-    std::panic::set_hook(Box::new(|info| log(Level::Error, &info.to_string())));
+/// The name of the crate with the plugin, which only [`export!`] knows.
+#[doc(hidden)]
+pub trait Crate {
+    const NAME: &'static str;
 }
 
-impl<P: Plugin> Guest for Adapter<P> {
+/// Passes the messages of this crate on to the app.
+struct Logger(&'static str);
+
+impl log::Log for Logger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        let rest = metadata.target().strip_prefix(self.0);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+    }
+
+    fn log(&self, record: &log::Record) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+        let level = match record.level() {
+            log::Level::Trace => host::Level::Trace,
+            log::Level::Debug => host::Level::Debug,
+            log::Level::Info => host::Level::Info,
+            log::Level::Warn => host::Level::Warn,
+            log::Level::Error => host::Level::Error,
+        };
+        host::log(level, &record.args().to_string());
+    }
+
+    fn flush(&self) {}
+}
+
+/// Comes first in every call, because each one has an instance of its own.
+fn start<P: Crate>() {
+    // Otherwise a panic would not say why.
+    std::panic::set_hook(Box::new(|info| host::log(host::Level::Error, &info.to_string())));
+    let level = match host::log_level() {
+        None => log::LevelFilter::Off,
+        Some(host::Level::Trace) => log::LevelFilter::Trace,
+        Some(host::Level::Debug) => log::LevelFilter::Debug,
+        Some(host::Level::Info) => log::LevelFilter::Info,
+        Some(host::Level::Warn) => log::LevelFilter::Warn,
+        Some(host::Level::Error) => log::LevelFilter::Error,
+    };
+    // Only fails if the plugin has its own.
+    if log::set_logger(Box::leak(Box::new(Logger(P::NAME)))).is_ok() {
+        log::set_max_level(level);
+    }
+}
+
+impl<P: Plugin + Crate> Guest for Adapter<P> {
     fn get_info() -> Info {
-        log_panics();
+        start::<P>();
         P::info()
     }
 
     fn parse_url(url: String) -> Option<Link> {
-        log_panics();
+        start::<P>();
         P::parse_url(&url)
     }
 
     async fn home(cursor: Option<String>) -> Result<VideoPage> {
-        log_panics();
+        start::<P>();
         P::home(cursor).await
     }
 
     async fn search(query: Query, cursor: Option<String>) -> Result<VideoPage> {
-        log_panics();
+        start::<P>();
         P::search(query, cursor).await
     }
 
     async fn get_video(id: String) -> Result<Video> {
-        log_panics();
+        start::<P>();
         P::video(id).await
     }
 
     async fn get_creator(id: String) -> Result<Creator> {
-        log_panics();
+        start::<P>();
         P::creator(id).await
     }
 
     async fn creator_videos(id: String, cursor: Option<String>) -> Result<VideoPage> {
-        log_panics();
+        start::<P>();
         P::creator_videos(id, cursor).await
     }
 
     async fn comments(video: String, cursor: Option<String>) -> Result<CommentPage> {
-        log_panics();
+        start::<P>();
         P::comments(video, cursor).await
     }
 
     async fn get_account() -> Result<Account> {
-        log_panics();
+        start::<P>();
         P::account().await
     }
 
     async fn favourites(cursor: Option<String>) -> Result<VideoPage> {
-        log_panics();
+        start::<P>();
         P::favourites(cursor).await
     }
 
     async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
-        log_panics();
+        start::<P>();
         P::subscriptions(cursor).await
     }
-}
-
-/// Writes a line to the app's log.
-pub fn log(level: Level, message: &str) {
-    host::log(level, message);
 }
 
 /// The time, for sites that say "3 days ago". `std::time` does not work in a plugin.
@@ -364,6 +418,55 @@ impl<T> OrChanged<T> for Option<T> {
     fn or_changed(self, what: &str) -> Result<T> {
         self.ok_or_else(|| Error::SiteChanged(what.into()))
     }
+}
+
+/// How JSON is built, for the log: its keys, and the kinds of their values, but no texts or numbers.
+///
+/// ```
+/// let json = serde_json::json!({ "name": "Ann", "videos": [{ "id": 7 }], "url": null });
+/// let shape = "{name: text, url: null, videos: [1 of {id: number}]}";
+/// assert_eq!(curiosa_plugin::json_shape(&json), shape);
+/// ```
+pub fn json_shape(json: &serde_json::Value) -> String {
+    /// Enough to see what changed.
+    const MAX: usize = 1500;
+    fn add(json: &serde_json::Value, depth: usize, shape: &mut String) {
+        use serde_json::Value;
+        match json {
+            Value::Null => *shape += "null",
+            Value::Bool(value) => *shape += &value.to_string(),
+            Value::Number(_) => *shape += "number",
+            Value::String(text) if text.is_empty() => *shape += "empty text",
+            Value::String(_) => *shape += "text",
+            Value::Array(items) if items.is_empty() => *shape += "[]",
+            Value::Object(map) if map.is_empty() => *shape += "{}",
+            Value::Array(_) if depth == 0 => *shape += "[…]",
+            Value::Object(_) if depth == 0 => *shape += "{…}",
+            Value::Array(items) => {
+                *shape += &format!("[{} of ", items.len());
+                add(&items[0], depth - 1, shape);
+                shape.push(']');
+            }
+            Value::Object(map) => {
+                for (index, (key, value)) in map.iter().enumerate() {
+                    *shape += if index == 0 { "{" } else { ", " };
+                    if shape.len() > MAX {
+                        shape.push('…');
+                        break;
+                    }
+                    // A long one or a number is more likely an ID.
+                    let id = key.len() > 40 || key.bytes().any(|byte| byte.is_ascii_digit());
+                    *shape += if id { "*" } else { key };
+                    *shape += ": ";
+                    add(value, depth - 1, shape);
+                }
+                shape.push('}');
+            }
+        }
+    }
+    let mut shape = String::new();
+    add(json, 3, &mut shape);
+    shape
 }
 
 /// Mixes lists by taking one from each in turn. For sites that split their videos into sections.

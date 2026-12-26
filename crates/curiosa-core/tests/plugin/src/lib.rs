@@ -44,6 +44,13 @@ impl Plugin for Test {
                     memory.push(vec![1u8; 1 << 20]);
                 }
             }
+            "log" => {
+                log::trace!("too much");
+                log::debug!("two\nlines");
+                log::warn!("a warning");
+                log::warn!(target: "html5ever", "from a parser");
+            }
+            "log forever" => (0..2000).for_each(|number| log::debug!("{number}")),
             "panic" => panic!("on purpose"),
             "error" => return Err(Error::Blocked(Block::AgeCheck)),
             "two at once" => {
@@ -82,6 +89,7 @@ impl Plugin for Test {
             return Err(Error::LoginRequired);
         }
         let seen = [login_value("user"), login_value("session")];
+        log::debug!("{seen:?}");
         let anonymous = Request::get(SITE.to_owned() + "/account").without_login().send().await?;
         let anonymous = anonymous.text();
         let name = format!("{page} {} {seen:?} {anonymous}", logged_in());

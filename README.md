@@ -29,6 +29,25 @@ nix run . -- some words  # starts with a search
 Pasting the address of a video into the search opens it. Your own plugins go into
 `~/.local/share/curiosa/plugins`, as `.wasm` files.
 
+## When something doesn't work
+
+The log says what Curiosa asks the sites and what they answer:
+
+```sh
+RUST_LOG=curiosa=debug nix run 2> curiosa.log
+RUST_LOG=curiosa_plugin::pornhub=debug nix run  # only one site, by the ID of its plugin
+```
+
+```
+DEBUG curiosa_plugin::pornhub] #7 subscriptions with a login
+DEBUG curiosa_plugin::pornhub] #7.1 GET www.pornhub.com/users/*/channel_subscriptions: 403, 1 kB, 0.31 s
+DEBUG curiosa_plugin::pornhub] #7 subscriptions: failed: RequestError::Status(403), 0.35 s
+```
+
+`#7` is one call of the plugin, and `#7.1` its first request. If a plugin can't read something on a
+page, it says how that part is built. Names, titles, cookies and whole addresses are left out, but
+look through a log before you share it: some classes on a page can say what section or country it is.
+
 ## Working on it
 
 ```sh

@@ -160,7 +160,7 @@ async fn sections(cursor: Option<String>, url: impl Fn(&str, u32) -> String) -> 
                 }
             }
             Err(error) => {
-                log(Level::Warn, &format!("section {section} is missing: {error:?}"));
+                log::warn!("section {section} is missing: {error:?}");
                 failed.get_or_insert(error);
             }
         }

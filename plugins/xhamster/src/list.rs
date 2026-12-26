@@ -40,7 +40,11 @@ pub fn page(page: &Value) -> Result<(Vec<VideoItem>, bool)> {
         &page["videoListComponent"],
     ];
     let list = lists.into_iter().map(|list| &list["videoThumbProps"]).find(|list| list.is_array());
-    let items = videos(list.or_changed("no list of videos")?)?;
+    let list = list.ok_or_else(|| {
+        log::debug!("no list of videos on a page with {}", json_shape(page));
+        Error::SiteChanged("no list of videos".into())
+    })?;
+    let items = videos(list)?;
 
     let search = &page["pagination"];
     let pages = [&page["layoutPage"]["paginationProps"], &page["paginationComponent"]];
@@ -54,9 +58,29 @@ pub fn page(page: &Value) -> Result<(Vec<VideoItem>, bool)> {
 /// Adverts are in another list.
 pub fn videos(list: &Value) -> Result<Vec<VideoItem>> {
     let list = list.as_array().or_changed("no list of videos")?;
-    let items: Vec<_> = list.iter().filter_map(video).collect();
+    read_all(list, "video", video)
+}
+
+/// Reads the entries of a list. Some that can't be read are fine, but not all of them.
+pub fn read_all<T>(
+    list: &[Value],
+    what: &str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Result<Vec<T>> {
+    let mut items = Vec::new();
+    let mut unread = Vec::new();
+    for entry in list {
+        match read(entry) {
+            Some(item) => items.push(item),
+            None => unread.push(entry),
+        }
+    }
+    if let Some(entry) = unread.first() {
+        let (count, all, shape) = (unread.len(), list.len(), json_shape(entry));
+        log::debug!("can't read {count} of {all} entries, such as this {what}: {shape}");
+    }
     if items.is_empty() && !list.is_empty() {
-        return Err(Error::SiteChanged("no video in the list can be read".into()));
+        return Err(Error::SiteChanged(format!("no {what} in the list can be read")));
     }
     Ok(items)
 }

@@ -6,8 +6,9 @@ use curiosa_core::{Core, Library};
 
 /// `curiosa [words to search for, or the address of a video]`
 ///
-/// `RUST_LOG=curiosa=info` tells what the sites answer and how videos play, without titles and
-/// addresses.
+/// `RUST_LOG=curiosa=info` tells what the sites answer and how videos play. With `debug`, it has every
+/// call and request of the plugins too, and what they couldn't read on a page. Neither has titles or
+/// whole addresses.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
 

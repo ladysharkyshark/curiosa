@@ -4,6 +4,8 @@
 //! file answers which addresses: the first one whose `url` is the start of the address. Everything
 //! else is a 404. Those with `"login": true` only answer someone who is logged in.
 
+#[path = "common/capture.rs"]
+mod capture;
 mod common;
 
 use std::collections::HashSet;
@@ -605,5 +607,55 @@ async fn never_crashes_on_strange_pages() {
                 }
             }
         }
+    }
+}
+
+/// People share their logs. The core only shows a part of each address, so this is about what the
+/// plugins add.
+#[tokio::test]
+async fn logs_nothing_about_what_someone_watches() {
+    for site in sites().await.iter() {
+        let mut private = HashSet::new();
+        let mut add = |text: &str| {
+            // The last part of an ID is a name.
+            private.insert(text.rsplit('/').next().unwrap_or(text).to_lowercase());
+        };
+        let mut creators = Vec::new();
+        for list in site.lists() {
+            for item in site.list(list, None).await.unwrap().items {
+                add(&item.id);
+                add(&item.title);
+                creators.extend(item.creator);
+            }
+        }
+        if site.has(Features::SUBSCRIPTIONS) {
+            let plugin = site.with_login("1");
+            creators.extend(plugin.subscriptions(None).await.unwrap().items);
+            add(&plugin.account().await.unwrap().name);
+        }
+        for creator in creators {
+            add(&creator.id);
+            add(&creator.name);
+        }
+        private.retain(|text| text.len() > 3);
+
+        capture::start(log::LevelFilter::Trace);
+        capture::take();
+        // Without `/`, a whole address would be a host, and the core names unknown hosts.
+        let moods = ['=', '"', ':'].map(Mood::Without);
+        let cuts = (1..10).map(|part| Mood::Cut(part * 100));
+        for mood in moods.into_iter().chain(cuts).chain([Mood::Fine, Mood::Status(403)]) {
+            site.set(mood);
+            site.call_everything().await;
+            let lines = capture::take();
+            assert!(!lines.is_empty());
+            for line in lines {
+                let lower = line.to_lowercase();
+                let found = private.iter().find(|text| lower.contains(text.as_str()));
+                assert!(found.is_none(), "{mood:?}: {found:?} is in {line}");
+            }
+        }
+        capture::start(log::LevelFilter::Off);
+        site.set(Mood::Fine);
     }
 }

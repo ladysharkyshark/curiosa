@@ -34,7 +34,9 @@ mod feed;
 mod hosts;
 mod http;
 mod library;
+mod masked;
 mod plugin;
+mod plugin_log;
 mod search;
 mod site;
 mod stream;
@@ -55,6 +57,7 @@ pub use library::{
     Cursor, Download, DownloadId, DownloadState, Imported, Library, LibraryError, Login, NewVideo,
     Page, Playlist, PlaylistId, PlaylistVideo, Progress, Settings, Subscription, Watched,
 };
+pub use masked::masked_url;
 pub use plugin::{CallError, LoadError, Plugin, Runtime};
 pub use search::{Criterion, Search};
 pub use site::{Answer, Site, SiteCreator, SiteVideo};

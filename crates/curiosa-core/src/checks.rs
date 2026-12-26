@@ -193,11 +193,8 @@ impl Core {
 
     /// Notices when a site refuses something.
     pub(crate) fn note<T>(&self, site: &str, result: &Result<T, CallError>) {
-        if let Err(error) = result {
-            log::debug!("{site}: {error}");
-            if is_refusal(error) {
-                log_problem(self.library().refused(site));
-            }
+        if result.as_ref().is_err_and(is_refusal) {
+            log_problem(self.library().refused(site));
         }
     }
 }

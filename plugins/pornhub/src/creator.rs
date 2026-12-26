@@ -1,7 +1,7 @@
 use curiosa_plugin::*;
 use scraper::Html;
 
-use crate::list::{all, count, creator_id, first, text};
+use crate::list::{all, count, creator_id, first, ids, text};
 use crate::{SITE, page};
 
 /// Where someone's videos are, newest first, and the list on that page.
@@ -29,6 +29,10 @@ fn read(id: String, url: String, page: &str) -> Result<Creator> {
     let page = Html::parse_document(page);
     let page = page.root_element();
     let name = first(page, "#topProfileHeader .profileUserName a, .topProfileHeader h1, h1");
+    let name = name.and_then(text).ok_or_else(|| {
+        log::debug!("no name of a creator on the page, only {}", ids(page));
+        Error::SiteChanged("no name".into())
+    })?;
     let boxed = all(page, ".infoBox[data-title]").into_iter().filter_map(|b| b.attr("data-title"));
     let boxed = boxed.filter_map(|text| text.strip_prefix("Subscribers:")).next();
     // Of channels: the number, then what it counts.
@@ -40,7 +44,7 @@ fn read(id: String, url: String, page: &str) -> Result<Creator> {
     Ok(Creator {
         item: CreatorItem {
             id,
-            name: name.and_then(text).or_changed("no name")?,
+            name,
             avatar: first(page, "#getAvatar").and_then(|image| image.attr("src")).map(Into::into),
         },
         url,

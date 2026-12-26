@@ -8,6 +8,7 @@ use wasmtime::{Config, Engine, ResourceLimiter, Store, UpdateDeadline};
 use crate::adaptive;
 use crate::hosts::Hosts;
 use crate::http::{self, Cookies, Fetch, Response};
+use crate::plugin_log::{self, Call};
 use crate::stream;
 use crate::types::{
     Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, Info, Link,
@@ -136,14 +137,14 @@ impl Runtime {
             clock,
             hosts: Arc::default(),
             login_values: vec![],
-            name: "new".into(),
+            target: plugin_log::target("new"),
         };
 
         // Without any hosts, it has no network yet.
         let info = code.info().await?;
         code.hosts = Arc::new(Hosts::new(&info.site_hosts).map_err(LoadError::Host)?);
         code.login_values = info.login_values.clone();
-        code.name = info.id.as_str().into();
+        code.target = plugin_log::target(&info.id);
         let media = info.media_hosts.iter().chain(&info.site_hosts);
         let media = Hosts::new(media).map_err(LoadError::Host)?;
         Ok(Plugin {
@@ -178,16 +179,21 @@ struct Code {
     /// The names of the login's cookies that the plugin may see.
     login_values: Vec<String>,
     /// For the log.
-    name: Arc<str>,
+    target: Arc<str>,
 }
 
 /// Runs one of the plugin's async functions, in a new instance.
 macro_rules! call {
     ($plugin:expr, $function:ident $(, $argument:expr)*) => {{
         let code = &$plugin.code;
+        let log = Call::new(code.target.clone());
+        let timed = log.start(
+            stringify!($function).trim_start_matches("call_"),
+            $plugin.login.is_some(),
+        );
         let call = async {
             let _running = code.clock.run();
-            let mut store = code.store($plugin.login.clone());
+            let mut store = code.store($plugin.login.clone(), log);
             let instance = code.component.instantiate_async(&mut store).await?;
             let site = instance.curiosa_plugin_site();
             let call = async |accessor: &Accessor<State>| {
@@ -195,14 +201,20 @@ macro_rules! call {
             };
             store.run_concurrent(call).await?
         };
-        let result: wasmtime::Result<Result<_, Error>> =
-            tokio::time::timeout(MAX_CALL, call).await.map_err(|_| CallError::TimedOut)?;
-        result?
+        let result: Result<wasmtime::Result<Result<_, Error>>, _> =
+            tokio::time::timeout(MAX_CALL, call).await;
+        let result = match result {
+            Err(_) => Err(CallError::TimedOut),
+            Ok(Err(error)) => Err(error.into()),
+            Ok(Ok(result)) => result.map_err(CallError::Site),
+        };
+        timed.end(plugin_log::call_result(&result));
+        result
     }};
 }
 
 impl Code {
-    fn store(&self, login: Option<Cookies>) -> Store<State> {
+    fn store(&self, login: Option<Cookies>, log: Call) -> Store<State> {
         let state = State {
             fetch: self.fetch.clone(),
             login: login.as_ref().map(|login| login.values(&self.login_values)),
@@ -212,7 +224,7 @@ impl Code {
             ),
             cookies: login.unwrap_or_default(),
             hosts: self.hosts.clone(),
-            name: self.name.clone(),
+            log,
             requests: 0,
             ticks: 0,
         };
@@ -234,14 +246,14 @@ impl Code {
 
     async fn info(&self) -> Result<Info, CallError> {
         let _running = self.clock.run();
-        let mut store = self.store(None);
+        let mut store = self.store(None, Call::new(self.target.clone()));
         let instance = self.component.instantiate_async(&mut store).await?;
         Ok(instance.curiosa_plugin_site().call_get_info(&mut store).await?)
     }
 
     async fn parse_url(&self, url: &str) -> Result<Option<Link>, CallError> {
         let _running = self.clock.run();
-        let mut store = self.store(None);
+        let mut store = self.store(None, Call::new(self.target.clone()));
         let instance = self.component.instantiate_async(&mut store).await?;
         Ok(instance.curiosa_plugin_site().call_parse_url(&mut store, url).await?)
     }
@@ -327,7 +339,7 @@ impl Plugin {
         cursor: Option<String>,
     ) -> Result<CommentPage, CallError> {
         self.needs(Features::COMMENTS)?;
-        Ok(call!(self, call_comments, video, cursor)?)
+        call!(self, call_comments, video, cursor)
     }
 
     /// The same site, but these cookies go with every request of its plugin.
@@ -340,7 +352,7 @@ impl Plugin {
     /// Who is logged in. Fails with [`Error::LoginRequired`] if the site does not accept the login.
     pub async fn account(&self) -> Result<Account, CallError> {
         self.needs(Features::ACCOUNT)?;
-        Ok(call!(self, call_get_account)?)
+        call!(self, call_get_account)
     }
 
     /// The videos that someone saved on the site, the last one first.
@@ -452,7 +464,7 @@ struct State {
     /// If someone is logged in, the cookies that the plugin may see, by name.
     login: Option<Vec<(String, String)>>,
     hosts: Arc<Hosts>,
-    name: Arc<str>,
+    log: Call,
     requests: u32,
     ticks: u32,
 }
@@ -504,32 +516,52 @@ impl<T: Send> wit::http::HostWithStore<T> for State {
         request: wit::http::Request,
     ) -> Result<wit::http::Response, RequestError> {
         let wit::http::Request { method, url, headers, body, anonymous } = request;
-        let (fetch, hosts, cookies, count) = accessor.with(|mut access| {
+        let (fetch, hosts, cookies, count, log) = accessor.with(|mut access| {
             let state = access.get();
             state.requests += 1;
             let cookies = if anonymous { &state.anonymous } else { &state.cookies };
-            (state.fetch.clone(), state.hosts.clone(), cookies.clone(), state.requests)
+            (
+                state.fetch.clone(),
+                state.hosts.clone(),
+                cookies.clone(),
+                state.requests,
+                state.log.clone(),
+            )
         });
         if count > MAX_REQUESTS {
             return Err(RequestError::NotAllowed("more requests".into()));
         }
-        let request = http::Request { method, url: hosts.check(&url)?, headers, body, cookies };
-        let (url, response) = http::send(&*fetch, &hosts, request).await?;
-        let http::Response { status, headers, body } = response;
-        let body = body.read(http::MAX_BODY).await?;
-        Ok(wit::http::Response { url: url.into(), status, headers, body })
+        let timed = log.request(count, method, &url, anonymous);
+        let answer = async {
+            let first = hosts.check(&url)?;
+            let request = http::Request { method, url: first.clone(), headers, body, cookies };
+            let (url, response) = http::send(&*fetch, &hosts, request).await?;
+            let answer = plugin_log::answer(&response, (url != first).then_some(url.as_str()));
+            let http::Response { status, headers, body } = response;
+            let body = body.read(http::MAX_BODY).await?;
+            Ok((wit::http::Response { url: url.into(), status, headers, body }, answer))
+        };
+        match answer.await {
+            Ok((response, answer)) => {
+                timed.end(format!("{answer}, {} kB", response.body.len().div_ceil(1000)));
+                Ok(response)
+            }
+            Err(error) => {
+                timed.end(plugin_log::request_error(&error));
+                Err(error)
+            }
+        }
     }
 }
 
 impl wit::host::Host for State {
     fn log(&mut self, level: wit::host::Level, message: String) {
-        let level = match level {
-            wit::host::Level::Debug => log::Level::Debug,
-            wit::host::Level::Info => log::Level::Info,
-            wit::host::Level::Warn => log::Level::Warn,
-            wit::host::Level::Error => log::Level::Error,
-        };
-        log::log!(level, "{}: {message}", self.name);
+        let secrets = self.login.iter().flatten().map(|(_, value)| value.as_str());
+        self.log.message(level, &message, secrets);
+    }
+
+    fn log_level(&mut self) -> Option<wit::host::Level> {
+        self.log.level()
     }
 
     fn now(&mut self) -> u64 {
