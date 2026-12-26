@@ -65,7 +65,7 @@ fn user(id: String, url: String, html: &str) -> Result<Creator> {
 /// Only the HTML has this: `<span … data-tooltip="7,737"><b>7.7K</b> subscribers</span>`. Other
 /// numbers look the same, so the word after it counts.
 fn subscribers<T: std::str::FromStr>(html: &str) -> Option<T> {
-    let (before, _) = html.split_once("</b> subscribers<")?;
+    let (before, _) = html.split_once("</b> subscriber")?;
     let (_, number) = before.rsplit_once("data-tooltip=\"")?;
     let (number, _) = number.split_once('"')?;
     number.replace(',', "").parse().ok()
@@ -110,7 +110,7 @@ mod tests {
 
         let html = r#"<script>window.initials={"displayUserModel":{"name":"C"},"counters":{"videos":50}};</script>
             <span data-tooltip="1,234"><b>1.2K</b> comments</span>
-            <span data-tooltip="7,737"><b>7.7K</b> subscribers</span>"#;
+            <span data-tooltip="7,737"><b>7.7K</b> subscribers            </span>"#;
         let creator = user("users/c".into(), "u".into(), html).unwrap();
         assert_eq!(creator.item.name, "C");
         assert_eq!((creator.videos, creator.subscribers), (Some(50), Some(7737)));
