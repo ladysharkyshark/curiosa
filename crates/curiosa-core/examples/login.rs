@@ -1,42 +1,125 @@
 //! Tries what the plugins do with someone's login, on the real sites.
 //!
 //! ```sh
-//! cargo run -p curiosa-core --example login -- FOLDER_WITH_PLUGINS SITE [seconds between calls]
+//! cargo run -p curiosa-core --example login -- FOLDER_WITH_PLUGINS SITE [seconds] [loads]
 //! ```
+//!
+//! It waits that many seconds between two loads, 5 unless told otherwise, and stops after so many of
+//! them, 40 unless told otherwise. It also stops for good when the site refuses one.
 //!
 //! It copies the login of the first browser that has one for the site, and only reads. The copy is
 //! gone when it ends. It prints no names, titles, addresses or numbers, only what works.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use std::time::Duration;
+use std::path::Path;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicU32};
+use std::time::{Duration, Instant};
 
-use curiosa_core::types::{Features, VideoPage};
-use curiosa_core::{Core, Library, Search, What, installed_browsers};
+use curiosa_core::types::{Features, Header, RequestError, VideoPage};
+use curiosa_core::{
+    Browser, Core, Fetch, Library, Request, Response, Runtime, Search, What, installed_browsers,
+};
+use tokio::sync::Mutex;
 
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
 /// How many pages of a list to look at.
 const MAX_PAGES: usize = 6;
 
-struct Steps(Duration);
+/// The answer to a request, for asking the plugin again without asking the site again.
+#[derive(Clone)]
+struct Saved {
+    status: u16,
+    headers: Vec<Header>,
+    body: Vec<u8>,
+}
 
-impl Steps {
-    /// Waits, and ends everything at an error, because the site may have had enough.
-    async fn step<T, E: Debug>(
+/// Loads one page at a time, slowly. A plugin can ask for several pages in one call, and would not
+/// wait long enough. So the ones that come too soon fail, and the call has to be repeated.
+struct Slow {
+    browser: Browser,
+    pause: Duration,
+    left: AtomicU32,
+    last: Mutex<Option<Instant>>,
+    saved: Mutex<HashMap<(String, bool), Saved>>,
+    too_soon: AtomicBool,
+    refused: AtomicBool,
+}
+
+impl Slow {
+    async fn load(&self, request: Request) -> Result<Response, RequestError> {
+        let logged_in = !request.cookies.header(&request.url).is_empty();
+        let key = (request.url.to_string(), logged_in);
+        let mut last = self.last.lock().await;
+        let saved = self.saved.lock().await.get(&key).cloned();
+        let answer = match saved {
+            Some(saved) => saved,
+            None => {
+                if self.refused.load(Relaxed) {
+                    return Err(RequestError::Network("stopped".into()));
+                }
+                if last.is_some_and(|last| last.elapsed() < self.pause) {
+                    self.too_soon.store(true, Relaxed);
+                    return Err(RequestError::Network("too soon".into()));
+                }
+                if self.left.try_update(Relaxed, Relaxed, |left| left.checked_sub(1)).is_err() {
+                    self.refused.store(true, Relaxed);
+                    return Err(RequestError::Network("no loads left".into()));
+                }
+                *last = Some(Instant::now());
+                let Response { status, headers, body } = self.browser.fetch(request).await?;
+                println!("  (loaded a page: {status})");
+                if status >= 400 {
+                    self.refused.store(true, Relaxed);
+                }
+                let saved = Saved { status, headers, body: body.read(16 << 20).await? };
+                self.saved.lock().await.insert(key, saved.clone());
+                saved
+            }
+        };
+        let Saved { status, headers, body } = answer;
+        Ok(Response { status, headers, body: body.into() })
+    }
+
+    /// Repeats a call until all of its pages are there.
+    async fn call<T, F: Future<Output = T>>(&self, call: impl Fn() -> F) -> T {
+        loop {
+            self.too_soon.store(false, Relaxed);
+            let result = call().await;
+            if !self.too_soon.load(Relaxed) || self.refused.load(Relaxed) {
+                return result;
+            }
+            tokio::time::sleep(self.pause).await;
+        }
+    }
+
+    /// Ends everything at an error.
+    async fn step<T, E: Debug, F: Future<Output = Result<T, E>>>(
         &self,
         name: &str,
-        call: impl Future<Output = Result<T, E>>,
+        call: impl Fn() -> F,
         describe: impl Fn(&T) -> String,
     ) -> Result<T> {
-        tokio::time::sleep(self.0).await;
-        match call.await {
+        match self.call(call).await {
             Ok(value) => {
                 println!("{name}: {}", describe(&value));
                 Ok(value)
             }
             Err(error) => Err(format!("{name}: FAILED, {error:?}").into()),
         }
+    }
+}
+
+impl Fetch for Slow {
+    fn fetch(
+        &self,
+        request: Request,
+    ) -> Pin<Box<dyn Future<Output = Result<Response, RequestError>> + Send + '_>> {
+        Box::pin(self.load(request))
     }
 }
 
@@ -67,22 +150,28 @@ fn videos(page: &VideoPage) -> String {
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [folder, id, more @ ..] = &*args else { return Err("which folder and site?".into()) };
-    let seconds = more.first().map_or(Ok(5), |seconds| seconds.parse())?;
-    let steps = Steps(Duration::from_secs(seconds));
-    let core = Core::load(&[folder], Library::in_memory()?).await?;
-    for (file, error) in core.failed() {
-        println!("{}: {error}", file.display());
-    }
+    let number = |index: usize, other| more.get(index).map_or(Ok(other), |text| text.parse());
+    let slow = Arc::new(Slow {
+        browser: Browser::new()?,
+        pause: Duration::from_secs(number(0, 5)?.into()),
+        left: number(1, 40)?.into(),
+        last: Mutex::default(),
+        saved: Mutex::default(),
+        too_soon: false.into(),
+        refused: false.into(),
+    });
+    let wasm = std::fs::read(Path::new(folder).join(format!("{id}.wasm")))?;
+    let plugin = Runtime::new()?.load(wasm, slow.clone()).await?;
+    let core = Core::with_sites(vec![Arc::new(plugin)], Library::in_memory()?);
     let site = core.site(id).ok_or("no such plugin")?.clone();
     let has = |feature| site.info().features.contains(feature);
 
-    match site.account().await {
+    match slow.call(|| site.account()).await {
         Ok(_) => println!("without a login: WRONG, it says that someone is logged in"),
         Err(error) => println!("without a login: {error:?}"),
     }
     for browser in installed_browsers() {
-        tokio::time::sleep(steps.0).await;
-        match core.log_in_from(id, &browser).await {
+        match slow.call(|| core.log_in_from(id, &browser)).await {
             Ok(account) => {
                 println!("{}: logged in, with a name: {}", browser.name, !account.name.is_empty());
                 break;
@@ -103,7 +192,7 @@ async fn main() -> Result<()> {
             let mut request = feed.more().into_iter().find(|r| r.site == *id).ok_or("no feed")?;
             request.cursor = cursor;
             let name = format!("favourites, page {page}");
-            let found = steps.step(&name, core.page(&login, request), videos).await?;
+            let found = slow.step(&name, || core.page(&login, request.clone()), videos).await?;
             let new = found.items.iter().filter(|item| seen.insert(item.id.clone())).count();
             if new < found.items.len() {
                 println!("  some of these were there before");
@@ -119,8 +208,8 @@ async fn main() -> Result<()> {
         let mut cursor = None;
         for page in 1..=MAX_PAGES {
             let name = format!("subscriptions, page {page}");
-            let call = core.site_subscriptions(id, cursor);
-            let found = steps.step(&name, call, |page| {
+            let call = || core.site_subscriptions(id, cursor.clone());
+            let found = slow.step(&name, call, |page| {
                 let (items, more) = (&page.items, page.next.is_some());
                 if items.is_empty() {
                     return format!("empty, more: {more}");
@@ -135,18 +224,22 @@ async fn main() -> Result<()> {
         }
     }
     if let Some(video) = favourite {
-        steps
-            .step("a favourite", core.video(id, video), |video| match &video.media {
+        slow.step(
+            "a favourite",
+            || core.video(id, video.clone()),
+            |video| match &video.media {
                 Ok(media) => format!("{} streams", media.streams.len()),
                 Err(error) => format!("no streams, {error:?}"),
-            })
-            .await?;
+            },
+        )
+        .await?;
     }
     for what in [What::Home, What::Search(Search { words: "massage".into(), ..Search::default() })]
     {
         let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
         let name = if what == What::Home { "home" } else { "search" };
-        steps.step(name, core.page(&what, request.ok_or("no feed")?), videos).await?;
+        let request = request.ok_or("no feed")?;
+        slow.step(name, || core.page(&what, request.clone()), videos).await?;
     }
     Ok(())
 }
