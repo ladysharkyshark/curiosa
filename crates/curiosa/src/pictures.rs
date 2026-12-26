@@ -53,12 +53,17 @@ impl Pictures {
         }
         self.pictures.insert(url.clone(), Picture { handle: None, used: self.clock });
         let bytes = source.image(site, &url);
+        let site = site.to_owned();
         Task::future(async move {
             let handle = match bytes.await {
-                Ok(bytes) => tokio::task::spawn_blocking(move || decode(&bytes)).await.ok(),
+                Ok(bytes) => {
+                    tokio::task::spawn_blocking(move || decode(&bytes)).await.ok().flatten()
+                }
                 Err(_) => None,
             };
-            (url, handle.flatten())
+            let result = if handle.is_some() { "loaded" } else { "failed" };
+            log::info!("{site}: picture {result}");
+            (url, handle)
         })
     }
 

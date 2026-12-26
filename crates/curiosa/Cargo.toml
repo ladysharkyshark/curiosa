@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 curiosa-core = { path = "../curiosa-core" }
 curiosa-video = { path = "../curiosa-video", features = ["image"] }
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
 futures = "0.3"
 gstreamer = "0.25.4"
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "image-without-codecs", "linux-theme-detection", "tokio", "wayland", "web-colors", "wgpu"] }

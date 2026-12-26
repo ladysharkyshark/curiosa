@@ -89,6 +89,7 @@ impl List {
         let page = match result {
             Ok(page) => page,
             Err(error) => {
+                log::info!("{}: {}", site.id, words::error(&site.name, &error));
                 site.state = State::Failed(error);
                 return;
             }
@@ -102,6 +103,7 @@ impl List {
                 Arc::new(Card { site: site.id.clone(), site_name: site.name.clone(), item })
             })
             .collect();
+        log::info!("{}: page with {} new videos", site.id, new.len());
         // Without new videos, asking for more could go on forever.
         site.state = if page.next.is_some() && !new.is_empty() { State::More } else { State::End };
         site.cursor = page.next;

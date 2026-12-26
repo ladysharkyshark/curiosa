@@ -126,10 +126,23 @@ impl Watch {
         let details = match result {
             Ok(details) => details,
             Err(error) => {
+                log::info!("{}: {}", self.site, words::error(&self.site_name, &error));
                 self.details = Details::Failed(error);
                 return;
             }
         };
+        match &details.media {
+            Ok(media) => {
+                for (index, stream) in media.streams.iter().enumerate() {
+                    let Stream { protocol, quality, codec, .. } = stream;
+                    log::info!(
+                        "{}: stream {index}: {protocol:?}, {quality:?}, {codec:?}",
+                        self.site
+                    );
+                }
+            }
+            Err(error) => log::info!("{}: no streams: {error:?}", self.site),
+        }
         let related = details.related.iter().map(|item| {
             let (site, site_name) = (self.site.clone(), self.site_name.clone());
             Arc::new(Card { site, site_name, item: item.clone() })
@@ -187,25 +200,31 @@ impl Watch {
         let Some(player) = &mut self.player else { return };
         let video = &player.video;
         match message {
-            Message::Video(event) => match event {
-                Event::State(State::Playing | State::Paused) => player.worked = true,
-                Event::Error(error) => {
-                    log::warn!("stream {}: {error}", player.stream);
-                    let next = player.stream + 1;
-                    // Perhaps this one is not for us, so try the next best.
-                    if !player.worked && next < self.streams().len() {
-                        self.play(next, *sound);
-                    } else {
-                        self.stop();
-                        self.problem = Some(words::playback(&error));
-                    }
+            Message::Video(Event::State(state)) => {
+                player.worked |= matches!(state, State::Playing | State::Paused);
+                let (index, size, memory) = (player.stream, video.size(), video.memory());
+                log::info!("{}: stream {index} is {state:?}, {size:?}, {memory:?}", self.site);
+            }
+            Message::Video(Event::Error(error)) => {
+                log::warn!("{}: stream {}: {error}", self.site, player.stream);
+                let next = player.stream + 1;
+                // Perhaps this one is not for us, so try the next best.
+                if !player.worked && next < self.streams().len() {
+                    self.play(next, *sound);
+                } else {
+                    self.stop();
+                    self.problem = Some(words::playback(&error));
                 }
-                _ => {}
-            },
+            }
+            Message::Video(_) => {}
             Message::Tick => {
                 // Before there is a picture, it can still be 0 instead of where it starts.
                 if player.worked {
-                    self.position = video.position();
+                    let before = std::mem::replace(&mut self.position, video.position());
+                    if before.as_secs() / 5 != self.position.as_secs() / 5 {
+                        let size = video.size();
+                        log::info!("{}: at {} s, {size:?}", self.site, self.position.as_secs());
+                    }
                 }
             }
             Message::MouseMoved => self.moved = Instant::now(),

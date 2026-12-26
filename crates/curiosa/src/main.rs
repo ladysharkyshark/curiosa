@@ -5,7 +5,12 @@ use std::path::PathBuf;
 use curiosa_core::Core;
 
 /// `curiosa [words to search for, or the address of a video]`
+///
+/// `RUST_LOG=curiosa=info` tells what the sites answer and how videos play, without titles and
+/// addresses.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+
     // The plugins that come with the app, and then the user's own.
     let mut folders: Vec<PathBuf> = Vec::new();
     folders.extend(std::env::var_os("CURIOSA_PLUGINS").map(PathBuf::from));
