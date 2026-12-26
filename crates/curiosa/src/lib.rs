@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use curiosa_core::types::{CommentPage, Creator, Link, Video, VideoPage};
-use curiosa_core::{CallError, Checked, Core, LibraryError, Search, SiteCreator, SiteVideo, What};
+use curiosa_core::{CallError, Checked, Core, Search, SiteCreator, SiteVideo, What};
 use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
 use iced::keyboard::{self, Key, key::Named};
@@ -57,9 +57,11 @@ const PADDING: f32 = 24.0;
 /// Narrower windows only show the menu's icons.
 const NARROW: f32 = 900.0;
 /// How often it looks for new videos of the creators that someone follows.
-const CHECK: Duration = Duration::from_secs(60 * 60);
+const CHECK: Duration = Duration::from_secs(12 * 60 * 60);
 /// The same when someone opens the page with them.
-const CHECK_NOW: Duration = Duration::from_secs(10 * 60);
+const CHECK_NOW: Duration = Duration::from_secs(3 * 60 * 60);
+/// How often to see whether something is due.
+const CHECK_AGAIN: Duration = Duration::from_secs(60 * 60);
 /// How long the window is not in use before it locks, if someone wants that.
 const AWAY: Duration = Duration::from_secs(5 * 60);
 
@@ -248,7 +250,7 @@ enum Message {
     CheckAway,
     /// Looks for new videos of the creators that someone follows.
     Check,
-    Checked(Arc<Result<Checked, LibraryError>>),
+    Checked(Arc<Checked>),
     /// Goes incognito, or leaves that.
     ToggleIncognito,
     Fullscreen,
@@ -496,6 +498,9 @@ impl App {
         };
         let task = self.push(page);
         self.refresh();
+        if place == Place::Subscriptions {
+            self.show_breaks();
+        }
         let check =
             if place == Place::Subscriptions { self.check(CHECK_NOW) } else { Task::none() };
         Task::batch([task, check])
@@ -523,11 +528,9 @@ impl App {
 
     /// Looks for new videos of the creators that were not checked for this long.
     fn check(&self, age: Duration) -> Task<Message> {
-        if self.core.library().incognito() {
-            return Task::none();
-        }
-        let check = self.core.check_subscriptions(age);
-        Task::perform(check, |checked| Message::Checked(Arc::new(checked)))
+        // Not while incognito.
+        let Ok(check) = self.core.check_subscriptions(age) else { return Task::none() };
+        Task::run(check, |checked| Message::Checked(Arc::new(checked)))
     }
 
     fn toggle_incognito(&mut self) -> Task<Message> {
@@ -807,27 +810,37 @@ impl App {
         load.map(|(url, handle)| Message::Picture(url, handle))
     }
 
-    /// Shows what a check of the subscriptions found.
-    fn checked(&mut self, checked: &Result<Checked, LibraryError>) {
-        let checked = match checked {
-            Ok(checked) => checked,
-            Err(error) => {
-                log::info!("the subscriptions were not checked: {error}");
-                return;
+    /// Shows what a check of a creator found.
+    fn checked(&mut self, checked: &Checked) {
+        let Checked { creator, result } = checked;
+        match result {
+            Ok(0) => {}
+            Ok(new) => {
+                log::info!("{}: {new} new videos", creator.site);
+                self.count_new();
+                if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
+                    page.refresh(self.core.library());
+                }
             }
-        };
-        log::info!("{} new videos, {} failed", checked.new, checked.failed.len());
-        self.count_new();
-        if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
-            page.refresh(self.core.library());
-            self.notices.clear();
-            if let Some((creator, error)) = checked.failed.first() {
-                let site = self.core.site_name(&creator.site);
-                self.notices.push(format!(
-                    "{} of your creators couldn't be checked. {}",
-                    checked.failed.len(),
-                    words::error(site, error)
-                ));
+            Err(error) => {
+                let why = words::error(self.core.site_name(&creator.site), error);
+                log::info!("{}: could not check a creator: {why}", creator.site);
+                if matches!(self.pages.last(), Some(Page::Subscriptions(_))) {
+                    let name = &creator.item.name;
+                    self.notices = vec![format!("{name} couldn't be checked. {why}")];
+                    self.show_breaks();
+                }
+            }
+        }
+    }
+
+    /// Says which sites are not checked for now.
+    fn show_breaks(&mut self) {
+        for site in self.core.sites() {
+            let info = site.info();
+            let until = watch::log_problem(self.core.library().break_until(&info.id)).flatten();
+            if let Some(until) = until {
+                self.notices.push(words::site_break(&info.name, until, words::now()));
             }
         }
     }
@@ -1055,7 +1068,7 @@ impl App {
         };
         let preview = self.pictures.preview.as_ref();
         let preview = preview.map_or_else(Subscription::none, Preview::subscription);
-        let check = iced::time::every(CHECK).map(|_| Message::Check);
+        let check = iced::time::every(CHECK_AGAIN).map(|_| Message::Check);
         let keys = keyboard::listen().map(Message::Key);
         Subscription::batch([keys, window, watch, preview, drop, away, check])
     }

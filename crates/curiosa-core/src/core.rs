@@ -1,9 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use futures_util::StreamExt;
-
+use crate::checks::{Paces, paces};
 use crate::download::Downloads;
 use crate::feed::{Feed, PageRequest, What};
 use crate::plugin::{LoadError, Runtime};
@@ -11,9 +10,6 @@ use crate::types::{CommentPage, Creator, Features, Link, RequestError, Video, Vi
 use crate::{
     Answer, Browser, CallError, Fetch, Library, LibraryError, Search, Site, SiteCreator, SiteVideo,
 };
-
-/// How many creators to look at at once. More could look like an attack to a site.
-const CHECKS: usize = 4;
 
 /// Everything that the apps for Linux and Android share: the sites, and the [`Library`]. Cheap to
 /// clone.
@@ -28,6 +24,7 @@ pub(crate) struct Inner {
     failed: Vec<(PathBuf, LoadError)>,
     library: Library,
     pub(crate) downloads: Downloads,
+    pub(crate) paces: Paces,
 }
 
 /// Why nothing can work.
@@ -39,15 +36,6 @@ pub enum StartError {
     /// HTTP does not work here.
     #[error("could not start the HTTP client: {0}")]
     Http(#[from] wreq::Error),
-}
-
-/// What [`Core::check_subscriptions`] found.
-#[derive(Debug, Default)]
-pub struct Checked {
-    /// How many videos are new.
-    pub new: u32,
-    /// The creators that could not be checked.
-    pub failed: Vec<(SiteCreator, CallError)>,
 }
 
 impl Core {
@@ -77,12 +65,15 @@ impl Core {
             }
         }
         sites.sort_by(|a, b| a.info().id.cmp(&b.info().id));
-        Ok(Self(Arc::new(Inner { sites, failed, library, downloads: Downloads::default() })))
+        let paces = paces(&sites);
+        let downloads = Downloads::default();
+        Ok(Self(Arc::new(Inner { sites, failed, library, downloads, paces })))
     }
 
     /// Uses these sites instead of plugins. For tests.
     pub fn with_sites(sites: Vec<Arc<dyn Site>>, library: Library) -> Self {
-        Self(Arc::new(Inner { sites, failed: vec![], library, downloads: Downloads::default() }))
+        let (paces, downloads) = (paces(&sites), Downloads::default());
+        Self(Arc::new(Inner { sites, failed: vec![], library, downloads, paces }))
     }
 
     /// History, subscriptions, playlists and settings.
@@ -226,7 +217,12 @@ impl Core {
             };
             let expired = matches!(result, Err(RequestError::Status(400..500)));
             let picture = match result {
-                Err(_) if expired && library.has_video(&site, &item.id).unwrap_or(false) => {
+                // Not while the site refuses us: a list can have many of these.
+                Err(_)
+                    if expired
+                        && !core.has_break(&site)
+                        && library.has_video(&site, &item.id).unwrap_or(false) =>
+                {
                     let video = core.video(&site, item.id.clone()).await;
                     let url = video.ok().and_then(|video| video.item.thumbnail);
                     core.image(&site, url.ok_or(RequestError::Status(404))?).await?
@@ -253,50 +249,40 @@ impl Core {
         })
     }
 
-    /// Looks for new videos of the creators that were not checked for this long. This can take a
-    /// while, and what was found is saved right away.
-    ///
-    /// Fails if the library is incognito.
-    pub fn check_subscriptions(&self, age: Duration) -> Answer<'static, Checked, LibraryError> {
-        let core = self.clone();
-        Box::pin(async move {
-            let library = core.library();
-            if library.incognito() {
-                return Err(LibraryError::Incognito);
-            }
-            let off = library.settings().sites_off;
-            let mut creators = library.unchecked(age)?;
-            creators.retain(|creator| !off.contains(&creator.site));
-            let checks = creators.into_iter().map(|creator| {
-                let page = core.creator_videos(&creator.site, creator.item.id.clone(), None);
-                async move { (creator, page.await) }
-            });
-            let mut checks = futures_util::stream::iter(checks).buffer_unordered(CHECKS);
-            let mut checked = Checked::default();
-            while let Some((creator, page)) = checks.next().await {
-                match page {
-                    Ok(page) => checked.new += library.checked(&creator, &page.items)?,
-                    Err(error) => checked.failed.push((creator, error)),
-                }
-            }
-            Ok(checked)
-        })
-    }
-
-    /// Uses someone's login, if there is one.
+    /// For what someone opened.
     fn call<T, F>(&self, site: &str, call: impl FnOnce(Arc<dyn Site>) -> F) -> Answer<'static, T>
     where
         T: Send + 'static,
         F: Future<Output = Result<T, CallError>> + Send + 'static,
     {
-        match (self.site(site).cloned(), self.login(site)) {
-            (None, _) => Box::pin(async { Err(CallError::NoPlugin) }),
+        self.opened(site);
+        self.ask(site, call)
+    }
+
+    /// Uses someone's login, if there is one.
+    pub(crate) fn ask<T, F>(
+        &self,
+        site: &str,
+        call: impl FnOnce(Arc<dyn Site>) -> F,
+    ) -> Answer<'static, T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, CallError>> + Send + 'static,
+    {
+        let answer: Answer<'static, T> = match (self.site(site).cloned(), self.login(site)) {
+            (None, _) => return Box::pin(async { Err(CallError::NoPlugin) }),
             (Some(_), Some(login)) => login.call(call),
             (Some(site), None) if site.info().features.contains(Features::NEEDS_ACCOUNT) => {
-                Box::pin(async { Err(CallError::LoggedOut) })
+                return Box::pin(async { Err(CallError::LoggedOut) });
             }
             (Some(site), None) => Box::pin(call(site)),
-        }
+        };
+        let (core, site) = (self.clone(), site.to_owned());
+        Box::pin(async move {
+            let result = answer.await;
+            core.note(&site, &result);
+            result
+        })
     }
 }
 

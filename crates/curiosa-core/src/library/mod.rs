@@ -4,6 +4,7 @@ mod downloads;
 mod history;
 mod logins;
 mod playlists;
+mod refusals;
 mod settings;
 mod subscriptions;
 mod transfer;
@@ -30,8 +31,12 @@ use crate::{CallError, SiteCreator, SiteVideo};
 const PAGE: usize = 50;
 
 /// Every version of the database, as the change from the one before. Released ones never change.
-const VERSIONS: &[&str] =
-    &[include_str!("version1.sql"), include_str!("version2.sql"), include_str!("version3.sql")];
+const VERSIONS: &[&str] = &[
+    include_str!("version1.sql"),
+    include_str!("version2.sql"),
+    include_str!("version3.sql"),
+    include_str!("version4.sql"),
+];
 
 /// The database. Cheap to clone, and all clones are the same database.
 ///
@@ -232,6 +237,19 @@ impl Library {
         }
         let now = (state.clock)();
         state.change(|transaction| change(transaction, now))
+    }
+
+    /// Moves its clock on, and stops it there.
+    #[cfg(test)]
+    pub(crate) fn wait(&self, time: Duration) {
+        let mut state = self.lock();
+        let now = (state.clock)() + millis(time);
+        state.clock = Box::new(move || now);
+    }
+
+    /// The time in seconds.
+    pub(crate) fn now(&self) -> Timestamp {
+        timestamp((self.lock().clock)())
     }
 
     /// For what happens by itself, such as history. Does nothing if it is incognito.

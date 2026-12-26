@@ -81,13 +81,22 @@ pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
         _ => return Err(Error::NotFound),
     };
     let end = if number == 1 { String::new() } else { format!("/{number}") };
-    let (items, more) = read(&own_page(&format!("subscriptions/{kind}{end}")).await?)?;
+    let page = own_page(&format!("subscriptions/{kind}{end}")).await?;
+    let (items, more, missing) = match read(&page) {
+        Ok((items, more)) => (items, more, vec![]),
+        // The other list can still work.
+        Err(Error::SiteChanged(why)) => {
+            log(Level::Warn, &format!("can't read the followed {kind}: {why}"));
+            (vec![], false, vec![kind.into()])
+        }
+        Err(error) => return Err(error),
+    };
     let next = match kind {
         _ if more => Some(format!("{kind}:{}", number + 1)),
         "pornstars" => Some("channels:1".into()),
         _ => None,
     };
-    Ok(CreatorPage { items, next })
+    Ok(CreatorPage { items, next, missing })
 }
 
 fn people(page: &Value) -> Result<(Vec<CreatorItem>, bool)> {

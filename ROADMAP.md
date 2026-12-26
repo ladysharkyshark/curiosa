@@ -236,6 +236,10 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
 - Both plugins have the account, favourites and who someone follows. A plugin can send a request
   without the login. xHamster needs this: with a login, it redirects to the section that the account
   uses, and the others would be missing. So its home page, search and creators don't use the account.
+- PornHub answered 403 to everything after about 80 creators had been checked, 4 at a time. Probably it
+  counts requests, but that isn't proven. So `checks.rs` asks each site for one creator in 10 seconds,
+  after what someone opens by hand. After a refusal it leaves the site alone for an hour, and twice as
+  long each time, up to a day. The library remembers that.
 - Not known yet: how PornHub and xHamster mark a paid account, and how xHamster splits up a long list of
   followed channels.
 - `cargo run -p curiosa-core --example outline -- HOST /path` shows how a page looks to someone who is

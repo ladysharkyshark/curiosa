@@ -9,9 +9,13 @@ use crate::{SITE, refused};
 /// A page that every account has, for finding out whose it is.
 const START: &str = "/subscriptions";
 
-/// The lists of who someone follows, by the last part of their address. The first has models and
-/// ordinary users.
-const FOLLOWED: [&str; 3] = ["subscriptions", "pornstar_subscriptions", "channel_subscriptions"];
+/// The lists of who someone follows: the last part of the address, and what it has. The first also
+/// has ordinary users.
+const FOLLOWED: [(&str, &str); 3] = [
+    ("subscriptions", "models"),
+    ("pornstar_subscriptions", "pornstars"),
+    ("channel_subscriptions", "channels"),
+];
 
 /// Fetches a page of the account, and its user name in addresses.
 async fn own_page(path: &str) -> Result<(Html, String)> {
@@ -86,14 +90,23 @@ pub async fn favourites(cursor: Option<String>) -> Result<VideoPage> {
 
 pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
     let (user, list, number) = start(cursor).await?;
-    let (page, _) = own_page(&list_url(&user, FOLLOWED[list], number)).await?;
-    let items = followed(&page)?;
-    let next = if has_more(&page, number) {
+    let (path, kind) = FOLLOWED[list];
+    let (page, _) = own_page(&list_url(&user, path, number)).await?;
+    let (items, missing) = match followed(&page) {
+        Ok(items) => (items, vec![]),
+        // The other lists can still work.
+        Err(Error::SiteChanged(why)) => {
+            log(Level::Warn, &format!("can't read the followed {kind}, page {number}: {why}"));
+            (vec![], vec![kind.into()])
+        }
+        Err(error) => return Err(error),
+    };
+    let next = if missing.is_empty() && has_more(&page, number) {
         Some(format!("{user}:{list}:{}", number + 1))
     } else {
         (list + 1 < FOLLOWED.len()).then(|| format!("{user}:{}:1", list + 1))
     };
-    Ok(CreatorPage { items, next })
+    Ok(CreatorPage { items, next, missing })
 }
 
 /// Some lists have a button that loads more, which knows the last page.
@@ -117,16 +130,24 @@ fn followed(page: &Html) -> Result<Vec<CreatorItem>> {
     Ok(items)
 }
 
+/// The lists differ in their classes, so this doesn't rely on them: any link to a creator that has a
+/// name will do. In some cards, the first link only has a picture.
 fn creator(card: ElementRef) -> Option<CreatorItem> {
-    // The second ones are for channels.
-    let link = first(card, "a.usernameLink[href]").or_else(|| first(card, ".wtitle a[href]"))?;
-    let avatar = first(card, "img.avatar").or_else(|| first(card, "a[href^='/channels/'] > img"));
-    let avatar = avatar.and_then(|image| image.attr("src"));
-    Some(CreatorItem {
-        id: creator_id(link.attr("href")?)?,
-        name: link.attr("title").filter(|name| !name.is_empty()).map(Into::into).or(text(link))?,
-        avatar: avatar.map(Into::into),
-    })
+    let title = |element: ElementRef, name| {
+        let title = element.attr(name).map(str::trim).filter(|title| !title.is_empty());
+        title.map(str::to_owned)
+    };
+    let links = all(card, "a[href]").into_iter();
+    let links: Vec<_> =
+        links.filter_map(|link| Some((link, creator_id(link.attr("href")?)?))).collect();
+    let (_, id) = links.first()?;
+    let links = links.iter().filter(|(_, other)| other == id).map(|(link, _)| *link);
+    let image = links.clone().find_map(|link| first(link, "img[src]"));
+    let name = links.clone().find_map(|link| title(link, "title"));
+    let name = name.or_else(|| links.clone().find_map(text));
+    let name = name.or_else(|| title(image?, "alt").or_else(|| title(image?, "title")))?;
+    let avatar = image.and_then(|image| image.attr("src")).map(Into::into);
+    Some(CreatorItem { id: id.clone(), name, avatar })
 }
 
 #[cfg(test)]
@@ -158,6 +179,9 @@ mod tests {
         let list = |card| Html::parse_document(&format!("<ul id='moreData'><li>{card}</li></ul>"));
         assert_eq!(followed(&list("<p>Nobody yet")), Ok(vec![]));
         assert!(followed(&list("<a href='/model/a'>")).is_err());
+        let picture = "<a href='/pornstar/a'><img src='https://x/a.jpg' alt=' A '></a>";
+        let items = followed(&list(picture)).unwrap();
+        assert_eq!((&*items[0].id, &*items[0].name), ("pornstar/a", "A"));
         assert!(followed(&Html::parse_document("<p>")).is_err());
     }
 

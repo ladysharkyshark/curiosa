@@ -18,7 +18,7 @@ pub enum Message {
     LogOut(String),
     /// Follows everyone here whom someone follows on the site.
     Copy(String),
-    Copied(String, Result<u32, String>),
+    Copied(String, Result<String, String>),
 }
 
 /// This is not part of a page, because logging in goes on when someone leaves the settings.
@@ -69,17 +69,19 @@ impl Accounts {
                 self.told = None;
                 let name = core.site_name(&site).to_owned();
                 Task::perform(core.copy_subscriptions(&site), move |result| {
-                    let result = result.map_err(|error| explain(&name, None, &error));
+                    let result = match result {
+                        Ok(copied) if copied.missing.is_empty() && copied.stopped.is_none() => {
+                            Ok(words::copied(&name, &copied))
+                        }
+                        // As a warning.
+                        Ok(copied) => Err(words::copied(&name, &copied)),
+                        Err(error) => Err(explain(&name, None, &error)),
+                    };
                     crate::Message::Accounts(Message::Copied(site.clone(), result))
                 })
             }
             Message::Copied(site, result) => {
                 self.busy = None;
-                let result = result.map(|new| match new {
-                    0 => "You follow everyone here already.".into(),
-                    1 => "You follow 1 more creator here now.".into(),
-                    new => format!("You follow {new} more creators here now."),
-                });
                 self.told = Some((site, result));
                 Task::none()
             }

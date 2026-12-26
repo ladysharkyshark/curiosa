@@ -26,6 +26,7 @@ mod accounts;
 mod adaptive;
 #[cfg(target_os = "linux")]
 mod browsers;
+mod checks;
 mod comments;
 mod core;
 mod download;
@@ -41,11 +42,12 @@ mod stream;
 mod testing;
 pub mod words;
 
-pub use accounts::LoginError;
+pub use accounts::{Copied, LoginError};
 #[cfg(target_os = "linux")]
 pub use browsers::{InstalledBrowser, installed_browsers};
+pub use checks::Checked;
 pub use comments::{Comments, Thread};
-pub use core::{Checked, Core, StartError};
+pub use core::{Core, StartError};
 pub use download::DownloadChanges;
 pub use feed::{Feed, FeedState, PageRequest, What};
 pub use http::{Body, Browser, Cookie, Cookies, Engine, Fetch, Request, Response};

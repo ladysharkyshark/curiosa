@@ -84,17 +84,27 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The creators that were not checked for this long, the longest first.
-    pub(crate) fn unchecked(&self, age: Duration) -> Result<Vec<SiteCreator>> {
+    /// The creator of a site that was not checked for the longest, if that was before this time.
+    pub(crate) fn unchecked(&self, site: &str, before: Timestamp) -> Result<Option<SiteCreator>> {
         let sql = "SELECT site, id, name, avatar FROM subscriptions
                    JOIN creators ON creators.key = creator
-                   WHERE checked IS NULL OR checked <= ?1 OR checked > ?2 ORDER BY checked";
+                   WHERE site = ?1 AND (tried IS NULL OR tried <= ?2 OR tried > ?3)
+                   ORDER BY tried LIMIT 1";
         let state = self.lock();
-        let now = (state.clock)();
         let mut query = state.db.prepare_cached(sql)?;
         // The clock can have been wrong.
-        let rows = query.query_map([now.saturating_sub(millis(age)), now], read_creator)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let values = params![site, millis(Duration::from_secs(before)), (state.clock)()];
+        Ok(query.query_row(values, read_creator).optional()?)
+    }
+
+    /// Remembers that a creator could not be checked, so that others come first.
+    pub(crate) fn tried(&self, creator: &SiteCreator) -> Result<()> {
+        self.write(|change, now| {
+            let sql = "UPDATE subscriptions SET tried = ?3
+                       WHERE creator = (SELECT key FROM creators WHERE site = ?1 AND id = ?2)";
+            change.prepare_cached(sql)?.execute(params![creator.site, creator.item.id, now])?;
+            Ok(())
+        })
     }
 
     /// Takes the first page of a creator's videos, which are sorted by age, and returns how many are
@@ -135,7 +145,7 @@ impl Library {
                 let values = [key, video, now - index as i64, state];
                 change.prepare_cached(sql)?.execute(values)?;
             }
-            let sql = "UPDATE subscriptions SET checked = ?2 WHERE creator = ?1";
+            let sql = "UPDATE subscriptions SET checked = ?2, tried = ?2 WHERE creator = ?1";
             change.prepare_cached(sql)?.execute([key, now])?;
             Ok(new)
         })

@@ -1,6 +1,11 @@
 use std::sync::Mutex;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use tokio::time::Instant;
 
 use super::*;
+use crate::Checked;
 use crate::testing::item;
 use crate::types::{CreatorItem, Error, Features, Info, VideoItem};
 
@@ -9,6 +14,9 @@ struct Fake {
     info: Info,
     videos: Mutex<Vec<VideoItem>>,
     fails: Mutex<bool>,
+    /// What everyone gets instead of videos.
+    error: Mutex<Option<Error>>,
+    asked: Mutex<Vec<(String, Instant)>>,
 }
 
 fn creator() -> SiteCreator {
@@ -21,8 +29,12 @@ impl Site for Fake {
         &self.info
     }
 
-    fn creator_videos(&self, _: String, _: Option<String>) -> Answer<'_, VideoPage> {
-        Box::pin(async {
+    fn creator_videos(&self, id: String, _: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(async move {
+            self.asked.lock().unwrap().push((id, Instant::now()));
+            if let Some(error) = &*self.error.lock().unwrap() {
+                return Err(error.clone().into());
+            }
             if *self.fails.lock().unwrap() {
                 return Err(CallError::TimedOut);
             }
@@ -73,7 +85,13 @@ fn fake_info() -> Info {
 }
 
 fn core_with(info: Info) -> (Core, Arc<Fake>) {
-    let site = Arc::new(Fake { info, videos: Mutex::default(), fails: Mutex::default() });
+    let site = Arc::new(Fake {
+        info,
+        videos: Mutex::default(),
+        fails: Mutex::default(),
+        error: Mutex::default(),
+        asked: Mutex::default(),
+    });
     (Core::with_sites(vec![site.clone()], Library::in_memory().unwrap()), site)
 }
 
@@ -81,25 +99,115 @@ fn core() -> (Core, Arc<Fake>) {
     core_with(fake_info())
 }
 
-#[tokio::test]
+/// Everything that a check finds. Tokio's clock skips the waiting, and the library's has to move too.
+async fn check(core: &Core, age: Duration) -> Vec<Checked> {
+    core.library().wait(Duration::from_secs(2));
+    core.check_subscriptions(age).unwrap().collect().await
+}
+
+fn follow(core: &Core, ids: &[&str]) {
+    for id in ids {
+        let mut creator = creator();
+        creator.item.id = (*id).into();
+        core.library().subscribe(&creator).unwrap();
+    }
+}
+
+impl Fake {
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.asked.lock().unwrap()).into_iter().map(|(id, _)| id).collect()
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn finds_new_videos_of_subscriptions() {
     let (core, site) = core();
     let library = core.library();
     library.subscribe(&creator()).unwrap();
     *site.videos.lock().unwrap() = vec![item("2"), item("1")];
-    assert_eq!(core.check_subscriptions(Duration::ZERO).await.unwrap().new, 0);
+    assert!(matches!(check(&core, Duration::ZERO).await[..], [Checked { result: Ok(0), .. }]));
     site.videos.lock().unwrap().insert(0, item("3"));
     // It was checked just now.
-    let checked = core.check_subscriptions(Duration::from_secs(60)).await.unwrap();
-    assert_eq!(checked.new, 0);
-    assert_eq!(core.check_subscriptions(Duration::ZERO).await.unwrap().new, 1);
+    assert!(check(&core, Duration::from_secs(60)).await.is_empty());
+    assert!(matches!(check(&core, Duration::ZERO).await[..], [Checked { result: Ok(1), .. }]));
 
     *site.fails.lock().unwrap() = true;
-    let checked = core.check_subscriptions(Duration::ZERO).await.unwrap();
-    assert_eq!(checked.failed[0].0, creator());
+    let checked = check(&core, Duration::ZERO).await;
+    assert!(checked[0].result.is_err() && checked[0].creator == creator());
     library.set_incognito(true).unwrap();
-    let checked = core.check_subscriptions(Duration::ZERO).await;
+    let checked = core.check_subscriptions(Duration::ZERO);
     assert!(matches!(checked, Err(LibraryError::Incognito)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn checks_one_creator_at_a_time_and_after_what_someone_opens() {
+    let (core, site) = core();
+    follow(&core, &["a", "b", "c"]);
+    let mut checks = core.check_subscriptions(Duration::ZERO).unwrap();
+    checks.next().await.unwrap();
+    // The check that runs already goes on, also with whoever is new.
+    follow(&core, &["d"]);
+    assert!(check(&core, Duration::from_secs(60)).await.is_empty());
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    core.creator_videos("fake", "opened".into(), None).await.unwrap();
+    while let Some(checked) = checks.next().await {
+        checked.result.unwrap();
+    }
+    let asked = std::mem::take(&mut *site.asked.lock().unwrap());
+    let times: Vec<_> = asked.windows(2).map(|two| (two[1].1 - two[0].1).as_secs()).collect();
+    assert_eq!(asked.len(), 5);
+    assert_eq!(asked[1].0, "opened");
+    assert_eq!(times, [9, 5, 10, 10]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn leaves_a_site_alone_that_refuses() {
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    let (core, site) = core();
+    let library = core.library();
+    follow(&core, &["a", "b"]);
+    *site.error.lock().unwrap() = Some(Error::Request(RequestError::Status(403)));
+    assert_eq!(check(&core, Duration::ZERO).await.len(), 1);
+    assert!(check(&core, Duration::ZERO).await.is_empty());
+    assert_eq!(site.asked(), ["a"]);
+    // What someone opens still goes out, and doesn't make the break longer.
+    core.creator_videos("fake", "a".into(), None).await.unwrap_err();
+    assert_eq!(site.asked(), ["a"]);
+    library.wait(HOUR);
+    assert!(library.break_until("fake").unwrap().is_none());
+    // The next one is longer.
+    assert_eq!(check(&core, Duration::ZERO).await.len(), 1);
+    library.wait(HOUR);
+    assert!(library.break_until("fake").unwrap().is_some());
+    library.wait(HOUR);
+    *site.error.lock().unwrap() = None;
+    assert_eq!(check(&core, Duration::ZERO).await.len(), 2);
+
+    // After an answer, it begins with a short one again. Also if someone opens something.
+    *site.error.lock().unwrap() = Some(Error::Blocked(crate::types::Block::Challenge));
+    core.creator_videos("fake", "a".into(), None).await.unwrap_err();
+    assert!(library.break_until("fake").unwrap().is_some());
+    library.wait(HOUR);
+    assert!(library.break_until("fake").unwrap().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn goes_on_after_a_creator_that_is_gone() {
+    let (core, site) = core();
+    follow(&core, &["a", "b"]);
+    *site.error.lock().unwrap() = Some(Error::NotFound);
+    assert_eq!(check(&core, Duration::ZERO).await.len(), 2);
+    // They have had their turn.
+    assert!(check(&core, Duration::from_secs(60)).await.is_empty());
+    // That a creator has no list is not worth telling.
+    *site.error.lock().unwrap() = Some(Error::Unsupported);
+    site.asked();
+    assert!(check(&core, Duration::ZERO).await.is_empty());
+    assert_eq!(site.asked().len(), 2);
+    // Without network, no other will work.
+    *site.error.lock().unwrap() = Some(Error::Request(RequestError::TimedOut));
+    assert_eq!(check(&core, Duration::ZERO).await.len(), 1);
+    assert!(core.library().break_until("fake").unwrap().is_none());
 }
 
 #[tokio::test]

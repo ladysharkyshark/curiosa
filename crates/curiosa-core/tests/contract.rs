@@ -384,6 +384,7 @@ async fn shows_an_account() {
             for page in 0.. {
                 assert!(page < 10, "the subscriptions never end");
                 let page = plugin.subscriptions(cursor.clone()).await.unwrap();
+                assert!(page.missing.is_empty(), "can't read {:?}", page.missing);
                 for creator in page.items {
                     check_creator(&creator);
                     assert!(ids.insert(creator.id.clone()), "{} is there twice", creator.id);

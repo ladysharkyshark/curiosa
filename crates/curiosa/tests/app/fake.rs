@@ -186,7 +186,7 @@ impl Site for Fake {
         let item =
             |id: &str, name: &str| CreatorItem { id: id.into(), name: name.into(), avatar: None };
         let items = vec![item("someone", "Someone"), item("somebody", "Somebody")];
-        after(&self.info.id, Ok(CreatorPage { items, next: None }))
+        after(&self.info.id, Ok(CreatorPage { items, next: None, missing: vec![] }))
     }
 
     fn comments(&self, _: String, cursor: Option<String>) -> Answer<'_, CommentPage> {

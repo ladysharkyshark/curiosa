@@ -97,8 +97,9 @@ async fn keeps_a_login_that_the_site_accepts() {
     }
     assert!(!core.library().export().unwrap().contains("session"));
 
-    assert_eq!(core.copy_subscriptions("test").await.unwrap(), 3);
-    assert_eq!(core.copy_subscriptions("test").await.unwrap(), 0);
+    let copied = core.copy_subscriptions("test").await.unwrap();
+    assert_eq!((copied.new, copied.missing), (3, vec!["channels".to_owned()]));
+    assert_eq!(core.copy_subscriptions("test").await.unwrap().new, 0);
     assert!(core.library().is_subscribed("test", "c").unwrap());
 
     core.library().set_incognito(true).unwrap();

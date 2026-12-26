@@ -1,6 +1,7 @@
 //! Logins. Someone logs in with their browser, and the app copies the cookies.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::core::log_problem;
 use crate::hosts::Hosts;
@@ -12,6 +13,19 @@ use crate::{
 
 /// How many pages of subscriptions to copy, in case that a site never stops.
 const MAX_PAGES: usize = 200;
+/// Between two of them. Someone waits for this, but a site can refuse too many at once.
+const PAUSE: Duration = Duration::from_secs(2);
+
+/// What [`Core::copy_subscriptions`] did.
+#[derive(Debug, Default)]
+pub struct Copied {
+    /// How many creators are new.
+    pub new: u32,
+    /// The lists that the plugin can't read, in the plural, such as `channels`.
+    pub missing: Vec<String>,
+    /// Why it ended before all pages were there, if it did.
+    pub stopped: Option<CallError>,
+}
 
 /// Why a login does not work.
 #[derive(Debug, thiserror::Error)]
@@ -155,24 +169,35 @@ impl Core {
         self.call_logged_in(site, |site| async move { site.subscriptions(cursor).await })
     }
 
-    /// Follows everyone in the library that someone follows on a site, and returns how many are new.
-    /// This can take a while.
-    pub fn copy_subscriptions(&self, site: &str) -> Answer<'static, u32, LoginError> {
+    /// Follows everyone in the library that someone follows on a site. This can take a while, and only
+    /// fails if nothing at all can be copied.
+    pub fn copy_subscriptions(&self, site: &str) -> Answer<'static, Copied, LoginError> {
         let (core, site) = (self.clone(), site.to_owned());
         Box::pin(async move {
-            let (mut new, mut cursor) = (0, None);
-            for _ in 0..MAX_PAGES {
-                let page = core.site_subscriptions(&site, cursor.clone()).await?;
+            let (mut copied, mut cursor) = (Copied::default(), None);
+            for number in 0..MAX_PAGES {
+                if number > 0 {
+                    tokio::time::sleep(PAUSE).await;
+                }
+                let page = match core.site_subscriptions(&site, cursor.clone()).await {
+                    Ok(page) => page,
+                    Err(error) if number == 0 => return Err(error.into()),
+                    Err(error) => {
+                        copied.stopped = Some(error);
+                        break;
+                    }
+                };
+                copied.missing.extend(page.missing);
                 let creators = page.items.into_iter();
                 let creators: Vec<_> =
                     creators.map(|item| SiteCreator { site: site.clone(), item }).collect();
-                new += core.library().subscribe_all(&creators)?;
+                copied.new += core.library().subscribe_all(&creators)?;
                 if page.next.is_none() || page.next == cursor {
                     break;
                 }
                 cursor = page.next;
             }
-            Ok(new)
+            Ok(copied)
         })
     }
 
@@ -200,7 +225,15 @@ impl Core {
         match (self.site(site), self.login(site)) {
             (None, _) => Box::pin(async { Err(CallError::NoPlugin) }),
             (_, None) => Box::pin(async { Err(CallError::LoggedOut) }),
-            (_, Some(login)) => login.call(call),
+            (_, Some(login)) => {
+                self.opened(site);
+                let (core, site, answer) = (self.clone(), site.to_owned(), login.call(call));
+                Box::pin(async move {
+                    let result = answer.await;
+                    core.note(&site, &result);
+                    result
+                })
+            }
         }
     }
 }

@@ -75,7 +75,13 @@ interface types {
     record creator-item { id: string, name: string, avatar: option<string> }
 
     record video-page { items: list<video-item>, next: option<string> }
-    record creator-page { items: list<creator-item>, next: option<string> }
+    record creator-page {
+        items: list<creator-item>,
+        next: option<string>,
+        /// Lists that the plugin can't read any more, in the plural, such as `channels`. The others
+        /// still work.
+        missing: list<string>,
+    }
     record comment-page { items: list<comment>, next: option<string> }
 
     record video {

@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use crate::CallError;
 use crate::types::{self, Timestamp, VideoItem};
+use crate::{CallError, Copied};
 
 /// Explains an error of a site, and what helps.
 pub fn error(site: &str, error: &CallError) -> String {
@@ -60,6 +60,42 @@ pub fn error(site: &str, error: &CallError) -> String {
             format!("The plugin for {site} wanted something that it may not do ({what}).")
         }
     }
+}
+
+/// Says what came of copying subscriptions.
+pub fn copied(site: &str, copied: &Copied) -> String {
+    let mut words = match copied.new {
+        0 => "You follow everyone here already.".into(),
+        1 => "You follow 1 more creator here now.".into(),
+        new => format!("You follow {new} more creators here now."),
+    };
+    if copied.new == 0 && (!copied.missing.is_empty() || copied.stopped.is_some()) {
+        words = "Nobody new could be copied.".into();
+    }
+    if !copied.missing.is_empty() {
+        let missing = copied.missing.join(" and ");
+        words += &format!(
+            " The {missing} that you follow are missing: {site} has changed, and its plugin needs an \
+             update."
+        );
+    }
+    if let Some(why) = &copied.stopped {
+        words += &format!(" Some are missing. {}", error(site, why));
+    }
+    words
+}
+
+/// Says that a site is left alone for a while.
+pub fn site_break(site: &str, until: Timestamp, now: Timestamp) -> String {
+    let minutes = until.saturating_sub(now).div_ceil(60).max(1);
+    let time = match (minutes, minutes.div_ceil(60)) {
+        (1, _) => "a minute".into(),
+        (..90, _) => format!("{minutes} minutes"),
+        (_, hours) => format!("{hours} hours"),
+    };
+    format!(
+        "{site} refused Curiosa's requests, so Curiosa doesn't look for new videos there for {time}."
+    )
 }
 
 /// `1:02:03`, or `2:03` if it is shorter.
@@ -136,6 +172,25 @@ mod tests {
         assert_eq!(ago(0, 60), "1 minute ago");
         assert_eq!(ago(0, 3 * 86_400 + 5), "3 days ago");
         assert_eq!(ago(0, 800 * 86_400), "2 years ago");
+    }
+
+    #[test]
+    fn says_what_was_copied() {
+        let mut result = Copied { new: 12, ..Copied::default() };
+        assert_eq!(copied("A", &result), "You follow 12 more creators here now.");
+        result.missing = vec!["channels".into()];
+        assert_eq!(
+            copied("A", &result),
+            "You follow 12 more creators here now. The channels that you follow are missing: A has \
+             changed, and its plugin needs an update."
+        );
+        let result = Copied { stopped: Some(CallError::TimedOut), ..Copied::default() };
+        assert_eq!(
+            copied("A", &result),
+            "Nobody new could be copied. Some are missing. A took too long to answer."
+        );
+        assert!(site_break("A", 3600, 0).ends_with("there for 60 minutes."));
+        assert!(site_break("A", 7200, 100).ends_with("there for 2 hours."));
     }
 
     #[test]
