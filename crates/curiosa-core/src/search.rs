@@ -95,6 +95,7 @@ mod tests {
             name: "A".into(),
             site_hosts: vec![],
             media_hosts: vec![],
+            login_values: vec![],
             features,
             sorts,
             filters: vec![],

@@ -22,7 +22,10 @@
 //! # }
 //! ```
 
+mod accounts;
 mod adaptive;
+#[cfg(target_os = "linux")]
+mod browsers;
 mod comments;
 mod core;
 mod download;
@@ -38,14 +41,17 @@ mod stream;
 mod testing;
 pub mod words;
 
+pub use accounts::LoginError;
+#[cfg(target_os = "linux")]
+pub use browsers::{InstalledBrowser, installed_browsers};
 pub use comments::{Comments, Thread};
 pub use core::{Checked, Core, StartError};
 pub use download::DownloadChanges;
 pub use feed::{Feed, FeedState, PageRequest, What};
-pub use http::{Body, Browser, Cookies, Fetch, Request, Response};
+pub use http::{Body, Browser, Cookie, Cookies, Engine, Fetch, Request, Response};
 pub use library::{
-    Cursor, Download, DownloadId, DownloadState, Imported, Library, LibraryError, NewVideo, Page,
-    Playlist, PlaylistId, PlaylistVideo, Progress, Settings, Subscription, Watched,
+    Cursor, Download, DownloadId, DownloadState, Imported, Library, LibraryError, Login, NewVideo,
+    Page, Playlist, PlaylistId, PlaylistVideo, Progress, Settings, Subscription, Watched,
 };
 pub use plugin::{CallError, LoadError, Plugin, Runtime};
 pub use search::{Criterion, Search};

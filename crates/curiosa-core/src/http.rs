@@ -1,10 +1,11 @@
 use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
+use serde::{Deserialize, Serialize};
 use url::Url;
 use wreq::Client;
 use wreq::cookie::Jar;
@@ -33,14 +34,116 @@ pub struct Request {
     pub cookies: Cookies,
 }
 
-/// The cookies that a site sets during one call.
+/// A cookie of someone's login. Whoever has it can use their account, so it must never be logged.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cookie {
+    /// What the site calls it.
+    pub name: String,
+    /// The secret.
+    pub value: String,
+    /// Without a dot at the start.
+    pub domain: String,
+    /// Whether only `domain` itself gets it, and not the hosts below it.
+    pub host_only: bool,
+    /// Where the addresses start that get it, usually `/`.
+    pub path: String,
+    /// In seconds since 1970, unless it has no end.
+    pub expires: Option<i64>,
+}
+
+impl fmt::Debug for Cookie {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Cookie").field("name", &self.name).finish_non_exhaustive()
+    }
+}
+
+/// The cookies of one call: those that a site sets, and those of someone's login.
 ///
-/// Every call starts without any. xHamster, for one, remembers the section that someone visited last,
-/// and then redirects searches of everything to it.
+/// Every call starts with only the login, if there is one. xHamster, for one, remembers the section
+/// that someone visited last, and then redirects searches of everything to it.
 #[derive(Clone, Default)]
-pub struct Cookies(Arc<Jar>);
+pub struct Cookies {
+    jar: Arc<Jar>,
+    engine: Engine,
+}
+
+/// The kind of browser to look like. Some sites only accept cookies from the kind that got them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Engine {
+    /// Chromium, and what is made from it.
+    #[default]
+    Chromium,
+    /// Firefox, and what is made from it.
+    Firefox,
+}
 
 impl Cookies {
+    /// Starts with someone's login.
+    pub fn of(login: &[Cookie], engine: Engine) -> Self {
+        let cookies = Self { engine, ..Self::default() };
+        // Anything else could add attributes.
+        let fine = |text: &str| !text.contains(|c: char| c == ';' || c.is_ascii_control());
+        for Cookie { name, value, domain, host_only, path, .. } in login {
+            if ![name, value, domain, path].into_iter().all(|text| fine(text)) {
+                log::warn!("left out a cookie with characters that it can't have");
+                continue;
+            }
+            let mut cookie = format!("{name}={value}; Path={path}; Secure");
+            if !host_only {
+                cookie += &format!("; Domain={domain}");
+            }
+            cookies.jar.add(cookie.as_str(), format!("https://{domain}/"));
+        }
+        cookies
+    }
+
+    /// The kind of browser that they are from.
+    pub fn engine(&self) -> Engine {
+        self.engine
+    }
+
+    /// The `Cookie` header for an address, for a [`Fetch`] without a client that makes it.
+    pub fn header(&self, url: &Url) -> String {
+        let cookies = self.jar.matches(url.as_str());
+        let cookies = cookies.map(|cookie| format!("{}={}", cookie.name(), cookie.value()));
+        cookies.collect::<Vec<_>>().join("; ")
+    }
+
+    /// Takes a `Set-Cookie` header from an address, for the same.
+    pub fn receive(&self, url: &Url, header: &str) {
+        self.jar.add(header, url.as_str());
+    }
+
+    /// The values of the cookies with these names.
+    pub(crate) fn values(&self, names: &[String]) -> Vec<(String, String)> {
+        let cookies = self.jar.get_all().filter(|cookie| names.iter().any(|n| n == cookie.name()));
+        cookies.map(|cookie| (cookie.name().to_owned(), cookie.value().to_owned())).collect()
+    }
+
+    /// What the site changed in the login that this started with, as pairs of the old and the new
+    /// cookie. Others that it set are not part of the login, and neither is what it deleted.
+    pub(crate) fn changes(&self, login: &[Cookie]) -> Vec<(Cookie, Cookie)> {
+        let now: Vec<_> = self.jar.get_all().collect();
+        let changed = |old: &Cookie| {
+            let new = now.iter().find(|new| {
+                let host = new.host().map(|host| host.to_string());
+                new.name() == old.name
+                    && host.as_ref() == Some(&old.domain)
+                    && new.domain().is_none() == old.host_only
+                    && new.path() == Some(&old.path)
+            })?;
+            let expires = new.expires().and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+            let expires = expires.and_then(|time| time.as_secs().try_into().ok());
+            let new = Cookie {
+                value: new.value().into(),
+                expires: expires.or(old.expires),
+                ..old.clone()
+            };
+            (new != *old).then(|| (old.clone(), new))
+        };
+        login.iter().filter_map(changed).collect()
+    }
+
     /// Sets a cookie for all of the address's host.
     pub(crate) fn set(&self, url: &Url, name: &str, value: &str) -> Result<(), RequestError> {
         // Anything else could add attributes, such as the domain.
@@ -50,7 +153,7 @@ impl Cookies {
         if name.is_empty() || !fine(name) || !fine(value) {
             return Err(RequestError::NotAllowed("this cookie".into()));
         }
-        self.0.add(format!("{name}={value}; Path=/; Secure").as_str(), url.as_str());
+        self.jar.add(format!("{name}={value}; Path=/; Secure").as_str(), url.as_str());
         Ok(())
     }
 }
@@ -90,7 +193,7 @@ impl Body {
     }
 
     /// Waits for everything, but fails if it is longer than a limit.
-    pub(crate) async fn read(mut self, max: usize) -> Result<Vec<u8>, RequestError> {
+    pub async fn read(mut self, max: usize) -> Result<Vec<u8>, RequestError> {
         let mut body = Vec::new();
         while let Some(piece) = self.next().await {
             let piece = piece?;
@@ -132,19 +235,27 @@ pub trait Fetch: Send + Sync {
 
 /// An HTTP client that looks like a browser. All plugins can share one.
 #[derive(Clone)]
-pub struct Browser(Client);
+pub struct Browser {
+    chromium: Client,
+    firefox: Client,
+}
 
 impl Browser {
     /// Fails if the TLS library does.
     pub fn new() -> Result<Self, wreq::Error> {
-        let client = Client::builder()
-            .emulation(Emulation::Chrome149)
-            .redirect(Policy::none())
-            .https_only(true)
-            .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(15))
-            .build()?;
-        Ok(Self(client))
+        let client = |emulation| {
+            Client::builder()
+                .emulation(emulation)
+                .redirect(Policy::none())
+                .https_only(true)
+                .connect_timeout(Duration::from_secs(10))
+                .read_timeout(Duration::from_secs(15))
+                .build()
+        };
+        Ok(Self {
+            chromium: client(Emulation::Chrome149)?,
+            firefox: client(Emulation::Firefox151)?,
+        })
     }
 
     async fn send(&self, request: Request) -> Result<Response, RequestError> {
@@ -152,8 +263,12 @@ impl Browser {
             Method::Get => wreq::Method::GET,
             Method::Post => wreq::Method::POST,
         };
-        let mut builder = self.0.request(method, request.url.as_str());
-        builder = builder.cookie_provider(request.cookies.0);
+        let client = match request.cookies.engine {
+            Engine::Chromium => &self.chromium,
+            Engine::Firefox => &self.firefox,
+        };
+        let mut builder = client.request(method, request.url.as_str());
+        builder = builder.cookie_provider(request.cookies.jar);
         for header in &request.headers {
             builder = builder.header(&header.name, &header.value);
         }
@@ -242,4 +357,67 @@ pub async fn send(
         }
     }
     Err(RequestError::Network("too many redirects".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cookie(name: &str, domain: &str, host_only: bool) -> Cookie {
+        Cookie {
+            name: name.into(),
+            value: "old".into(),
+            domain: domain.into(),
+            host_only,
+            path: "/".into(),
+            expires: Some(4_000_000_000),
+        }
+    }
+
+    /// The names of the cookies that an address gets.
+    fn sent(cookies: &Cookies, url: &str) -> Vec<String> {
+        let mut names: Vec<_> =
+            cookies.jar.matches(url).map(|cookie| cookie.name().to_owned()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_login_only_goes_where_a_browser_sends_it() {
+        let login = [cookie("all", "example.com", false), cookie("exact", "www.example.com", true)];
+        let cookies = Cookies::of(&login, Engine::Firefox);
+        assert_eq!(sent(&cookies, "https://www.example.com/a"), ["all", "exact"]);
+        assert_eq!(sent(&cookies, "https://a.www.example.com/"), ["all"]);
+        assert!(sent(&cookies, "https://example.com.evil.test/").is_empty());
+        assert!(sent(&cookies, "http://www.example.com/").is_empty());
+        let evil = Cookie { value: "a; Domain=com".into(), ..login[0].clone() };
+        assert!(
+            sent(&Cookies::of(&[evil], Engine::Firefox), "https://www.example.com/").is_empty()
+        );
+    }
+
+    #[test]
+    fn notices_what_a_site_changes() {
+        let login = [cookie("a", "example.com", false), cookie("b", "www.example.com", true)];
+        let cookies = Cookies::of(&login, Engine::Firefox);
+        assert!(cookies.changes(&login).is_empty());
+        let url = "https://www.example.com/";
+        cookies.jar.add(
+            "a=new; Path=/; Domain=example.com; Secure; Expires=Fri, 01 Jan 2100 00:00:00 GMT",
+            url,
+        );
+        cookies.jar.add("b=other; Path=/; Domain=example.com", url);
+        cookies.jar.add("section=2; Path=/", url);
+        let changes = cookies.changes(&login);
+        let new = Cookie { value: "new".into(), expires: Some(4_102_444_800), ..login[0].clone() };
+        assert!(changes == [(login[0].clone(), new)]);
+    }
+
+    #[test]
+    fn never_shows_the_secret() {
+        let cookie = cookie("a", "example.com", true);
+        let text =
+            format!("{cookie:?} {:?}", Cookies::of(std::slice::from_ref(&cookie), Engine::Firefox));
+        assert!(!text.contains("old"), "{text}");
+    }
 }

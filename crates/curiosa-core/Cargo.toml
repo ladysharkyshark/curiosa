@@ -30,6 +30,11 @@ wasmtime = { version = "52.0.1", default-features = false, features = ["async", 
 wreq = { version = "0.16.5", features = ["brotli", "cookies", "deflate", "gzip", "stream", "zstd"] }
 wreq-util = "0.2.1"
 
+# Reads the cookies of browsers. Android doesn't let apps do that.
+[target.'cfg(target_os = "linux")'.dependencies]
+cookie-scoop = "0.3.0"
+
 [dev-dependencies]
+scraper = { version = "0.29", default-features = false }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

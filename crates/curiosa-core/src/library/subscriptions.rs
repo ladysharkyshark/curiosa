@@ -40,6 +40,17 @@ impl Library {
         self.write(|change, now| add(change, creator, now).map(drop))
     }
 
+    /// Follows several creators, and returns how many are new.
+    pub(crate) fn subscribe_all(&self, creators: &[SiteCreator]) -> Result<u32> {
+        self.write(|change, now| {
+            let mut new = 0;
+            for creator in creators {
+                new += u32::from(add(change, creator, now)?);
+            }
+            Ok(new)
+        })
+    }
+
     /// Stops following a creator.
     pub fn unsubscribe(&self, site: &str, creator: &str) -> Result<()> {
         self.delete(|change| {

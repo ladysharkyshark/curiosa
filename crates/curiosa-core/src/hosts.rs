@@ -36,6 +36,22 @@ impl Hosts {
         allowed.ok_or_else(|| RequestError::NotAllowed(url.into()))
     }
 
+    /// The addresses of the hosts. For `*.example.com`, the one of `example.com`.
+    pub fn addresses(&self) -> Vec<String> {
+        self.0.iter().map(|pattern| format!("https://{}/", pattern.host)).collect()
+    }
+
+    /// Whether a browser could send a cookie with this domain to one of the hosts.
+    pub fn get_cookies_of(&self, domain: &str, host_only: bool) -> bool {
+        let is_below = |name: &str, other: &str| {
+            name.strip_suffix(other).is_some_and(|start| start.ends_with('.'))
+        };
+        self.0.iter().any(|Pattern { host, below }| {
+            let same = domain == host && (!below || !host_only);
+            same || (*below && is_below(domain, host)) || (!host_only && is_below(host, domain))
+        })
+    }
+
     /// Whether this is an HTTPS address on one of the hosts.
     pub fn allow(&self, url: &Url) -> bool {
         let plain = url.scheme() == "https"
@@ -84,6 +100,21 @@ mod tests {
         assert!(!allow("example.com", "https://example.com:8443/"));
         assert!(!allow("example.com", "https://user@example.com/"));
         assert!(!allow("example.com", "file://example.com/"));
+    }
+
+    #[test]
+    fn finds_cookies_for_the_hosts() {
+        let hosts = Hosts::new([&"www.example.com".to_owned()]).unwrap();
+        assert!(hosts.get_cookies_of("www.example.com", true));
+        assert!(hosts.get_cookies_of("example.com", false));
+        assert!(!hosts.get_cookies_of("example.com", true));
+        assert!(!hosts.get_cookies_of("other.example.com", false));
+        assert!(!hosts.get_cookies_of("ple.com", false));
+        let hosts = Hosts::new([&"*.example.com".to_owned()]).unwrap();
+        assert!(hosts.get_cookies_of("a.example.com", true));
+        assert!(hosts.get_cookies_of("example.com", false));
+        assert!(!hosts.get_cookies_of("example.com", true));
+        assert!(!hosts.get_cookies_of("badexample.com", false));
     }
 
     #[test]

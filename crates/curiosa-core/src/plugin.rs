@@ -10,8 +10,8 @@ use crate::hosts::Hosts;
 use crate::http::{self, Cookies, Fetch, Response};
 use crate::stream;
 use crate::types::{
-    CommentPage, Creator, CreatorItem, Error, Features, Header, Info, Link, Method, Query,
-    RequestError, Video, VideoItem, VideoPage,
+    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, Info, Link,
+    Method, Query, RequestError, Video, VideoItem, VideoPage,
 };
 
 #[allow(missing_docs, unsafe_code, clippy::undocumented_unsafe_blocks)]
@@ -74,6 +74,12 @@ pub enum CallError {
     /// There is no plugin for this site, or it is turned off.
     #[error("there is no plugin for this site")]
     NoPlugin,
+    /// This needs an account, and nobody is logged in, or the library is incognito.
+    #[error("not logged in to this site")]
+    LoggedOut,
+    /// The site does not accept the login any more.
+    #[error("the login for this site does not work any more")]
+    LoginExpired,
 }
 
 impl From<wasmtime::Error> for CallError {
@@ -124,27 +130,43 @@ impl Runtime {
         let component = self.linker.instantiate_pre(&component).map_err(incompatible)?;
         let component = bindings::PluginPre::new(component).map_err(incompatible)?;
         let clock = self.clock.clone();
-        let mut code = Code { component, fetch, clock, hosts: Arc::default(), name: "new".into() };
+        let mut code = Code {
+            component,
+            fetch,
+            clock,
+            hosts: Arc::default(),
+            login_values: vec![],
+            name: "new".into(),
+        };
 
         // Without any hosts, it has no network yet.
         let info = code.info().await?;
         code.hosts = Arc::new(Hosts::new(&info.site_hosts).map_err(LoadError::Host)?);
+        code.login_values = info.login_values.clone();
         code.name = info.id.as_str().into();
         let media = info.media_hosts.iter().chain(&info.site_hosts);
         let media = Hosts::new(media).map_err(LoadError::Host)?;
-        Ok(Plugin { code, media, info })
+        Ok(Plugin {
+            code: Arc::new(code),
+            media: Arc::new(media),
+            info: Arc::new(info),
+            login: None,
+        })
     }
 }
 
 /// A site.
 ///
 /// Every call runs in an instance of its own, so a crash does not affect other calls. To cancel a
-/// call, drop its future. Calls need a Tokio runtime.
+/// call, drop its future. Calls need a Tokio runtime. Cheap to clone.
+#[derive(Clone)]
 pub struct Plugin {
-    code: Code,
-    /// Where pictures and streams may come from.
-    media: Hosts,
-    info: Info,
+    code: Arc<Code>,
+    /// Where pictures and streams may come from. They never get the login.
+    media: Arc<Hosts>,
+    info: Arc<Info>,
+    /// Goes to `site_hosts` with every request.
+    login: Option<Cookies>,
 }
 
 /// What it takes to run a plugin.
@@ -153,17 +175,19 @@ struct Code {
     fetch: Arc<dyn Fetch>,
     clock: Arc<Clock>,
     hosts: Arc<Hosts>,
+    /// The names of the login's cookies that the plugin may see.
+    login_values: Vec<String>,
     /// For the log.
     name: Arc<str>,
 }
 
 /// Runs one of the plugin's async functions, in a new instance.
 macro_rules! call {
-    ($code:expr, $function:ident $(, $argument:expr)*) => {{
-        let code = &$code;
+    ($plugin:expr, $function:ident $(, $argument:expr)*) => {{
+        let code = &$plugin.code;
         let call = async {
             let _running = code.clock.run();
-            let mut store = code.store();
+            let mut store = code.store($plugin.login.clone());
             let instance = code.component.instantiate_async(&mut store).await?;
             let site = instance.curiosa_plugin_site();
             let call = async |accessor: &Accessor<State>| {
@@ -178,10 +202,11 @@ macro_rules! call {
 }
 
 impl Code {
-    fn store(&self) -> Store<State> {
+    fn store(&self, login: Option<Cookies>) -> Store<State> {
         let state = State {
             fetch: self.fetch.clone(),
-            cookies: Cookies::default(),
+            login: login.as_ref().map(|login| login.values(&self.login_values)),
+            cookies: login.unwrap_or_default(),
             hosts: self.hosts.clone(),
             name: self.name.clone(),
             requests: 0,
@@ -205,14 +230,14 @@ impl Code {
 
     async fn info(&self) -> Result<Info, CallError> {
         let _running = self.clock.run();
-        let mut store = self.store();
+        let mut store = self.store(None);
         let instance = self.component.instantiate_async(&mut store).await?;
         Ok(instance.curiosa_plugin_site().call_get_info(&mut store).await?)
     }
 
     async fn parse_url(&self, url: &str) -> Result<Option<Link>, CallError> {
         let _running = self.clock.run();
-        let mut store = self.store();
+        let mut store = self.store(None);
         let instance = self.component.instantiate_async(&mut store).await?;
         Ok(instance.curiosa_plugin_site().call_parse_url(&mut store, url).await?)
     }
@@ -232,7 +257,7 @@ impl Plugin {
     /// What the site shows first. `cursor` is the `next` of the page before.
     pub async fn home(&self, cursor: Option<String>) -> Result<VideoPage, CallError> {
         self.needs(Features::HOME)?;
-        let mut page = call!(self.code, call_home, cursor)?;
+        let mut page = call!(self, call_home, cursor)?;
         self.check_items(&mut page.items);
         Ok(page)
     }
@@ -244,7 +269,7 @@ impl Plugin {
         cursor: Option<String>,
     ) -> Result<VideoPage, CallError> {
         self.needs(Features::SEARCH)?;
-        let mut page = call!(self.code, call_search, query, cursor)?;
+        let mut page = call!(self, call_search, query, cursor)?;
         self.check_items(&mut page.items);
         Ok(page)
     }
@@ -255,7 +280,7 @@ impl Plugin {
     /// The address of a stream can be a `data:` URI with an HLS playlist. It is there if a site has a
     /// separate playlist for each quality, so that players can switch between them.
     pub async fn video(&self, id: String) -> Result<Video, CallError> {
-        let mut video = call!(self.code, call_get_video, id)?;
+        let mut video = call!(self, call_get_video, id)?;
         self.check_items(std::slice::from_mut(&mut video.item));
         self.check_items(&mut video.related);
         video.performers.iter_mut().for_each(|creator| self.check_creator(creator));
@@ -274,7 +299,7 @@ impl Plugin {
     /// Details of a creator.
     pub async fn creator(&self, id: String) -> Result<Creator, CallError> {
         self.needs(Features::CREATORS)?;
-        let mut creator = call!(self.code, call_get_creator, id)?;
+        let mut creator = call!(self, call_get_creator, id)?;
         self.check_creator(&mut creator.item);
         Ok(creator)
     }
@@ -286,7 +311,7 @@ impl Plugin {
         cursor: Option<String>,
     ) -> Result<VideoPage, CallError> {
         self.needs(Features::CREATORS)?;
-        let mut page = call!(self.code, call_creator_videos, id, cursor)?;
+        let mut page = call!(self, call_creator_videos, id, cursor)?;
         self.check_items(&mut page.items);
         Ok(page)
     }
@@ -298,7 +323,36 @@ impl Plugin {
         cursor: Option<String>,
     ) -> Result<CommentPage, CallError> {
         self.needs(Features::COMMENTS)?;
-        Ok(call!(self.code, call_comments, video, cursor)?)
+        Ok(call!(self, call_comments, video, cursor)?)
+    }
+
+    /// The same site, but these cookies go with every request of its plugin.
+    ///
+    /// Use it for one call, because the site can change them, and also adds its own.
+    pub fn logged_in(&self, login: Cookies) -> Self {
+        Self { login: Some(login), ..self.clone() }
+    }
+
+    /// Who is logged in. Fails with [`Error::LoginRequired`] if the site does not accept the login.
+    pub async fn account(&self) -> Result<Account, CallError> {
+        self.needs(Features::ACCOUNT)?;
+        Ok(call!(self, call_get_account)?)
+    }
+
+    /// The videos that someone saved on the site, the last one first.
+    pub async fn favourites(&self, cursor: Option<String>) -> Result<VideoPage, CallError> {
+        self.needs(Features::FAVOURITES)?;
+        let mut page = call!(self, call_favourites, cursor)?;
+        self.check_items(&mut page.items);
+        Ok(page)
+    }
+
+    /// The creators that someone follows on the site.
+    pub async fn subscriptions(&self, cursor: Option<String>) -> Result<CreatorPage, CallError> {
+        self.needs(Features::SUBSCRIPTIONS)?;
+        let mut page = call!(self, call_subscriptions, cursor)?;
+        page.items.iter_mut().for_each(|creator| self.check_creator(creator));
+        Ok(page)
     }
 
     /// Downloads a thumbnail or avatar.
@@ -389,6 +443,8 @@ impl Plugin {
 struct State {
     fetch: Arc<dyn Fetch>,
     cookies: Cookies,
+    /// If someone is logged in, the cookies that the plugin may see, by name.
+    login: Option<Vec<(String, String)>>,
     hosts: Arc<Hosts>,
     name: Arc<str>,
     requests: u32,
@@ -423,6 +479,14 @@ impl wit::types::Host for State {}
 impl wit::http::Host for State {
     fn set_cookie(&mut self, url: String, name: String, value: String) -> Result<(), RequestError> {
         self.cookies.set(&self.hosts.check(&url)?, &name, &value)
+    }
+
+    fn logged_in(&mut self) -> bool {
+        self.login.is_some()
+    }
+
+    fn login_value(&mut self, name: String) -> Option<String> {
+        self.login.as_ref()?.iter().find(|(allowed, _)| *allowed == name).map(|(_, v)| v.clone())
     }
 }
 

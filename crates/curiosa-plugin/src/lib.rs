@@ -1,8 +1,8 @@
 //! For writing plugins that add a site to Curiosa.
 //!
 //! A plugin is a type that implements [`Plugin`], passed to [`export!`]. It asks for pages with
-//! [`Request`], parses them and returns plain data. It has no files, sockets or cookies, and every
-//! call gets a new instance, so it can't keep anything between calls.
+//! [`Request`], parses them and returns plain data. It has no files or sockets, doesn't see
+//! someone's login, and every call gets a new instance, so it can't keep anything between calls.
 //!
 //! ```
 //! use curiosa_plugin::*;
@@ -16,6 +16,7 @@
 //!             name: "Example".into(),
 //!             site_hosts: vec!["www.example.com".into()],
 //!             media_hosts: vec!["*.examplecdn.com".into()],
+//!             login_values: vec![],
 //!             features: Features::empty(),
 //!             sorts: vec![],
 //!             filters: vec![],
@@ -121,6 +122,22 @@ pub trait Plugin {
     ) -> impl Future<Output = Result<CommentPage>> {
         unsupported((video, cursor))
     }
+
+    /// Who is logged in, or [`Error::LoginRequired`] if the site doesn't accept the login. This is
+    /// how the app finds out whether a login works.
+    fn account() -> impl Future<Output = Result<Account>> {
+        unsupported(())
+    }
+
+    /// The videos that they saved on the site, the last one first.
+    fn favourites(cursor: Option<String>) -> impl Future<Output = Result<VideoPage>> {
+        unsupported(cursor)
+    }
+
+    /// The creators that they follow on the site.
+    fn subscriptions(cursor: Option<String>) -> impl Future<Output = Result<CreatorPage>> {
+        unsupported(cursor)
+    }
 }
 
 async fn unsupported<T>(_: impl Sized) -> Result<T> {
@@ -191,6 +208,21 @@ impl<P: Plugin> Guest for Adapter<P> {
         log_panics();
         P::comments(video, cursor).await
     }
+
+    async fn get_account() -> Result<Account> {
+        log_panics();
+        P::account().await
+    }
+
+    async fn favourites(cursor: Option<String>) -> Result<VideoPage> {
+        log_panics();
+        P::favourites(cursor).await
+    }
+
+    async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
+        log_panics();
+        P::subscriptions(cursor).await
+    }
 }
 
 /// Writes a line to the app's log.
@@ -244,6 +276,17 @@ impl Request {
 /// of the cookies in answers itself.
 pub fn set_cookie(url: &str, name: &str, value: &str) -> Result<()> {
     Ok(http::set_cookie(url, name, value)?)
+}
+
+/// Whether someone is logged in to the site. If so, the app sends their cookies with every request of
+/// this call. Plugins only see those that they name in [`Info::login_values`].
+pub fn logged_in() -> bool {
+    http::logged_in()
+}
+
+/// The value of a cookie of someone's login, if [`Info::login_values`] names it.
+pub fn login_value(name: &str) -> Option<String> {
+    http::login_value(name)
 }
 
 /// Encodes text for the part of an address after the `?`.

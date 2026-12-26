@@ -7,7 +7,7 @@ use futures_util::StreamExt;
 use crate::download::Downloads;
 use crate::feed::{Feed, PageRequest, What};
 use crate::plugin::{LoadError, Runtime};
-use crate::types::{CommentPage, Creator, Link, RequestError, Video, VideoPage};
+use crate::types::{CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
 use crate::{
     Answer, Browser, CallError, Fetch, Library, LibraryError, Search, Site, SiteCreator, SiteVideo,
 };
@@ -110,11 +110,20 @@ impl Core {
         &self.0.failed
     }
 
-    /// A list from all sites that are turned on.
+    /// A list from all sites that are turned on. Without those that need a login and have none, which
+    /// for [`What::Favourites`] is all of them.
     pub fn feed(&self, what: What) -> Feed {
         let off = self.library().settings().sites_off;
-        let ids = self.sites().iter().map(|site| site.info().id.clone());
-        Feed::new(what, ids.filter(|id| !off.contains(id)))
+        let sites = self.sites().iter().filter(|site| {
+            let info = site.info();
+            let favourites = what == What::Favourites;
+            let needs_login = favourites || info.features.contains(Features::NEEDS_ACCOUNT);
+            !off.contains(&info.id)
+                && (!favourites || info.features.contains(Features::FAVOURITES))
+                && (!needs_login || self.is_logged_in(&info.id))
+        });
+        let ids: Vec<_> = sites.map(|site| site.info().id.clone()).collect();
+        Feed::new(what, ids)
     }
 
     /// Gets a page for a [`Feed`].
@@ -123,6 +132,9 @@ impl Core {
         match what {
             What::Home => self.call(&site, |site| async move { site.home(cursor).await }),
             What::Search(search) => self.search(&site, search, cursor),
+            What::Favourites => {
+                self.call_logged_in(&site, |site| async move { site.favourites(cursor).await })
+            }
             What::Creator { id, .. } => self.creator_videos(&site, id.clone(), cursor),
         }
     }
@@ -271,20 +283,25 @@ impl Core {
         })
     }
 
+    /// Uses someone's login, if there is one.
     fn call<T, F>(&self, site: &str, call: impl FnOnce(Arc<dyn Site>) -> F) -> Answer<'static, T>
     where
         T: Send + 'static,
         F: Future<Output = Result<T, CallError>> + Send + 'static,
     {
-        match self.site(site).cloned() {
-            Some(site) => Box::pin(call(site)),
-            None => Box::pin(async { Err(CallError::NoPlugin) }),
+        match (self.site(site).cloned(), self.login(site)) {
+            (None, _) => Box::pin(async { Err(CallError::NoPlugin) }),
+            (Some(_), Some(login)) => login.call(call),
+            (Some(site), None) if site.info().features.contains(Features::NEEDS_ACCOUNT) => {
+                Box::pin(async { Err(CallError::LoggedOut) })
+            }
+            (Some(site), None) => Box::pin(call(site)),
         }
     }
 }
 
 /// For what is only nice to have.
-fn log_problem(result: Result<(), LibraryError>) {
+pub(crate) fn log_problem(result: Result<(), LibraryError>) {
     if let Err(error) = result {
         log::warn!("{error}");
     }

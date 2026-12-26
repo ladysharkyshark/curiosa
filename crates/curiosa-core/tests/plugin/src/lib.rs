@@ -17,7 +17,8 @@ impl Plugin for Test {
             name: "Test".into(),
             site_hosts: vec!["www.example.com".into()],
             media_hosts: vec!["*.examplecdn.com".into()],
-            features: Features::SEARCH,
+            login_values: vec!["user".into()],
+            features: Features::SEARCH | Features::ACCOUNT | Features::SUBSCRIPTIONS,
             sorts: vec![],
             filters: vec![],
         }
@@ -72,6 +73,24 @@ impl Plugin for Test {
             url => row.title = Request::get(url).send().await?.url,
         }
         Ok(VideoPage { items: vec![row], next: cursor })
+    }
+
+    /// Repeats what it can see of the login.
+    async fn account() -> Result<Account> {
+        let page = Request::get(SITE.to_owned() + "/account").send().await?.text();
+        if page == "nobody" {
+            return Err(Error::LoginRequired);
+        }
+        let seen = [login_value("user"), login_value("session")];
+        Ok(Account { name: format!("{page} {} {seen:?}", logged_in()), premium: false })
+    }
+
+    async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
+        let creator = |id: &str| CreatorItem { id: id.into(), name: id.into(), avatar: None };
+        Ok(match cursor.as_deref() {
+            None => CreatorPage { items: vec![creator("a"), creator("b")], next: Some("2".into()) },
+            _ => CreatorPage { items: vec![creator("b"), creator("c")], next: None },
+        })
     }
 
     async fn video(_: String) -> Result<Video> {

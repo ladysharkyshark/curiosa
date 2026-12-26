@@ -2,6 +2,7 @@
 
 mod downloads;
 mod history;
+mod logins;
 mod playlists;
 mod settings;
 mod subscriptions;
@@ -16,6 +17,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehav
 
 pub use downloads::{Download, DownloadId, DownloadState, Job, Saved, SavedFile};
 pub use history::{Progress, Watched};
+pub use logins::Login;
 pub use playlists::{Playlist, PlaylistId, PlaylistVideo};
 pub use settings::Settings;
 pub use subscriptions::{NewVideo, Subscription};
@@ -28,7 +30,8 @@ use crate::{CallError, SiteCreator, SiteVideo};
 const PAGE: usize = 50;
 
 /// Every version of the database, as the change from the one before. Released ones never change.
-const VERSIONS: &[&str] = &[include_str!("version1.sql"), include_str!("version2.sql")];
+const VERSIONS: &[&str] =
+    &[include_str!("version1.sql"), include_str!("version2.sql"), include_str!("version3.sql")];
 
 /// The database. Cheap to clone, and all clones are the same database.
 ///

@@ -51,6 +51,7 @@ impl Fake {
             name: "Fake".into(),
             site_hosts: vec![],
             media_hosts: vec![],
+            login_values: vec![],
             features: Features::empty(),
             sorts: vec![],
             filters: vec![],

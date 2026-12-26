@@ -165,7 +165,7 @@ How it is built:
 - One call gets a video's details and streams, because both sites have them on the same page.
 - xHamster shows unrelated videos when a search finds nothing, and nothing on the page says so.
 - Every call runs in a new instance without cookies, so that a plugin can't leak or mix up anything
-  between calls. Accounts (step 6) will need an exception for imported cookies.
+  between calls. Only someone's login (step 6) comes along, and the plugin doesn't see it.
 - Search covers every section of a site at once, and the app doesn't show that they exist.
 - The interface has no stability promise until someone else wants to publish a plugin. Until then no
   old compiled plugins are kept for tests.
@@ -215,6 +215,24 @@ Done when: an interrupted download finishes after a restart, and the file plays 
 - Add and remove repos, with a default one. Install, update and roll back plugins.
 - Signatures: the author's key is pinned on first install.
 - Cookie import, then subscriptions, favourites and premium videos from the account.
+
+How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
+
+- Someone logs in with their browser. The app copies the site's cookies from it, asks the plugin who
+  that is, and keeps them if the site knows. `cookie-scoop` reads them. It leaves out cookies that
+  belong to a container or a partition. On Android, a web view has to deliver them.
+- A site with a login gets it with every request to `site-hosts`, but not while incognito. Pictures and
+  streams never get it, because they come from other hosts.
+- When a site replaces a cookie of the login, the library keeps the new one. The library isn't
+  encrypted, and the export leaves logins out.
+- The client looks like Firefox or Chromium, whichever the login came from.
+- A plugin doesn't see the login. It can name single cookies that it needs, for sites whose requests
+  repeat one of them.
+- With `needs-account`, a site is left out until someone logs in. This is for sites like OnlyFans.
+  Such a plugin will need more: a token from the browser's local storage, exactly the browser's user
+  agent, and rules for signing requests that change often. Videos with DRM won't play.
+- `cargo run -p curiosa-core --example outline -- HOST /path` shows how a page looks to someone who is
+  logged in, without texts and names.
 
 Done when: a third-party plugin installs from a git URL, and a bad signature is refused.
 

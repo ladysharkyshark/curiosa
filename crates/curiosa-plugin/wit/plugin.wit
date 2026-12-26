@@ -20,12 +20,22 @@ interface types {
         site-hosts: list<string>,
         /// Where pictures and streams come from. Plugins cannot connect here.
         media-hosts: list<string>,
+        /// The login's cookies that `login-value` returns, for sites whose requests have to repeat one
+        /// of them, such as the number of the account. Usually none.
+        login-values: list<string>,
         features: features,
         sorts: list<sort>,
         filters: list<filter>,
     }
 
-    flags features { home, search, creators, comments, min-duration, max-duration, uploaded-after, min-height }
+    flags features {
+        home, search, creators, comments,
+        min-duration, max-duration, uploaded-after, min-height,
+        /// Someone can log in. The next two only work then.
+        account, favourites, subscriptions,
+        /// Nothing works without an account, so the app doesn't ask the site before someone logs in.
+        needs-account,
+    }
     enum sort { relevance, newest, most-viewed, top-rated, longest }
 
     /// A filter that only this site has. The app shows it as a list to pick from.
@@ -65,6 +75,7 @@ interface types {
     record creator-item { id: string, name: string, avatar: option<string> }
 
     record video-page { items: list<video-item>, next: option<string> }
+    record creator-page { items: list<creator-item>, next: option<string> }
     record comment-page { items: list<comment>, next: option<string> }
 
     record video {
@@ -103,6 +114,13 @@ interface types {
         description: option<string>,
         videos: option<u32>,
         subscribers: option<u64>,
+    }
+
+    /// Who is logged in.
+    record account {
+        name: string,
+        /// Whether they pay for it.
+        premium: bool,
     }
 
     record comment {
@@ -157,6 +175,11 @@ interface http {
     send: async func(request: request) -> result<response, request-error>;
     /// Sets a cookie for the rest of this call, like a script on the site would.
     set-cookie: func(url: string, name: string, value: string) -> result<_, request-error>;
+    /// Whether the core sends someone's login with the requests of this call. The plugin doesn't see
+    /// it.
+    logged-in: func() -> bool;
+    /// One of the login's cookies, if `login-values` names it.
+    login-value: func(name: string) -> option<string>;
 }
 
 interface host {
@@ -167,7 +190,9 @@ interface host {
 }
 
 interface site {
-    use types.{info, query, video-page, video, creator, comment-page, link, error};
+    use types.{
+        info, query, video-page, video, creator, creator-page, comment-page, link, account, error
+    };
     /// Has to work without network.
     get-info: func() -> info;
     /// Recognises a pasted address.
@@ -180,6 +205,12 @@ interface site {
     get-creator: async func(id: string) -> result<creator, error>;
     creator-videos: async func(id: string, cursor: option<string>) -> result<video-page, error>;
     comments: async func(video: string, cursor: option<string>) -> result<comment-page, error>;
+    /// Who is logged in, or `login-required` if the site doesn't accept the login (any more).
+    get-account: async func() -> result<account, error>;
+    /// The videos that they saved on the site, the last one first.
+    favourites: async func(cursor: option<string>) -> result<video-page, error>;
+    /// The creators that they follow on the site.
+    subscriptions: async func(cursor: option<string>) -> result<creator-page, error>;
 }
 
 world plugin {

@@ -28,7 +28,15 @@ impl Fake {
             name: name.into(),
             site_hosts: vec![],
             media_hosts: vec![],
-            features: Features::all(),
+            login_values: vec![],
+            features: Features::HOME
+                | Features::SEARCH
+                | Features::CREATORS
+                | Features::COMMENTS
+                | Features::MIN_DURATION
+                | Features::MAX_DURATION
+                | Features::UPLOADED_AFTER
+                | Features::MIN_HEIGHT,
             sorts: vec![],
             filters: vec![],
         };

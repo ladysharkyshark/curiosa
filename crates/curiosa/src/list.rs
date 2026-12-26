@@ -217,6 +217,7 @@ impl List {
         };
         let top: Option<Element<'_>> = match self.what() {
             What::Home => self.carry_on(width, pictures),
+            What::Favourites => None,
             What::Search(search) => {
                 let missing: Vec<_> = self
                     .feed

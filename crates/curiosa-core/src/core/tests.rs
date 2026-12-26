@@ -59,18 +59,26 @@ impl Site for Fake {
     }
 }
 
-fn core() -> (Core, Arc<Fake>) {
-    let info = Info {
+fn fake_info() -> Info {
+    Info {
         id: "fake".into(),
         name: "Fake".into(),
         site_hosts: vec![],
         media_hosts: vec![],
-        features: Features::all(),
+        login_values: vec![],
+        features: Features::HOME | Features::CREATORS,
         sorts: vec![],
         filters: vec![],
-    };
+    }
+}
+
+fn core_with(info: Info) -> (Core, Arc<Fake>) {
     let site = Arc::new(Fake { info, videos: Mutex::default(), fails: Mutex::default() });
     (Core::with_sites(vec![site.clone()], Library::in_memory().unwrap()), site)
+}
+
+fn core() -> (Core, Arc<Fake>) {
+    core_with(fake_info())
 }
 
 #[tokio::test]
@@ -129,4 +137,13 @@ async fn sites_can_be_turned_off() {
     let error = core.video("missing", "1".into()).await.unwrap_err();
     assert!(matches!(error, CallError::NoPlugin));
     assert_eq!((core.site_name("fake"), core.site_name("missing")), ("Fake", "missing"));
+}
+
+#[tokio::test]
+async fn sites_can_need_an_account() {
+    let info = Info { features: Features::all(), ..fake_info() };
+    let (core, _) = core_with(info);
+    assert!(core.feed(What::Home).more().is_empty());
+    let error = core.video("fake", "1".into()).await.unwrap_err();
+    assert!(matches!(error, CallError::LoggedOut));
 }

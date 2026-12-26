@@ -1,10 +1,11 @@
 use std::pin::Pin;
+use std::sync::Arc;
 
 use crate::types::{
-    CommentPage, Creator, CreatorItem, Error, Header, Info, Link, Query, RequestError, Video,
-    VideoItem, VideoPage,
+    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, Info, Link,
+    Query, RequestError, Video, VideoItem, VideoPage,
 };
-use crate::{CallError, Plugin, Response};
+use crate::{CallError, Cookies, Plugin, Response};
 
 /// The answer to a call. Dropping it cancels the call.
 pub type Answer<'a, T, E = CallError> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
@@ -70,6 +71,27 @@ pub trait Site: Send + Sync {
         unsupported((video, cursor))
     }
 
+    /// The same site, for one call with someone's login. `None` if it has no accounts.
+    fn logged_in(&self, login: Cookies) -> Option<Arc<dyn Site>> {
+        let _ = login;
+        None
+    }
+
+    /// Who is logged in. Fails with [`Error::LoginRequired`] if the site does not accept the login.
+    fn account(&self) -> Answer<'_, Account> {
+        unsupported(())
+    }
+
+    /// The videos that someone saved on the site, the last one first.
+    fn favourites(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        unsupported(cursor)
+    }
+
+    /// The creators that someone follows on the site.
+    fn subscriptions(&self, cursor: Option<String>) -> Answer<'_, CreatorPage> {
+        unsupported(cursor)
+    }
+
     /// Downloads a thumbnail or avatar.
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
         Box::pin(async move { Err(RequestError::NotAllowed(url.into())) })
@@ -123,6 +145,23 @@ impl Site for Plugin {
 
     fn comments(&self, video: String, cursor: Option<String>) -> Answer<'_, CommentPage> {
         Box::pin(self.comments(video, cursor))
+    }
+
+    fn logged_in(&self, login: Cookies) -> Option<Arc<dyn Site>> {
+        let has = self.info().features.contains(Features::ACCOUNT);
+        has.then(|| Arc::new(self.logged_in(login)) as _)
+    }
+
+    fn account(&self) -> Answer<'_, Account> {
+        Box::pin(self.account())
+    }
+
+    fn favourites(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(self.favourites(cursor))
+    }
+
+    fn subscriptions(&self, cursor: Option<String>) -> Answer<'_, CreatorPage> {
+        Box::pin(self.subscriptions(cursor))
     }
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {

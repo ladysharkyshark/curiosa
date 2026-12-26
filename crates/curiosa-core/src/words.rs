@@ -13,6 +13,12 @@ pub fn error(site: &str, error: &CallError) -> String {
         CallError::NoPlugin => {
             return format!("There is no plugin for {site}, or it is turned off.");
         }
+        CallError::LoggedOut => return format!("Log in to {site} in the settings to see this."),
+        CallError::LoginExpired => {
+            return format!(
+                "Your login for {site} doesn't work any more. Log in again in the settings."
+            );
+        }
         CallError::TimedOut => return format!("{site} took too long to answer."),
         error => return format!("The plugin for {site} doesn't work: {error}."),
     };
