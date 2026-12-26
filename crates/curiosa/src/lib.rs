@@ -104,6 +104,9 @@ struct App {
     /// The last one is visible, and the others are behind it. There is always one.
     pages: Vec<Page>,
     next_id: u64,
+    /// The video that goes on in the corner after its page was closed. One behind other pages can go on
+    /// too, but only one video plays at a time.
+    left: Option<(Box<Watch>, String)>,
     pictures: Pictures,
     accounts: Accounts,
     sound: Sound,
@@ -224,6 +227,9 @@ enum Message {
     Reload,
     /// Back to the top of the page.
     ScrollUp,
+    /// Opens the page of the video in the corner.
+    ShowPlaying,
+    StopPlaying,
     Copy(String),
     Watch(watch::Message),
     Subscriptions(subscriptions::Message),
@@ -267,6 +273,7 @@ impl App {
             typed: String::new(),
             pages: vec![],
             next_id: 0,
+            left: None,
             pictures: Pictures::default(),
             accounts: Accounts::default(),
             sound: Sound { volume: settings.volume, muted: settings.muted },
@@ -295,10 +302,88 @@ impl App {
         self.next_id
     }
 
-    /// Shows a new page. The one before stays behind it.
+    /// The page of the video that is visible or in the corner.
+    fn playing(&self) -> Option<&Watch> {
+        match self.pages.last() {
+            Some(Page::Watch(watch, _)) => Some(watch),
+            _ => self.in_corner(),
+        }
+    }
+
+    fn in_corner(&self) -> Option<&Watch> {
+        if let Some(Page::Watch(..)) = self.pages.last() {
+            return None;
+        }
+        let behind = self.pages.iter().filter_map(|page| match page {
+            Page::Watch(watch, _) if watch.player.is_some() => Some(&**watch),
+            _ => None,
+        });
+        self.left.iter().map(|(watch, _)| &**watch).chain(behind).next()
+    }
+
+    fn playing_mut(&mut self) -> Option<&mut Watch> {
+        let id = self.playing()?.id;
+        self.watch_with(id)
+    }
+
+    /// Every page of a video, also the closed one that goes on in the corner.
+    fn watches(&mut self) -> impl Iterator<Item = &mut Watch> {
+        let pages = self.pages.iter_mut().filter_map(|page| match page {
+            Page::Watch(watch, _) => Some(&mut **watch),
+            _ => None,
+        });
+        pages.chain(self.left.iter_mut().map(|(watch, _)| &mut **watch))
+    }
+
+    fn watch_with(&mut self, id: u64) -> Option<&mut Watch> {
+        self.watches().find(|watch| watch.id == id)
+    }
+
+    fn stop_playing(&mut self) {
+        self.watches().for_each(Watch::stop);
+        self.left = None;
+    }
+
+    /// Closes all pages, but the video goes on in the corner.
+    fn close_pages(&mut self) {
+        for page in self.pages.drain(..) {
+            if let Page::Watch(mut watch, video) = page {
+                if watch.is_playing() {
+                    watch.menu_open = false;
+                    self.left = Some((watch, video));
+                } else {
+                    watch.stop();
+                }
+            }
+        }
+    }
+
+    /// Opens the page of the video in the corner again, on top of the others.
+    fn show_playing(&mut self) -> Task<Message> {
+        let Some(id) = self.in_corner().map(|watch| watch.id) else { return Task::none() };
+        let page = match self.left.take() {
+            Some((watch, video)) => Page::Watch(watch, video),
+            None => {
+                let is_it = |page: &Page| matches!(page, Page::Watch(watch, _) if watch.id == id);
+                let Some(index) = self.pages.iter().position(is_it) else { return Task::none() };
+                self.pages.remove(index)
+            }
+        };
+        let show = self.push(page);
+        self.refresh();
+        if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
+            watch.scroll = 0.0;
+        }
+        show
+    }
+
+    /// Shows a new page. The one before stays behind it, and its video goes on in the corner.
     fn push(&mut self, page: Page) -> Task<Message> {
         if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
-            watch.stop();
+            watch.menu_open = false;
+            if !watch.is_playing() {
+                watch.stop();
+            }
         }
         if !self.pages.is_empty() {
             self.notices.clear();
@@ -360,6 +445,7 @@ impl App {
         item: Option<curiosa_core::types::VideoItem>,
     ) -> Task<Message> {
         let (mut watch, load) = Watch::new(self.id(), site, &video, item, &self.core);
+        self.stop_playing();
         watch.has_next = !self.queue.is_empty();
         watch.play_file(self.sound);
         Task::batch([self.push(Page::Watch(Box::new(watch), video)), load])
@@ -372,8 +458,20 @@ impl App {
 
     /// Plays the next video of the queue in place of this one.
     fn next(&mut self) -> Task<Message> {
+        let in_corner = self.in_corner().is_some();
         let Some(card) = self.queue.pop_front() else { return Task::none() };
+        if in_corner {
+            self.stop_playing();
+            let site = self.named(card.site.clone());
+            let (id, item) = (self.id(), Some(card.item.clone()));
+            let (mut watch, load) = Watch::new(id, site, &card.item.id, item, &self.core);
+            watch.has_next = !self.queue.is_empty();
+            watch.play_file(self.sound);
+            self.left = Some((Box::new(watch), card.item.id.clone()));
+            return load;
+        }
         if matches!(self.pages.last(), Some(Page::Watch(..))) {
+            self.stop_playing();
             self.pages.pop();
         }
         self.open_card(&card)
@@ -384,7 +482,7 @@ impl App {
         let page = match place {
             Place::Home => {
                 self.typed.clear();
-                self.pages.clear();
+                self.close_pages();
                 return self.list(What::Home);
             }
             _ if self.pages.last().and_then(Page::place) == Some(place) => {
@@ -438,6 +536,7 @@ impl App {
         if incognito {
             // Before it remembers again, so that nothing of this is left.
             self.pages.clear();
+            self.left = None;
             self.queue.clear();
             self.pictures = Pictures::default();
             self.typed.clear();
@@ -579,25 +678,26 @@ impl App {
             }
             Message::Next => return self.next(),
             Message::Details(id, result) => {
-                let sound = self.sound;
+                let (sound, core) = (self.sound, self.core.clone());
+                let playing = self.playing().map(|watch| watch.id);
                 // One behind another page is loaded again when it is visible again.
-                if let Some(Page::Watch(watch, _)) = self.pages.last_mut()
-                    && watch.id == id
+                if playing == Some(id)
+                    && let Some(watch) = self.playing_mut()
                 {
-                    return watch.loaded(result, sound, &self.core);
+                    return watch.loaded(result, sound, &core);
                 }
             }
             Message::Comments(id, result) => {
-                for page in &mut self.pages {
-                    if let Page::Watch(watch, _) = page
-                        && watch.id == id
-                    {
-                        watch.discussion.loaded(result);
-                        break;
-                    }
+                if let Some(watch) = self.watch_with(id) {
+                    watch.discussion.loaded(result);
                 }
             }
             Message::Reload => return self.reload(),
+            Message::ShowPlaying => return self.show_playing(),
+            Message::StopPlaying => {
+                self.stop_playing();
+                self.queue.clear();
+            }
             Message::ScrollUp => return self.scroll(0.0),
             Message::Copy(url) => return clipboard::write(url),
             Message::Watch(message) => return self.watch(message),
@@ -665,7 +765,7 @@ impl App {
         if self.lock.is_some() || !lock::is_set(self.core.library()) {
             return Task::none();
         }
-        if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
+        if let Some(watch) = self.playing() {
             watch.pause();
         }
         self.pictures.preview = None;
@@ -692,8 +792,7 @@ impl App {
     fn check_away(&mut self) -> Task<Message> {
         let away = self.away.and_then(|since| since.elapsed().ok());
         // Someone can watch a video next to other windows.
-        let playing =
-            matches!(self.pages.last(), Some(Page::Watch(watch, _)) if watch.is_playing());
+        let playing = self.playing().is_some_and(Watch::is_playing);
         let long = away.is_some_and(|away| away >= AWAY);
         if long && !playing && lock::locks_away(self.core.library()) {
             return self.lock();
@@ -741,10 +840,12 @@ impl App {
 
     /// Lets the player do something, and remembers the volume.
     fn watch(&mut self, message: watch::Message) -> Task<Message> {
-        let Some(Page::Watch(watch, _)) = self.pages.last_mut() else { return Task::none() };
+        let (mut sound, core) = (self.sound, self.core.clone());
+        let Some(watch) = self.playing_mut() else { return Task::none() };
         let save = matches!(message, watch::Message::Volume(_) | watch::Message::ToggleMute);
         let ended = matches!(message, watch::Message::Video(Event::State(State::Ended)));
-        let task = watch.update(message, &mut self.sound, &self.core);
+        let task = watch.update(message, &mut sound, &core);
+        self.sound = sound;
         if save {
             let Sound { volume, muted } = self.sound;
             let result = self.core.library().change_settings(|settings| {
@@ -768,7 +869,7 @@ impl App {
         // Someone already looks at something else, and that has just been loaded.
         let Some(settings) = settings else { return Task::none() };
         self.typed.clear();
-        self.pages.clear();
+        self.close_pages();
         let home = self.list(What::Home);
         self.pages.push(settings);
         home
@@ -785,8 +886,15 @@ impl App {
         if self.pages.len() < 2 {
             return Task::none();
         }
-        if let Some(Page::Watch(..)) = self.pages.pop() {
-            self.queue.clear();
+        if let Some(Page::Watch(mut watch, video)) = self.pages.pop() {
+            // The video of the page below would play instead.
+            if watch.is_playing() && !matches!(self.pages.last(), Some(Page::Watch(..))) {
+                watch.menu_open = false;
+                self.left = Some((watch, video));
+            } else {
+                watch.stop();
+                self.queue.clear();
+            }
         }
         self.searching = false;
         self.pictures.preview = None;
@@ -800,7 +908,16 @@ impl App {
         }
         self.refresh();
         let y = self.pages.last_mut().map_or(0.0, |page| *page.scroll());
-        Task::batch([window, self.scroll(y), self.reload()])
+        let reload = match self.pages.last() {
+            // It went on in the corner.
+            Some(Page::Watch(watch, _)) if watch.player.is_some() => Task::none(),
+            Some(Page::Watch(..)) => {
+                self.stop_playing();
+                self.reload()
+            }
+            _ => Task::none(),
+        };
+        Task::batch([window, self.scroll(y), reload])
     }
 
     /// Loads the visible video again. Lists stay as they are.
@@ -882,6 +999,7 @@ impl App {
             _ => {}
         }
         let volume = self.sound.volume;
+        let in_corner = self.in_corner().is_some();
         let message = match key.as_ref() {
             Key::Named(Named::Space) | Key::Character("k") => watch::Message::TogglePlay,
             Key::Named(Named::ArrowLeft) => watch::Message::Skip(-10.0),
@@ -889,10 +1007,15 @@ impl App {
             Key::Named(Named::ArrowUp) => watch::Message::Volume(volume + 0.05),
             Key::Named(Named::ArrowDown) => watch::Message::Volume(volume - 0.05),
             Key::Character("m") => watch::Message::ToggleMute,
-            Key::Character("f") => return self.set_fullscreen(!self.fullscreen),
+            Key::Character("f") => {
+                let show = self.show_playing();
+                return Task::batch([show, self.set_fullscreen(!self.fullscreen)]);
+            }
             Key::Character("<") => watch::Message::ChangeSpeed(-1),
             Key::Character(">") => watch::Message::ChangeSpeed(1),
             Key::Character("c") => watch::Message::ToggleSubtitles,
+            // These show something on the page of the video.
+            Key::Character("q" | "p" | "d") if in_corner => return Task::none(),
             Key::Character("q") => watch::Message::ToggleMenu,
             Key::Character("p") => watch::Message::TogglePlaylists,
             Key::Character("d") => watch::Message::Download,
@@ -910,10 +1033,9 @@ impl App {
             iced::Event::Window(window::Event::Unfocused) => Some(Message::Focused(false)),
             _ => None,
         });
-        let watch = match self.pages.last() {
-            Some(Page::Watch(watch, _)) => watch.subscription().map(Message::Watch),
-            _ => Subscription::none(),
-        };
+        let watch = self.playing();
+        let watch =
+            watch.map_or_else(Subscription::none, |watch| watch.subscription().map(Message::Watch));
         let dragging = matches!(self.pages.last(), Some(Page::Playlists(page)) if page.dragging());
         let drop = if dragging {
             // Also where there is no video.
@@ -993,13 +1115,16 @@ impl App {
                 Some(Page::Settings(page)) => page.view(width, &self.core, &self.accounts),
                 None => text("").into(),
             };
-            let page = scrollable(container(page).padding([0.0, padding]).width(Fill))
+            let corner = self.in_corner().and_then(Watch::corner);
+            let bottom = if corner.is_some() { controls::CORNER_HEIGHT } else { 0.0 };
+            let padding = iced::padding::horizontal(padding).bottom(bottom);
+            let page = scrollable(container(page).padding(padding).width(Fill))
                 .id(SCROLL)
                 .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
                 .width(Fill)
                 .height(Fill)
                 .style(look::scrollbar);
-            stack![page].push(bar).into()
+            stack![page].push(bar).push(corner).into()
         });
         container(column![top, page])
             .width(Fill)

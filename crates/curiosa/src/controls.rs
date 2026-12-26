@@ -43,6 +43,12 @@ fn words_button<'a>(words: String, message: Message) -> look::Button<'a> {
         .on_press(watch(message))
 }
 
+/// How wide the video in the corner is.
+const CORNER: f32 = 340.0;
+const CORNER_SPACE: f32 = 20.0;
+/// Pages can scroll by this much more, so that the corner hides nothing.
+pub const CORNER_HEIGHT: f32 = CORNER * 9.0 / 16.0 + 64.0 + 2.0 * CORNER_SPACE;
+
 impl Watch {
     /// Why there is no video.
     fn why_not(&self) -> Option<String> {
@@ -230,6 +236,42 @@ impl Watch {
     /// page.
     pub fn shows_bar(&self, height: f32) -> bool {
         self.player.is_some() && self.scroll > height - BAR
+    }
+
+    /// A small video in the corner of other pages.
+    pub fn corner(&self) -> Option<Element<'_>> {
+        let player = self.player.as_ref()?;
+        let playing = matches!(player.video.state(), State::Playing | State::Buffering);
+        let button = |icon, message| {
+            look::icon_button(icon, 24.0, |theme| theme.palette().text).on_press(message)
+        };
+        let play = if playing { Icon::Pause } else { Icon::Play };
+        let play = button(play, watch(Message::TogglePlay));
+        let next = self.has_next.then(|| button(Icon::SkipNext, crate::Message::Next));
+        let close = button(Icon::Close, crate::Message::StopPlaying);
+        let title = text(self.title()).font(look::BOLD).wrapping(text::Wrapping::None);
+        let creator = self.item.as_ref().and_then(|item| item.creator.as_ref());
+        let creator = creator.map(|creator| {
+            text(&creator.name).style(text::secondary).wrapping(text::Wrapping::None)
+        });
+        let about = container(column![title, creator]).width(Fill).clip(true);
+        let part = player
+            .video
+            .duration()
+            .map_or(0.0, |duration| self.position.as_secs_f32() / duration.as_secs_f32().max(1.0));
+        let below = row![about].push(play).push(next).push(close).spacing(10).align_y(Center);
+        let content = column![
+            container(video(&player.video)).height(CORNER * 9.0 / 16.0),
+            look::progress(part),
+            container(below).padding(padding::vertical(8).left(14).right(12)),
+        ];
+        let content = container(content).width(CORNER).style(look::panel);
+        let content = mouse_area(content)
+            .on_press(crate::Message::ShowPlaying)
+            .interaction(mouse::Interaction::Pointer);
+        // Nothing of the page behind it reacts to the mouse there.
+        let content = container(iced::widget::opaque(content)).padding(CORNER_SPACE);
+        Some(content.align_right(Fill).align_bottom(Fill).into())
     }
 
     /// A small video that stays above the rest of the page.

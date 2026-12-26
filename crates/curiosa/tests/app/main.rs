@@ -47,6 +47,7 @@ fn main() {
     test.browse();
     test.watch();
     test.go_back();
+    test.browse_while_it_plays();
     test.explain_problems();
     test.filter();
     test.look_at_library();
@@ -220,6 +221,36 @@ impl Test {
     fn go_back(&mut self) {
         self.run("wtype", &["-k", "Escape"]);
         self.expect("results again", |p| !has(p, is_green) && (has(p, is_blue) || has(p, is_red)));
+    }
+
+    fn browse_while_it_plays(&mut self) {
+        // The same video again.
+        self.click(350, 200);
+        self.expect("video plays again", |p| share(p, is_green) > 0.3);
+        // It plays only in the corner then, which has 1/32 of the window.
+        let in_corner =
+            |p: &image::RgbImage| is_green(p.get_pixel(1400, 750).0) && share(p, is_green) < 0.1;
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("results with the video in the corner", |p| {
+            in_corner(p) && (has(p, is_blue) || has(p, is_red))
+        });
+        self.open(226, "history with the video in the corner");
+        self.expect("still in the corner", in_corner);
+        self.click(1100, 600);
+        self.expect("video on its page again", |p| share(p, is_green) > 0.3);
+        // From there to another page, and back.
+        self.click(100, 138);
+        self.expect("subscriptions with the video in the corner", in_corner);
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("back at the video that plays", |p| share(p, is_green) > 0.3);
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("history again", in_corner);
+        // The button to close it.
+        self.click(1238, 750);
+        self.expect("closed", |p| !is_green(p.get_pixel(1400, 750).0));
+        self.run("wtype", &["-k", "Escape"]);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect("results after that", |p| !has(p, is_green));
     }
 
     fn explain_problems(&mut self) {

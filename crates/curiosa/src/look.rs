@@ -96,6 +96,7 @@ macro_rules! icons {
 icons! {
     Add "add"
     Back "back"
+    Close "close"
     Downloads "downloads"
     DragIndicator "drag_indicator"
     Fullscreen "fullscreen"
