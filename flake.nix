@@ -26,6 +26,30 @@
         extensions = [ "rust-src" "rust-analyzer" ];
       };
 
+      # Only `waylandsink` with its library, because all of gst-plugins-bad takes long to build.
+      waylandsink = pkgs.stdenv.mkDerivation {
+        pname = "gst-waylandsink";
+        inherit (pkgs.gst_all_1.gst-plugins-bad) version src;
+        patches = [ ./nix/waylandsink-race.patch ];
+        nativeBuildInputs = [
+          pkgs.meson
+          pkgs.ninja
+          pkgs.pkg-config
+          pkgs.python3
+          pkgs.wayland-scanner
+        ];
+        buildInputs = [
+          pkgs.gst_all_1.gstreamer
+          pkgs.gst_all_1.gst-plugins-base
+          pkgs.libdrm
+          pkgs.wayland
+          pkgs.wayland-protocols
+        ];
+        postPatch = "patchShebangs .";
+        mesonAutoFeatures = "disabled";
+        mesonFlags = [ "-Dwayland=enabled" ];
+      };
+
       mkDevShell = extraPackages: pkgs.mkShell {
         packages = [
           rust
@@ -36,6 +60,7 @@
 
         # GStreamer's setup hook also puts the plugins of these where GStreamer looks for them.
         buildInputs = [
+          waylandsink # Before gst-plugins-bad, which has it too.
           pkgs.gst_all_1.gstreamer
           pkgs.gst_all_1.gst-plugins-base
           pkgs.gst_all_1.gst-plugins-good # MP4 and HTTP.
