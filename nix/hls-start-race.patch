@@ -3,19 +3,86 @@ failed: (stream->pending_cb_id == 0)". A stream waits for its playlist, and is t
 time, once the demuxer runs. That schedules the next step. If the playlist arrives before that step
 runs, this function wanted to schedule it too.
 
-GStreamer's main branch still has this (2026-12-26).
+This is GStreamer's merge request 13604, adjusted to 1.28.9. It was still open on 2026-12-26:
+https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13604
 
 --- a/ext/adaptivedemux2/gstadaptivedemux-stream.c
 +++ b/ext/adaptivedemux2/gstadaptivedemux-stream.c
-@@ -1833,7 +1833,10 @@
+@@ -1769,15 +1769,18 @@
+       gst_object_ref (stream), (GDestroyNotify) gst_object_unref);
+ }
+ 
+-void
+-gst_adaptive_demux2_stream_on_manifest_update (GstAdaptiveDemux2Stream * stream)
++static void
++gst_adaptive_demux2_stream_schedule_load_a_fragment (GstAdaptiveDemux2Stream *
++    stream)
+ {
+   GstAdaptiveDemux *demux = stream->demux;
+ 
+-  if (stream->state != GST_ADAPTIVE_DEMUX2_STREAM_STATE_WAITING_MANIFEST_UPDATE)
++  /* an earlier update or gst_adaptive_demux2_stream_start() might have
++   * scheduled a call that didn't run yet */
++  if (stream->pending_cb_id != 0) {
++    GST_LOG_OBJECT (stream, "Already have a pending call");
+     return;
+-
+-  g_assert (stream->pending_cb_id == 0);
++  }
+ 
+   GST_LOG_OBJECT (stream, "Scheduling load_a_fragment() call");
+   stream->pending_cb_id =
+@@ -1787,21 +1790,22 @@
+ }
+ 
+ void
++gst_adaptive_demux2_stream_on_manifest_update (GstAdaptiveDemux2Stream * stream)
++{
++  if (stream->state != GST_ADAPTIVE_DEMUX2_STREAM_STATE_WAITING_MANIFEST_UPDATE)
++    return;
++
++  gst_adaptive_demux2_stream_schedule_load_a_fragment (stream);
++}
++
++void
+ gst_adaptive_demux2_stream_on_can_download_fragments (GstAdaptiveDemux2Stream *
+     stream)
+ {
+-  GstAdaptiveDemux *demux = stream->demux;
+-
+   if (stream->state != GST_ADAPTIVE_DEMUX2_STREAM_STATE_WAITING_BEFORE_DOWNLOAD)
+     return;
+ 
+-  g_assert (stream->pending_cb_id == 0);
+-
+-  GST_LOG_OBJECT (stream, "Scheduling load_a_fragment() call");
+-  stream->pending_cb_id =
+-      gst_adaptive_demux_loop_call (demux->priv->scheduler_task,
+-      (GSourceFunc) gst_adaptive_demux2_stream_load_a_fragment,
+-      gst_object_ref (stream), (GDestroyNotify) gst_object_unref);
++  gst_adaptive_demux2_stream_schedule_load_a_fragment (stream);
+ }
+ 
+ /*
+@@ -1814,8 +1818,6 @@
+ void
+ gst_adaptive_demux2_stream_mark_prepared (GstAdaptiveDemux2Stream * stream)
+ {
+-  GstAdaptiveDemux *demux = stream->demux;
+-
+   /* hlsdemux calls this method whenever a playlist is updated, so also
+    * use it to wake up a stream that's waiting at the live edge */
+   if (stream->state == GST_ADAPTIVE_DEMUX2_STREAM_STATE_WAITING_MANIFEST_UPDATE) {
+@@ -1833,11 +1835,7 @@
    g_cond_broadcast (&stream->prepare_cond);
    g_mutex_unlock (&stream->prepare_lock);
  
 -  g_assert (stream->pending_cb_id == 0);
-+  /* It can be started again while it waits. Then the call is already there. */
-+  if (stream->pending_cb_id != 0)
-+    return;
-+
-   stream->pending_cb_id =
-       gst_adaptive_demux_loop_call (demux->priv->scheduler_task,
-       (GSourceFunc) gst_adaptive_demux2_stream_load_a_fragment,
+-  stream->pending_cb_id =
+-      gst_adaptive_demux_loop_call (demux->priv->scheduler_task,
+-      (GSourceFunc) gst_adaptive_demux2_stream_load_a_fragment,
+-      gst_object_ref (stream), (GDestroyNotify) gst_object_unref);
++  gst_adaptive_demux2_stream_schedule_load_a_fragment (stream);
+ }
+ 
+ /* Called by external threads (manifest input on sinkpad, and seek handling)

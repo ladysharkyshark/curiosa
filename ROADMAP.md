@@ -150,7 +150,7 @@ plugins have replaced since:
   GStreamer's main branch ignores that in HLS (`ignore-continuity-counter`, for 1.30), and until then
   our flake has a backport of it.
 - Opening an HLS video aborts the whole app now and then, because of a race in GStreamer's HLS element.
-  Its main branch has it too, so `nix/hls-start-race.patch` has to stay until that is fixed.
+  Until merge request 13604 is in a release, `nix/hls-start-race.patch` has the same fix.
 
 ## 3. Plugins
 
