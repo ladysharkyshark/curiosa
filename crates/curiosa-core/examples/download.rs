@@ -30,11 +30,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = std::env::args().skip(1);
     let plugins = arguments.next().expect("needs the folder with the plugins");
     let folder = PathBuf::from(arguments.next().expect("needs a folder for the videos"));
-    let height = arguments.next().map(|height| height.parse()).transpose()?;
+    let height = arguments.next().map(|height| height.parse::<u32>()).transpose()?;
 
     let core = Core::load(&[Path::new(&plugins)], Library::in_memory()?).await?;
     core.library().change_settings(|settings| settings.download_height = height)?;
-    let what = What::Search(Search { words: "kiss".into(), ..Search::default() });
+    // The best quality is often only in HLS.
+    let min_height = height.filter(|height| *height >= 720);
+    let what = What::Search(Search { words: "kiss".into(), min_height, ..Search::default() });
     for request in core.feed(what.clone()).more() {
         let site = request.site.clone();
         let videos = core.page(&what, request).await?.items;
