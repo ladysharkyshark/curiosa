@@ -1,0 +1,312 @@
+//! The apps for the tests in `main.rs`, and the videos that they play.
+
+use std::path::Path;
+use std::time::Duration;
+
+use curiosa_video::{Element, ErrorKind, Event, State, Video, video};
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use iced::widget::{center, column, container, row, scrollable, space, stack};
+use iced::{Color, Fill, Subscription, Task, Theme, theme, window};
+
+const GREEN: Color = Color::from_rgb(0.0, 1.0, 0.0);
+const RED: Color = Color::from_rgb(1.0, 0.0, 0.0);
+const BLUE: Color = Color::from_rgb(0.0, 0.0, 1.0);
+
+pub fn make_videos(folder: &Path) {
+    gst::init().unwrap();
+    // 10 seconds of a green picture, with a quiet tone.
+    let pipeline = gst::parse::launch(&format!(
+        "videotestsrc pattern=green num-buffers=300 ! video/x-raw,width=320,height=240,\
+         framerate=30/1 ! vp8enc deadline=1 keyframe-max-dist=30 ! webmmux name=mux ! \
+         filesink location={}/green.webm \
+         audiotestsrc volume=0.01 num-buffers=500 samplesperbuffer=960 ! audio/x-raw,rate=48000 ! \
+         opusenc ! mux.",
+        folder.display()
+    ))
+    .unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let message = pipeline
+        .bus()
+        .unwrap()
+        .timed_pop_filtered(gst::ClockTime::NONE, &[gst::MessageType::Eos, gst::MessageType::Error])
+        .unwrap();
+    assert_eq!(message.type_(), gst::MessageType::Eos, "{message:?}");
+    pipeline.set_state(gst::State::Null).unwrap();
+}
+
+pub fn run(name: &str) {
+    let result = match name {
+        "picture" => app(|app| {
+            let side = container(space()).width(Fill).height(Fill);
+            row![
+                stack![app.video(), center(colour_box(RED, 100.0))].width(Fill).height(Fill),
+                side.style(|_| container::background(BLUE)),
+            ]
+            .into()
+        }),
+        "scrolled" => app(|app| {
+            let page = column![
+                container(app.video()).height(300),
+                container(space()).width(Fill).height(1000).style(|_| container::background(BLUE)),
+            ];
+            let header = container(space()).width(Fill).height(100);
+            stack![
+                // Its background is drawn before the video, which has to be visible anyway.
+                container(scrollable(page).id("page").width(Fill).height(Fill))
+                    .style(|_| container::background(BLUE)),
+                header.style(|_| container::background(RED)),
+            ]
+            .into()
+        }),
+        "hidden" => app(|app| if app.step == 1 { space().into() } else { app.video() }),
+        "controls" => app(App::video),
+        "missing_file" => app(App::video),
+        "resize" => app(|app| {
+            // A different size and place every time, including nothing at all.
+            let (width, x, y) = (app.step * 37 % 800, app.step * 13 % 300, app.step * 7 % 200);
+            column![
+                space().height(y as f32),
+                row![space().width(x as f32), container(app.video()).width(width as f32)]
+            ]
+            .into()
+        }),
+        "create_and_drop" => app(App::video),
+        "exit_while_playing" => app(App::video),
+        "compositor_dies" => app(App::video),
+        "close_window" => close_window(),
+        _ => panic!("there is no app {name}"),
+    };
+    // After the compositor died, Iced may or may not call it an error.
+    if name != "compositor_dies" {
+        result.unwrap();
+    }
+}
+
+fn colour_box<'a>(colour: Color, size: f32) -> Element<'a, Message> {
+    container(space()).width(size).height(size).style(move |_| container::background(colour)).into()
+}
+
+fn load() -> Video {
+    let folder = std::env::var("CURIOSA_TEST_VIDEOS").unwrap();
+    let file = if name() == "missing_file" { "missing" } else { "green" };
+    let video = Video::new(&format!("file://{folder}/{file}.webm")).unwrap();
+    video.play();
+    video
+}
+
+fn name() -> String {
+    std::env::var("CURIOSA_TEST_APP").unwrap()
+}
+
+struct App {
+    // Dropped first, so that `Dropped` tells when this is done.
+    video: Option<Video>,
+    _dropped: Dropped,
+    name: String,
+    step: u32,
+}
+
+struct Dropped;
+
+impl Drop for Dropped {
+    fn drop(&mut self) {
+        println!("dropped");
+    }
+}
+
+#[derive(Debug, Clone)]
+enum Message {
+    Video(Event),
+    Step,
+}
+
+fn app(view: fn(&App) -> Element<'_, Message>) -> iced::Result {
+    // The app prints an error and exits by itself, so that Iced's loop cannot hide a panic.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        hook(info);
+        std::process::exit(101);
+    }));
+    iced::application(
+        || App { video: Some(load()), _dropped: Dropped, name: name(), step: 0 },
+        App::update,
+        view,
+    )
+    .subscription(App::subscription)
+    .style(style)
+    .window(window::Settings { transparent: true, ..Default::default() })
+    .run()
+}
+
+fn style<T>(_: &T, theme: &Theme) -> theme::Style {
+    theme::Style { background_color: Color::TRANSPARENT, ..theme::default(theme) }
+}
+
+impl App {
+    fn video(&self) -> Element<'_, Message> {
+        match &self.video {
+            Some(content) => video(content).into(),
+            None => space().into(),
+        }
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        let step = match self.name.as_str() {
+            "resize" => 10,
+            "create_and_drop" => 150,
+            "exit_while_playing" => 700,
+            "hidden" => 3000,
+            _ => 100,
+        };
+        Subscription::batch([
+            iced::time::every(Duration::from_millis(step)).map(|_| Message::Step),
+            self.video.as_ref().map_or_else(Subscription::none, Video::events).map(Message::Video),
+        ])
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Video(Event::State(State::Playing)) if self.name != "controls" => {
+                println!("playing");
+                if self.name == "scrolled" {
+                    let offset = scrollable::AbsoluteOffset { x: 0.0, y: 50.0 };
+                    return iced::widget::operation::scroll_to("page", offset);
+                }
+            }
+            Message::Video(Event::Error(error)) => {
+                assert_eq!(
+                    (self.name.as_str(), error.kind()),
+                    ("missing_file", ErrorKind::NotFound)
+                );
+                assert_eq!(self.video.as_ref().unwrap().state(), State::Failed);
+                return iced::exit();
+            }
+            Message::Video(event) if self.name == "controls" => return self.controls(event),
+            Message::Video(_) => {}
+            Message::Step => {
+                self.step += 1;
+                match (self.name.as_str(), self.step) {
+                    ("hidden", 1) => println!("hidden"),
+                    ("hidden", 2) => println!("shown"),
+                    ("resize", 500) | ("exit_while_playing", 2) => return iced::exit(),
+                    ("create_and_drop", 1..=30) => {
+                        // Sometimes there is no video in between.
+                        self.video = (self.step % 3 != 0).then(load);
+                    }
+                    ("create_and_drop", _) => return iced::exit(),
+                    ("missing_file" | "controls", 600) => panic!("too slow"),
+                    _ => {}
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Does the next thing after each change of the state.
+    fn controls(&mut self, event: Event) -> Task<Message> {
+        let video = self.video.as_ref().unwrap();
+        let near = |seconds: f64| {
+            let position = video.position().as_secs_f64();
+            assert!((position - seconds).abs() < 0.5, "{position} instead of {seconds}");
+        };
+        println!("{event:?} at {:?}", video.position());
+        match event {
+            Event::NotSeekable => panic!("it is seekable"),
+            Event::State(State::Playing) if video.speed() == 1.0 => {
+                assert_eq!(video.size(), Some((320, 240)));
+                assert!(video.memory().is_some());
+                assert!((9.9..10.1).contains(&video.duration().unwrap().as_secs_f64()));
+                video.set_volume(0.5);
+                assert!((video.volume() - 0.5).abs() < 1e-6);
+                video.set_muted(true);
+                assert!(video.muted());
+                video.pause();
+            }
+            Event::State(State::Paused) => {
+                video.set_speed(2.0);
+                // Only the last one counts.
+                for second in [1, 8, 3, 9] {
+                    video.seek(Duration::from_secs(second));
+                    near(second as f64);
+                }
+                video.play();
+            }
+            Event::State(State::Playing) if video.speed() == 2.0 => near(9.0),
+            Event::State(State::Ended) if video.speed() == 2.0 => {
+                near(10.0);
+                video.set_speed(4.0);
+                video.play();
+                near(0.0);
+            }
+            _ => {}
+        }
+        // Starting again worked.
+        if video.speed() == 4.0 && video.state() == State::Ended && video.position().as_secs() > 5 {
+            return iced::exit();
+        }
+        Task::none()
+    }
+}
+
+/// Moves a playing video between windows, closing each one before or after the video leaves it.
+fn close_window() -> iced::Result {
+    #[derive(Default)]
+    struct Windows {
+        video: Option<Video>,
+        open: Vec<window::Id>,
+        step: u32,
+    }
+
+    #[derive(Debug, Clone)]
+    enum Message {
+        Step,
+        Opened,
+    }
+
+    fn open(state: &mut Windows) -> Task<Message> {
+        let settings = window::Settings { transparent: true, ..Default::default() };
+        let (id, task) = window::open(settings);
+        state.open.push(id);
+        task.map(|_| Message::Opened)
+    }
+
+    fn view(state: &Windows, id: window::Id) -> Element<'_, Message> {
+        match &state.video {
+            Some(content) if state.open.last() == Some(&id) => video(content).into(),
+            _ => container(space()).style(|_| container::background(GREEN)).into(),
+        }
+    }
+
+    iced::daemon(
+        || {
+            let mut state = Windows { video: Some(load()), ..Default::default() };
+            let task = open(&mut state);
+            (state, task)
+        },
+        |state: &mut Windows, message| {
+            let Message::Step = message else { return Task::none() };
+            state.step += 1;
+            match state.step {
+                21.. => iced::exit(),
+                20 => {
+                    // The last window goes before the video does.
+                    Task::batch(state.open.drain(..).map(window::close))
+                }
+                step if step % 4 == 0 => {
+                    let old = state.open.remove(0);
+                    window::close::<Message>(old).chain(open(state))
+                }
+                step if step % 4 == 2 => {
+                    let old = state.open.remove(0);
+                    open(state).chain(window::close(old))
+                }
+                _ => Task::none(),
+            }
+        },
+        view,
+    )
+    .subscription(|_| iced::time::every(Duration::from_millis(200)).map(|_| Message::Step))
+    .style(style)
+    .run()
+}

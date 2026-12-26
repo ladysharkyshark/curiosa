@@ -1,0 +1,36 @@
+//! Video for [Iced](https://iced.rs) on Wayland, without copying frames.
+//!
+//! GStreamer decodes into GPU memory and hands the frames to the compositor, which shows them on a
+//! surface beneath the window. The widget cuts a transparent hole into the window where the video
+//! goes, so everything drawn after it appears on top of the video.
+//!
+//! # Using it
+//!
+//! - Use [`Renderer`] as the renderer of the app. It draws like Iced's own, and places the videos.
+//! - Open the window with `transparent: true`, and give the app a transparent background colour in
+//!   its `style`. Paint opaque backgrounds with containers instead.
+//! - Create a [`Video`], call [`Video::play`], and put [`video()`] in the view.
+//! - Listen to [`Video::events`].
+//!
+//! `examples/player.rs` is a small app that does all of this.
+//!
+//! # Limits
+//!
+//! - It needs Wayland, and Iced's `wgpu` renderer.
+//! - The video is a plain rectangle without rounded corners or opacity, and nothing drawn before it
+//!   is visible beneath it.
+//! - A video that is partly outside the window shrinks to the part that is inside, because the
+//!   compositor would otherwise show it outside the window.
+
+mod hole;
+mod player;
+mod renderer;
+mod wayland;
+mod widget;
+
+pub use player::{Error, ErrorKind, Event, Memory, State, Video};
+pub use renderer::{Compositor, Renderer, Surface};
+pub use widget::{VideoView, video};
+
+/// An Iced element that can contain videos.
+pub type Element<'a, Message, Theme = iced::Theme> = iced::Element<'a, Message, Theme, Renderer>;

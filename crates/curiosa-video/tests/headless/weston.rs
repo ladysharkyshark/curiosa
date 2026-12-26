@@ -1,0 +1,103 @@
+//! Starts a compositor without a screen. Also used by the unit tests.
+
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub struct Weston {
+    process: Child,
+    folder: tempfile::TempDir,
+}
+
+impl Weston {
+    /// The size of its only output.
+    pub const SIZE: (u32, u32) = (800, 600);
+
+    /// Every window fills the output, but Weston 16.0.0 crashes if there is more than one.
+    #[allow(dead_code, reason = "the unit tests have no window")]
+    pub fn fullscreen() -> Self {
+        Self::start("kiosk")
+    }
+
+    /// Windows are in random places.
+    pub fn desktop() -> Self {
+        Self::start("desktop")
+    }
+
+    fn start(shell: &str) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let log = std::fs::File::create(folder.path().join("weston.log")).unwrap();
+        let process = Command::new("weston")
+            .args(["--backend=headless", "--renderer=gl", "--no-config"])
+            .args(["--socket=wayland-test", "--idle-time=0", "--debug"])
+            .arg(format!("--shell={shell}"))
+            .arg(format!("--width={}", Self::SIZE.0))
+            .arg(format!("--height={}", Self::SIZE.1))
+            .env("XDG_RUNTIME_DIR", folder.path())
+            .env("LIBGL_ALWAYS_SOFTWARE", "1")
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .expect("weston is installed");
+        let weston = Self { process, folder };
+        let start = Instant::now();
+        while !weston.folder.path().join("wayland-test").exists() {
+            assert!(start.elapsed() < Duration::from_secs(20), "{}", weston.log());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        weston
+    }
+
+    /// Fails if the app crashed the compositor.
+    #[allow(dead_code, reason = "the unit tests notice it anyway")]
+    pub fn assert_alive(&mut self) {
+        if let Some(status) = self.process.try_wait().unwrap() {
+            panic!("weston stopped: {status}\n{}", self.log());
+        }
+    }
+
+    pub fn socket(&self) -> std::path::PathBuf {
+        self.folder.path().join("wayland-test")
+    }
+
+    pub fn log(&self) -> String {
+        let log = std::fs::read_to_string(self.folder.path().join("weston.log"));
+        // Leaves out the long list of features at the start.
+        let is_event = |line: &&str| !line.starts_with(' ') && !line.is_empty();
+        log.unwrap_or_default().lines().filter(is_event).collect::<Vec<_>>().join("\n")
+    }
+
+    pub fn kill(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+
+    /// Takes a picture of the whole output.
+    #[allow(dead_code, reason = "the unit tests take none")]
+    pub fn screenshot(&self) -> image::RgbImage {
+        for file in std::fs::read_dir(self.folder.path()).unwrap().flatten() {
+            if file.path().extension().is_some_and(|extension| extension == "png") {
+                std::fs::remove_file(file.path()).unwrap();
+            }
+        }
+        let output = Command::new("weston-screenshooter")
+            .current_dir(self.folder.path())
+            .env("XDG_RUNTIME_DIR", self.folder.path())
+            .env("WAYLAND_DISPLAY", "wayland-test")
+            .output()
+            .expect("weston-screenshooter is installed");
+        let picture = std::fs::read_dir(self.folder.path())
+            .unwrap()
+            .flatten()
+            .map(|file| file.path())
+            .find(|path| path.extension().is_some_and(|extension| extension == "png"))
+            .unwrap_or_else(|| panic!("no screenshot: {output:?}\n{}", self.log()));
+        image::open(picture).unwrap().to_rgb8()
+    }
+}
+
+impl Drop for Weston {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}

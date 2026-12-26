@@ -1,0 +1,226 @@
+//! Runs small apps in a compositor without a screen.
+//!
+//! Each test is a function that watches from outside, and an app with the same name in `apps`. The
+//! app runs in a process of its own, so a crash is noticed.
+//!
+//! `cargo test --test headless -- picture` runs only the tests with `picture` in their name.
+
+mod apps;
+mod weston;
+
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use weston::Weston;
+
+const GREEN: [u8; 3] = [0, 255, 0];
+const RED: [u8; 3] = [255, 0, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+const BLACK: [u8; 3] = [0, 0, 0];
+
+type Test = fn(&Path);
+
+const TESTS: &[(&str, Test)] = &[
+    ("picture", picture),
+    ("scrolled", scrolled),
+    ("hidden", hidden),
+    ("controls", |videos| exits("controls", videos)),
+    ("missing_file", |videos| exits("missing_file", videos)),
+    ("resize", |videos| exits("resize", videos)),
+    ("create_and_drop", |videos| exits("create_and_drop", videos)),
+    ("close_window", |videos| exits("close_window", videos)),
+    ("exit_while_playing", |videos| exits("exit_while_playing", videos)),
+    ("compositor_dies", compositor_dies),
+];
+
+fn main() {
+    if let Ok(app) = std::env::var("CURIOSA_TEST_APP") {
+        return apps::run(&app);
+    }
+    let filter = std::env::args().skip(1).find(|argument| !argument.starts_with('-'));
+    let videos = tempfile::tempdir().unwrap();
+    apps::make_videos(videos.path());
+
+    let mut failed = Vec::new();
+    for (name, test) in TESTS {
+        if filter.as_ref().is_some_and(|filter| !name.contains(filter.as_str())) {
+            continue;
+        }
+        let start = Instant::now();
+        let passed = std::panic::catch_unwind(|| test(videos.path())).is_ok();
+        let result = if passed { "ok" } else { "FAILED" };
+        println!("test {name} ... {result} ({:.1} s)", start.elapsed().as_secs_f32());
+        if !passed {
+            failed.push(name);
+        }
+    }
+    assert!(failed.is_empty(), "failed: {failed:?}");
+}
+
+struct App {
+    process: Child,
+    lines: Receiver<String>,
+}
+
+impl App {
+    fn start(name: &str, weston: &Weston, videos: &Path) -> Self {
+        let mut process = Command::new(std::env::current_exe().unwrap())
+            .env("CURIOSA_TEST_APP", name)
+            .env("CURIOSA_TEST_VIDEOS", videos)
+            // Works with a path as well as a name.
+            .env("WAYLAND_DISPLAY", weston.socket())
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("DISPLAY")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = BufReader::new(process.stdout.take().unwrap());
+        let (sender, lines) = channel();
+        std::thread::spawn(move || {
+            for line in output.lines().map_while(Result::ok) {
+                let _ = sender.send(line);
+            }
+        });
+        Self { process, lines }
+    }
+
+    /// Waits until the app prints this line.
+    fn wait_for(&self, expected: &str) {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(60) {
+            match self.lines.recv_timeout(Duration::from_secs(60)) {
+                Ok(line) if line == expected => return,
+                Ok(line) => println!("  {line}"),
+                Err(error) => panic!("the app never printed {expected:?}: {error}"),
+            }
+        }
+        panic!("the app never printed {expected:?}");
+    }
+
+    fn wait(&mut self) -> std::process::ExitStatus {
+        let start = Instant::now();
+        loop {
+            if let Some(status) = self.process.try_wait().unwrap() {
+                for line in self.lines.try_iter() {
+                    println!("  {line}");
+                }
+                return status;
+            }
+            assert!(start.elapsed() < Duration::from_secs(120), "the app hangs");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+/// The app checks everything itself, and has to exit without an error.
+fn exits(name: &str, videos: &Path) {
+    let mut weston = Weston::desktop();
+    let status = App::start(name, &weston, videos).wait();
+    // Iced reports no error when the connection breaks.
+    weston.assert_alive();
+    assert!(status.success(), "{status}\n{}", weston.log());
+}
+
+/// Waits until these places have these colours.
+fn expect_colours(weston: &Weston, expected: &[((u32, u32), [u8; 3])]) {
+    let start = Instant::now();
+    loop {
+        let picture = weston.screenshot();
+        let wrong: Vec<_> = expected
+            .iter()
+            .map(|&((x, y), colour)| ((x, y), picture.get_pixel(x, y).0, colour))
+            // Video compression and colour conversion change them a little.
+            .filter(|(_, found, colour)| {
+                found.iter().zip(colour).any(|(found, colour)| found.abs_diff(*colour) > 40)
+            })
+            .collect();
+        if wrong.is_empty() {
+            return;
+        }
+        if start.elapsed() > Duration::from_secs(10) {
+            let path = std::env::temp_dir().join("curiosa-video-failed.png");
+            picture.save(&path).unwrap();
+            panic!("place, found, expected: {wrong:?}. See {}", path.display());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A video with a box on top of it, next to a blue area.
+fn picture(videos: &Path) {
+    let weston = Weston::fullscreen();
+    let app = App::start("picture", &weston, videos);
+    app.wait_for("playing");
+    expect_colours(
+        &weston,
+        &[
+            // The area for the video is 400 × 600, and the video 400 × 300 in the middle of it.
+            ((200, 200), GREEN),
+            ((5, 155), GREEN),
+            ((395, 445), GREEN),
+            ((200, 50), BLACK),
+            ((200, 550), BLACK),
+            ((200, 300), RED),
+            ((405, 200), BLUE),
+            ((700, 550), BLUE),
+        ],
+    );
+}
+
+/// A scrolled video, partly under something else and partly outside the window.
+fn scrolled(videos: &Path) {
+    let weston = Weston::fullscreen();
+    let app = App::start("scrolled", &weston, videos);
+    app.wait_for("playing");
+    expect_colours(
+        &weston,
+        &[
+            // 100 pixels at the top belong to something else.
+            ((400, 50), RED),
+            ((400, 95), RED),
+            ((400, 105), GREEN),
+            // The video starts at y = -50, so it ends at 250.
+            ((400, 245), GREEN),
+            ((400, 255), BLUE),
+        ],
+    );
+}
+
+/// A video that is removed from the view, and comes back.
+fn hidden(videos: &Path) {
+    let weston = Weston::fullscreen();
+    let app = App::start("hidden", &weston, videos);
+    app.wait_for("playing");
+    expect_colours(&weston, &[((400, 300), GREEN)]);
+    app.wait_for("hidden");
+    // The window is transparent there, and the compositor's background is black.
+    expect_colours(&weston, &[((400, 300), BLACK)]);
+    app.wait_for("shown");
+    expect_colours(&weston, &[((400, 300), GREEN)]);
+}
+
+/// The connection breaks while a video plays. Iced then drops its connection before the video.
+fn compositor_dies(videos: &Path) {
+    use std::os::unix::process::ExitStatusExt;
+
+    for _ in 0..5 {
+        let mut weston = Weston::fullscreen();
+        let mut app = App::start("compositor_dies", &weston, videos);
+        app.wait_for("playing");
+        weston.kill();
+        app.wait_for("dropped");
+        let status = app.wait();
+        assert_eq!(status.signal(), None, "{status}");
+    }
+}

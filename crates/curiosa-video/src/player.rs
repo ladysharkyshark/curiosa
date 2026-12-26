@@ -1,0 +1,705 @@
+use std::collections::VecDeque;
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::task::{Poll, Waker};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use gstreamer_video::prelude::*;
+use iced::futures::Stream;
+use raw_window_handle::HasWindowHandle;
+
+use crate::wayland::{Area, Display, Stage};
+
+/// Something that went wrong with a video.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct Error {
+    kind: ErrorKind,
+    message: String,
+}
+
+/// The kinds of [`Error`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// GStreamer could not start, or one of the plugins that every video needs is not installed.
+    MissingPlugin,
+    /// The app does not run on Wayland.
+    NotWayland,
+    /// The connection to the compositor does not work.
+    Display,
+    /// There is nothing at the address.
+    NotFound,
+    /// The address needs a permission that we do not have.
+    Forbidden,
+    /// Reading the video failed, for example because the network is down.
+    Read,
+    /// No decoder for this video is installed, or it is not a video.
+    Unsupported,
+    /// The video is damaged.
+    Decode,
+    /// Anything else.
+    Other,
+}
+
+impl Error {
+    pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+
+    /// What kind of error it is.
+    pub fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+
+    fn from_gstreamer(error: &gst::glib::Error) -> Self {
+        use gst::{CoreError, ResourceError, StreamError};
+        let kind = if let Some(error) = error.kind::<ResourceError>() {
+            match error {
+                ResourceError::NotFound => ErrorKind::NotFound,
+                ResourceError::NotAuthorized => ErrorKind::Forbidden,
+                ResourceError::OpenRead | ResourceError::Read | ResourceError::Seek => {
+                    ErrorKind::Read
+                }
+                _ => ErrorKind::Other,
+            }
+        } else if let Some(error) = error.kind::<StreamError>() {
+            match error {
+                StreamError::TypeNotFound | StreamError::WrongType | StreamError::CodecNotFound => {
+                    ErrorKind::Unsupported
+                }
+                StreamError::Decode | StreamError::Demux | StreamError::Format => ErrorKind::Decode,
+                _ => ErrorKind::Other,
+            }
+        } else if error.matches(CoreError::MissingPlugin) {
+            ErrorKind::Unsupported
+        } else {
+            ErrorKind::Other
+        };
+        Self::new(kind, error.message())
+    }
+}
+
+/// What a video is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum State {
+    /// There is no picture yet. Loading starts when the video is first shown in a window.
+    Loading,
+    /// It is playing.
+    Playing,
+    /// It is paused.
+    Paused,
+    /// It is waiting for more data, and continues by itself.
+    Buffering,
+    /// It reached the end. [`Video::play`] starts it again.
+    Ended,
+    /// It stopped because of an error. [`Video::play`] tries again.
+    Failed,
+}
+
+/// Something that happened to a video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Event {
+    /// [`Video::state`] changed.
+    State(State),
+    /// The length of the video is known, or changed.
+    Duration(Duration),
+    /// This much of the buffer is full, in percent.
+    Buffering(u8),
+    /// The last [`Video::seek`] or [`Video::set_speed`] did not work, because this video cannot.
+    NotSeekable,
+    /// Playback stopped.
+    Error(Error),
+}
+
+/// Where the decoded frames are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Memory {
+    /// In GPU memory that the compositor uses directly.
+    DmaBuf,
+    /// In ordinary memory. The compositor has to copy each frame to the GPU.
+    System,
+}
+
+/// A video from a file or the internet.
+///
+/// It loads once the widget for it is visible, and stops when it is dropped.
+pub struct Video {
+    player: Arc<Player>,
+    bus: Option<JoinHandle<()>>,
+}
+
+pub(crate) struct Player {
+    id: u64,
+    pipeline: gst::Element,
+    control: Mutex<Control>,
+    events: Mutex<Events>,
+}
+
+struct Control {
+    screen: Option<Screen>,
+    /// The window that this video could not be shown in.
+    failed_window: Option<u64>,
+    /// Whether the app wants it to play.
+    playing: bool,
+    speed: f64,
+    /// Whether there is a picture, so that seeking works.
+    loaded: bool,
+    /// Whether the video cannot be paused, because it is live. Then it cannot buffer either.
+    live: bool,
+    buffering: bool,
+    ended: bool,
+    failed: bool,
+    closed: bool,
+    /// The seek that GStreamer is working on.
+    seeking: Option<Duration>,
+    /// The seek that comes after it. Newer ones replace it, so dragging a slider stays fast.
+    next_seek: Option<Duration>,
+    duration: Option<Duration>,
+    reported: State,
+}
+
+/// The place where the video is shown.
+struct Screen {
+    window: u64,
+    stage: Arc<Stage>,
+    sink: gst::Element,
+    area: Area,
+    visible: bool,
+}
+
+#[derive(Default)]
+struct Events {
+    queue: VecDeque<Event>,
+    waker: Option<Waker>,
+    closed: bool,
+}
+
+/// If nobody listens to the events, only this many are kept.
+const MAX_EVENTS: usize = 64;
+
+/// The name of the message that ends the bus thread.
+const CLOSE: &str = "curiosa-close";
+
+impl Video {
+    /// Prepares the video at a URI, such as `https://…` or `file:///…`. It starts out paused.
+    ///
+    /// Problems with the address or the video itself are reported as an [`Event::Error`] later.
+    pub fn new(uri: &str) -> Result<Self, Error> {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+        gst::init().map_err(|error| Error::new(ErrorKind::MissingPlugin, error.to_string()))?;
+        let pipeline = gst::ElementFactory::make("playbin3")
+            .property("uri", uri)
+            .build()
+            .map_err(|_| Error::new(ErrorKind::MissingPlugin, "GStreamer has no playbin3"))?;
+        // Leaves out what would copy frames out of GPU memory: deinterlacing, colour balance and
+        // drawing subtitles.
+        pipeline.set_property_from_str("flags", "video+audio+soft-volume+buffering");
+        // Keeps the pitch of voices at other speeds.
+        if let Ok(tempo) = gst::ElementFactory::make("scaletempo").build() {
+            pipeline.set_property("audio-filter", tempo);
+        }
+
+        let player = Arc::new(Player {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            pipeline,
+            control: Mutex::new(Control {
+                screen: None,
+                failed_window: None,
+                playing: false,
+                speed: 1.0,
+                loaded: false,
+                live: false,
+                buffering: false,
+                ended: false,
+                failed: false,
+                closed: false,
+                seeking: None,
+                next_seek: None,
+                duration: None,
+                reported: State::Loading,
+            }),
+            events: Mutex::default(),
+        });
+
+        let bus = player.pipeline.bus().expect("playbin3 is a pipeline, which has a bus");
+        let listener = Arc::clone(&player);
+        let bus = std::thread::Builder::new()
+            .name("curiosa-video".into())
+            .spawn(move || listener.listen(&bus))
+            .map_err(|error| Error::new(ErrorKind::Other, error.to_string()))?;
+        Ok(Self { player, bus: Some(bus) })
+    }
+
+    /// Plays the video, or starts it again if it ended or failed.
+    pub fn play(&self) {
+        self.set_playing(true);
+    }
+
+    /// Pauses the video.
+    pub fn pause(&self) {
+        self.set_playing(false);
+    }
+
+    fn set_playing(&self, playing: bool) {
+        let mut control = self.player.control();
+        control.playing = playing;
+        if playing {
+            control.failed = false;
+            if control.ended {
+                control.ended = false;
+                control.next_seek = Some(Duration::ZERO);
+                self.player.continue_seek(&mut control);
+            }
+        }
+        self.player.apply_state(&mut control);
+        self.player.report_state(&mut control);
+    }
+
+    /// Goes to a position. If several calls follow each other quickly, some are skipped.
+    pub fn seek(&self, position: Duration) {
+        let mut control = self.player.control();
+        control.ended = false;
+        control.next_seek = Some(position);
+        self.player.continue_seek(&mut control);
+        self.player.report_state(&mut control);
+    }
+
+    /// Sets the speed. 1.0 is normal. The pitch stays the same.
+    ///
+    /// Speeds outside of 0.1 to 10 are changed to the nearest one that works.
+    pub fn set_speed(&self, speed: f64) {
+        let mut control = self.player.control();
+        let speed = if speed.is_nan() { 1.0 } else { speed.clamp(0.1, 10.0) };
+        if control.speed == speed {
+            return;
+        }
+        control.speed = speed;
+        // GStreamer changes the speed as a part of seeking.
+        if control.loaded && control.next_seek.is_none() {
+            control.next_seek = Some(self.player.position(&control));
+        }
+        self.player.continue_seek(&mut control);
+    }
+
+    /// The speed. 1.0 is normal.
+    pub fn speed(&self) -> f64 {
+        self.player.control().speed
+    }
+
+    /// Sets the volume, from 0.0 to 1.0. Half of it also sounds about half as loud.
+    pub fn set_volume(&self, volume: f64) {
+        let volume = if volume.is_nan() { 0.0 } else { volume.clamp(0.0, 1.0) };
+        self.player.pipeline.set_property("volume", volume.powi(3));
+    }
+
+    /// The volume, from 0.0 to 1.0.
+    pub fn volume(&self) -> f64 {
+        self.player.pipeline.property::<f64>("volume").cbrt()
+    }
+
+    /// Turns the sound off or on, without changing the volume.
+    pub fn set_muted(&self, muted: bool) {
+        self.player.pipeline.set_property("mute", muted);
+    }
+
+    /// Whether the sound is off.
+    pub fn muted(&self) -> bool {
+        self.player.pipeline.property("mute")
+    }
+
+    /// Limits the quality of streams that offer several, in bits per second. `None` chooses by the
+    /// speed of the connection.
+    pub fn set_max_bitrate(&self, limit: Option<u64>) {
+        // In kbit/s, where 0 means automatic.
+        let limit = limit.map_or(0, |limit| (limit / 1000).clamp(1, u64::MAX / 1000));
+        self.player.pipeline.set_property("connection-speed", limit);
+    }
+
+    /// What the video is doing.
+    pub fn state(&self) -> State {
+        self.player.control().state()
+    }
+
+    /// How far the video is. While seeking, this is already the new position.
+    pub fn position(&self) -> Duration {
+        self.player.position(&self.player.control())
+    }
+
+    /// The length of the video, if it is known.
+    pub fn duration(&self) -> Option<Duration> {
+        self.player.control().duration
+    }
+
+    /// Where the frames are, once there are any. For playback without copies, this has to be
+    /// [`Memory::DmaBuf`].
+    pub fn memory(&self) -> Option<Memory> {
+        let caps = self.player.caps()?;
+        let dma_buf = caps.features(0)?.contains("memory:DMABuf");
+        Some(if dma_buf { Memory::DmaBuf } else { Memory::System })
+    }
+
+    /// The width and height in pixels, once they are known.
+    pub fn size(&self) -> Option<(u32, u32)> {
+        let caps = self.player.caps()?;
+        let caps = caps.structure(0)?;
+        let get = |name| caps.get::<i32>(name).ok()?.try_into().ok();
+        Some((get("width")?, get("height")?))
+    }
+
+    /// Reports what happens to the video. Only one subscription per video gets the events.
+    pub fn events(&self) -> iced::Subscription<Event> {
+        iced::Subscription::run_with(
+            Source { id: self.player.id, player: Arc::downgrade(&self.player) },
+            Source::listen,
+        )
+    }
+
+    pub(crate) fn player(&self) -> &Arc<Player> {
+        &self.player
+    }
+}
+
+impl Drop for Video {
+    fn drop(&mut self) {
+        {
+            let mut control = self.player.control();
+            control.closed = true;
+            if let Some(screen) = control.screen.take() {
+                screen.stage.hide();
+            }
+            // Waits until GStreamer's threads for this video have stopped.
+            let _ = self.player.pipeline.set_state(gst::State::Null);
+        }
+        if let Some(bus) = self.player.pipeline.bus() {
+            // The bus refuses messages once the pipeline has stopped.
+            bus.set_flushing(false);
+            let _ = bus.post(gst::message::Application::new(gst::Structure::new_empty(CLOSE)));
+        }
+        if let Some(bus) = self.bus.take() {
+            let _ = bus.join();
+        }
+        let mut events = self.player.events();
+        events.closed = true;
+        if let Some(waker) = events.waker.take() {
+            waker.wake();
+        }
+    }
+}
+
+impl fmt::Debug for Video {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Video").field("id", &self.player.id).finish_non_exhaustive()
+    }
+}
+
+impl Control {
+    fn state(&self) -> State {
+        if self.failed {
+            State::Failed
+        } else if self.ended {
+            State::Ended
+        } else if !self.loaded {
+            State::Loading
+        } else if !self.playing {
+            State::Paused
+        } else if self.buffering {
+            State::Buffering
+        } else {
+            State::Playing
+        }
+    }
+}
+
+impl Player {
+    // A panic elsewhere cannot leave these half changed in a way that matters, so poisoning is
+    // ignored.
+    fn control(&self) -> MutexGuard<'_, Control> {
+        self.control.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn events(&self) -> MutexGuard<'_, Events> {
+        self.events.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn emit(&self, event: Event) {
+        let mut events = self.events();
+        if events.queue.len() == MAX_EVENTS {
+            events.queue.pop_front();
+        }
+        events.queue.push_back(event);
+        if let Some(waker) = events.waker.take() {
+            waker.wake();
+        }
+    }
+
+    fn report_state(&self, control: &mut Control) {
+        let state = control.state();
+        if control.reported != state {
+            control.reported = state;
+            self.emit(Event::State(state));
+        }
+    }
+
+    /// Brings GStreamer into the state that the app wants.
+    fn apply_state(&self, control: &mut Control) {
+        if control.closed || control.failed || control.screen.is_none() {
+            return;
+        }
+        let state = if control.playing && !control.buffering {
+            gst::State::Playing
+        } else {
+            gst::State::Paused
+        };
+        // An error also arrives on the bus, with an explanation.
+        if let Ok(gst::StateChangeSuccess::NoPreroll) = self.pipeline.set_state(state) {
+            control.live = true;
+        }
+    }
+
+    fn continue_seek(&self, control: &mut Control) {
+        if control.closed || !control.loaded || control.seeking.is_some() {
+            return;
+        }
+        let Some(position) = control.next_seek.take() else { return };
+        let result = self.pipeline.seek(
+            control.speed,
+            gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
+            gst::SeekType::Set,
+            gst::ClockTime::try_from(position).unwrap_or(gst::ClockTime::MAX),
+            gst::SeekType::None,
+            gst::ClockTime::NONE,
+        );
+        match result {
+            Ok(()) => control.seeking = Some(position),
+            Err(_) => self.emit(Event::NotSeekable),
+        }
+    }
+
+    fn position(&self, control: &Control) -> Duration {
+        control
+            .next_seek
+            .or(control.seeking)
+            .or_else(|| self.pipeline.query_position::<gst::ClockTime>().map(Duration::from))
+            .unwrap_or_default()
+    }
+
+    fn caps(&self) -> Option<gst::Caps> {
+        self.control().screen.as_ref()?.sink.static_pad("sink")?.current_caps()
+    }
+
+    /// Handles GStreamer's messages, until the video is dropped.
+    fn listen(&self, bus: &gst::Bus) {
+        use gst::MessageView;
+
+        for message in bus.iter_timed(gst::ClockTime::NONE) {
+            if let MessageView::Application(message) = message.view()
+                && message.structure().is_some_and(|structure| structure.name() == CLOSE)
+            {
+                return;
+            }
+            let mut control = self.control();
+            if control.closed {
+                continue;
+            }
+            match message.view() {
+                MessageView::AsyncDone(_) => {
+                    control.loaded = true;
+                    control.seeking = None;
+                    self.continue_seek(&mut control);
+                    self.report_duration(&mut control);
+                }
+                MessageView::DurationChanged(_) => self.report_duration(&mut control),
+                MessageView::Buffering(message) if !control.live => {
+                    let percent = message.percent();
+                    control.buffering = percent < 100;
+                    self.apply_state(&mut control);
+                    self.emit(Event::Buffering(percent.clamp(0, 100) as u8));
+                }
+                MessageView::Eos(_) => {
+                    // If a seek is waiting, this end does not matter any more.
+                    control.ended = control.next_seek.is_none() && control.seeking.is_none();
+                }
+                MessageView::ClockLost(_) => {
+                    // GStreamer chooses a new clock when it starts again.
+                    let _ = self.pipeline.set_state(gst::State::Paused);
+                    self.apply_state(&mut control);
+                }
+                MessageView::Error(message) if !control.failed => {
+                    let position = self.position(&control);
+                    control.stop();
+                    control.failed = true;
+                    // For when the app tries again.
+                    control.next_seek = (!position.is_zero()).then_some(position);
+                    let _ = self.pipeline.set_state(gst::State::Null);
+                    self.emit(Event::Error(Error::from_gstreamer(&message.error())));
+                }
+                _ => {}
+            }
+            self.report_state(&mut control);
+        }
+    }
+
+    fn report_duration(&self, control: &mut Control) {
+        let duration = self.pipeline.query_duration::<gst::ClockTime>().map(Duration::from);
+        if let Some(duration) = duration
+            && control.duration != Some(duration)
+        {
+            control.duration = Some(duration);
+            self.emit(Event::Duration(duration));
+        }
+    }
+
+    /// Shows the video in a part of a window, from the next frame of the window on.
+    ///
+    /// Returns whether its surface now waits for that frame. Then [`Self::release`] has to follow.
+    pub fn place(
+        &self,
+        display: &Result<Arc<Display>, Error>,
+        window: u64,
+        handle: &dyn HasWindowHandle,
+        area: Area,
+    ) -> bool {
+        let mut control = self.control();
+        if control.closed || control.failed_window == Some(window) {
+            return false;
+        }
+        if area.width <= 0 || area.height <= 0 {
+            drop(control);
+            self.hide(window);
+            return false;
+        }
+        if control.screen.as_ref().is_none_or(|screen| screen.window != window) {
+            if let Err(error) = self.enter(&mut control, display, window, handle, area) {
+                control.failed_window = Some(window);
+                control.stop();
+                control.failed = true;
+                self.emit(Event::Error(error));
+                self.report_state(&mut control);
+            }
+            return false;
+        }
+        let Some(screen) = &mut control.screen else { return false };
+        if screen.visible && screen.area == area {
+            return false;
+        }
+        let resized = (screen.area.width, screen.area.height) != (area.width, area.height);
+        if resized {
+            screen.stage.hold();
+            set_size(&screen.sink, area);
+        }
+        screen.stage.move_to(area.x, area.y);
+        if resized || !screen.visible {
+            screen.stage.show();
+        }
+        screen.area = area;
+        screen.visible = true;
+        resized
+    }
+
+    /// Moves the video to another window. GStreamer's sink cannot change its window, so this makes a
+    /// new one.
+    fn enter(
+        &self,
+        control: &mut Control,
+        display: &Result<Arc<Display>, Error>,
+        window: u64,
+        handle: &dyn HasWindowHandle,
+        area: Area,
+    ) -> Result<(), Error> {
+        let display = Arc::clone(display.as_ref().map_err(Clone::clone)?);
+        let handle = handle
+            .window_handle()
+            .map_err(|error| Error::new(ErrorKind::Display, error.to_string()))?;
+        let stage = Stage::new(display, handle)?;
+        let sink = stage.sink()?;
+        set_size(&sink, area);
+
+        if control.screen.is_some() {
+            if control.loaded && control.next_seek.is_none() {
+                control.next_seek = Some(self.position(control));
+            }
+            control.stop();
+            let _ = self.pipeline.set_state(gst::State::Null);
+        }
+        self.pipeline.set_property("video-sink", &sink);
+        stage.move_to(area.x, area.y);
+        stage.show();
+        control.screen = Some(Screen { window, stage, sink, area, visible: true });
+        control.failed_window = None;
+        self.apply_state(control);
+        Ok(())
+    }
+
+    pub fn release(&self) {
+        if let Some(screen) = &self.control().screen {
+            screen.stage.release();
+            screen.stage.flush();
+        }
+    }
+
+    /// Hides the video if it is in this window. It keeps playing.
+    pub fn hide(&self, window: u64) {
+        if let Some(screen) = &mut self.control().screen
+            && screen.window == window
+            && screen.visible
+        {
+            screen.visible = false;
+            screen.stage.hide();
+        }
+    }
+}
+
+impl Control {
+    /// Forgets what was true for a running pipeline.
+    fn stop(&mut self) {
+        self.loaded = false;
+        self.live = false;
+        self.buffering = false;
+        self.ended = false;
+        self.seeking = None;
+    }
+}
+
+fn set_size(sink: &gst::Element, area: Area) {
+    if let Some(overlay) = sink.dynamic_cast_ref::<gstreamer_video::VideoOverlay>() {
+        let _ = overlay.set_render_rectangle(0, 0, area.width, area.height);
+    }
+}
+
+struct Source {
+    id: u64,
+    player: Weak<Player>,
+}
+
+impl Hash for Source {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+impl Source {
+    fn listen(&self) -> impl Stream<Item = Event> + use<> {
+        let player = Weak::clone(&self.player);
+        iced::futures::stream::poll_fn(move |context| {
+            let Some(player) = player.upgrade() else { return Poll::Ready(None) };
+            let mut events = player.events();
+            if let Some(event) = events.queue.pop_front() {
+                return Poll::Ready(Some(event));
+            }
+            if events.closed {
+                return Poll::Ready(None);
+            }
+            events.waker = Some(context.waker().clone());
+            Poll::Pending
+        })
+    }
+}

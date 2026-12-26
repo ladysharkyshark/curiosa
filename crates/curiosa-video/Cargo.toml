@@ -1,0 +1,42 @@
+[package]
+name = "curiosa-video"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+description = "Zero-copy video for Iced on Wayland, with GStreamer"
+repository = "https://github.com/ladysharkyshark/curiosa"
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# Turn these on if the app uses the same features of Iced.
+canvas = ["iced/canvas"]
+image = ["iced/image-without-codecs"]
+svg = ["iced/svg"]
+
+[dependencies]
+gstreamer = "0.25.4"
+gstreamer-video = "0.25.4"
+# Iced refuses to build without an executor. If the app chooses another one, that one is used.
+iced = { version = "0.14.0", default-features = false, features = ["advanced", "thread-pool", "wayland", "wgpu"] }
+# For the one trait that `iced` does not export: drawing with a shader.
+iced_wgpu = { version = "0.14.0", default-features = false }
+raw-window-handle = "0.6.2"
+rustix = { version = "1", features = ["fs"] }
+thiserror = "2"
+wayland-backend = { version = "0.3.17", features = ["client_system"] }
+wayland-client = "0.31.15"
+
+[dev-dependencies]
+iced = { version = "0.14.0", default-features = false, features = ["tokio"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3"
+
+# Runs itself again as the app, and Iced wants the main thread for that.
+[[test]]
+name = "headless"
+path = "tests/headless/main.rs"
+harness = false

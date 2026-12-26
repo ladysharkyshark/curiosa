@@ -1,0 +1,328 @@
+//! The Wayland surface that a video is shown on, and GStreamer's sink for it.
+//!
+//! This is the only module with `unsafe` code. These things have to hold, and nothing outside of
+//! this module can break them:
+//!
+//! 1. The connection to the compositor stays open for as long as anything uses it. [`Display`] owns a
+//!    clone of the handle that Iced gave us, which keeps the connection open, and drops it last.
+//!    Every [`Stage`] keeps its [`Display`] alive. Iced's own order of dropping things does not
+//!    matter, which is important because after an error it closes the connection before it drops
+//!    the state of the app. Tested by `compositor_dies`.
+//! 2. The connection and our surface outlive GStreamer's use of them. The sink owns a reference to
+//!    its [`Stage`], which GLib only releases after the sink has stopped its threads and destroyed
+//!    its own Wayland objects. It does not matter who else still holds the sink. Tested by
+//!    `the_sink_keeps_the_stage`.
+//! 3. The window is alive when our surface is created. A borrowed handle guarantees that. The window
+//!    may close later, because Wayland allows a subsurface to outlive its parent, and then no longer
+//!    shows it. Tested by `close_window`.
+#![allow(unsafe_code)]
+
+use std::os::fd::AsFd;
+use std::sync::Arc;
+
+use gstreamer as gst;
+use gstreamer::glib;
+use gstreamer::prelude::*;
+use gstreamer_video::prelude::*;
+use iced::advanced::graphics::compositor;
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle, WindowHandle};
+use wayland_backend::client::{Backend, ObjectId};
+use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::protocol::{
+    wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_region::WlRegion, wl_registry::WlRegistry,
+    wl_shm, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_subcompositor::WlSubcompositor,
+    wl_subsurface::WlSubsurface, wl_surface::WlSurface,
+};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, delegate_noop};
+
+use crate::player::{Error, ErrorKind};
+
+/// A rectangle in the coordinates of the window's surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// The connection to the compositor, shared with Iced.
+pub(crate) struct Display {
+    // Dropped in this order: `owner` keeps the connection open for the others.
+    transparent: WlBuffer,
+    compositor: WlCompositor,
+    subcompositor: WlSubcompositor,
+    queue: QueueHandle<Events>,
+    connection: Connection,
+    owner: Box<dyn compositor::Display>,
+}
+
+impl Display {
+    pub fn new(owner: impl compositor::Display) -> Result<Self, Error> {
+        let not_wayland = || Error::new(ErrorKind::NotWayland, "the window is not on Wayland");
+        let owner: Box<dyn compositor::Display> = Box::new(owner);
+
+        let handle = owner.display_handle().map_err(|_| not_wayland())?;
+        let RawDisplayHandle::Wayland(handle) = handle.as_raw() else {
+            return Err(not_wayland());
+        };
+        // SAFETY: The pointer is a valid `wl_display` for as long as `owner` lives, which is what a
+        // `HasDisplayHandle` promises. The backend is dropped before `owner`: here because it was
+        // declared later, and in `Display` because of the order of its fields. No clone of it leaves
+        // `Display`.
+        let backend = unsafe { Backend::from_foreign_display(handle.display.as_ptr().cast()) };
+        let connection = Connection::from_backend(backend);
+
+        let setup = || -> Result<_, Box<dyn std::error::Error>> {
+            // The queue is never dispatched after this, because we need no events. libwayland
+            // destroys it with the connection.
+            let (globals, queue) = registry_queue_init::<Events>(&connection)?;
+            let queue = queue.handle();
+            let compositor: WlCompositor = globals.bind(&queue, 4..=4, ())?;
+            let subcompositor = globals.bind(&queue, 1..=1, ())?;
+            let shm: WlShm = globals.bind(&queue, 1..=1, ())?;
+
+            // One pixel, which starts as zeroes.
+            let file = rustix::fs::memfd_create("curiosa-video", rustix::fs::MemfdFlags::CLOEXEC)?;
+            rustix::fs::ftruncate(&file, 4)?;
+            let pool = shm.create_pool(file.as_fd(), 4, &queue, ());
+            let transparent = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Argb8888, &queue, ());
+            pool.destroy();
+            Ok((transparent, compositor, subcompositor, queue))
+        };
+        let (transparent, compositor, subcompositor, queue) =
+            setup().map_err(|error| Error::new(ErrorKind::Display, error.to_string()))?;
+
+        Ok(Self { transparent, compositor, subcompositor, queue, connection, owner })
+    }
+}
+
+/// Our surface beneath a window. GStreamer's sink puts its own surfaces on it.
+pub(crate) struct Stage {
+    subsurface: WlSubsurface,
+    surface: WlSurface,
+    display: Arc<Display>,
+}
+
+impl Stage {
+    pub fn new(display: Arc<Display>, window: WindowHandle<'_>) -> Result<Arc<Self>, Error> {
+        let RawWindowHandle::Wayland(handle) = window.as_raw() else {
+            return Err(Error::new(ErrorKind::NotWayland, "the window is not on Wayland"));
+        };
+        let invalid = |_| Error::new(ErrorKind::Display, "the window has an invalid surface");
+        // SAFETY: `window` borrows the window, so its pointer is a valid `wl_surface` during this
+        // call. The proxy made from it does not leave this function.
+        let parent =
+            unsafe { ObjectId::from_ptr(WlSurface::interface(), handle.surface.as_ptr().cast()) }
+                .map_err(invalid)?;
+        let parent = WlSurface::from_id(&display.connection, parent).map_err(invalid)?;
+
+        let surface = display.compositor.create_surface(&display.queue, ());
+        let subsurface =
+            display.subcompositor.get_subsurface(&surface, &parent, &display.queue, ());
+        subsurface.place_below(&parent);
+        // Frames appear when they are ready, instead of when Iced draws.
+        subsurface.set_desync();
+        let nothing = display.compositor.create_region(&display.queue, ());
+        surface.set_input_region(Some(&nothing));
+        nothing.destroy();
+
+        Ok(Arc::new(Self { subsurface, surface, display }))
+    }
+
+    /// Creates a `waylandsink` that shows its video on this surface.
+    ///
+    /// Its size has to be set with `set_render_rectangle` before it gets a frame.
+    pub fn sink(self: &Arc<Self>) -> Result<gst::Element, Error> {
+        let sink = gst::ElementFactory::make("waylandsink").build().map_err(|_| {
+            Error::new(ErrorKind::MissingPlugin, "GStreamer has no waylandsink plugin")
+        })?;
+        let overlay = sink
+            .dynamic_cast_ref::<gstreamer_video::VideoOverlay>()
+            .ok_or_else(|| Error::new(ErrorKind::MissingPlugin, "waylandsink has no overlay"))?;
+
+        // SAFETY: Nothing reads this key, so its type cannot be mistaken. The data may be dropped on
+        // any thread, because `Stage` is `Send` and `Sync`, which `assert_shareable` checks.
+        // GLib drops it in `g_object_finalize`, the last step of finalizing the sink.
+        // `gst_wayland_sink_finalize` runs before that, and stops GStreamer's display thread and
+        // destroys its Wayland objects.
+        unsafe { sink.set_data("curiosa-stage", Arc::clone(self)) };
+
+        let mut context = gst::Context::new("GstWaylandDisplayHandleContextType", true);
+        // `Display::new` already checked the kind of handle.
+        let Ok(RawDisplayHandle::Wayland(handle)) =
+            self.display.owner.display_handle().map(|handle| handle.as_raw())
+        else {
+            return Err(Error::new(ErrorKind::NotWayland, "the window is not on Wayland"));
+        };
+        let mut pointer = glib::Value::from_type(glib::Type::POINTER);
+        // SAFETY: The value was just created with the pointer type. A `wl_display` may be used from
+        // any thread, so the value can be sent to one.
+        let pointer: glib::SendValue = unsafe {
+            glib::gobject_ffi::g_value_set_pointer(
+                glib::translate::ToGlibPtrMut::to_glib_none_mut(&mut pointer).0,
+                handle.display.as_ptr(),
+            );
+            glib::translate::UnsafeFrom::unsafe_from(pointer.into_raw())
+        };
+        context
+            .get_mut()
+            .expect("nothing else has the new context")
+            .structure_mut()
+            .set_value("display", pointer);
+        // Only the sink gets it. A pipeline would keep the pointer for longer than the sink lives.
+        sink.set_context(&context);
+
+        // SAFETY: The surface is a valid `wl_surface` on the display that the sink just got, and both
+        // stay valid for as long as the sink lives, because of the data that was set above.
+        unsafe { overlay.set_window_handle(self.surface.id().as_ptr() as usize) };
+        Ok(sink)
+    }
+
+    /// Moves the surface, together with the next frame of the window.
+    pub fn move_to(&self, x: i32, y: i32) {
+        self.subsurface.set_position(x, y);
+    }
+
+    /// Holds back every change to the surface until the next frame of the window.
+    pub fn hold(&self) {
+        self.subsurface.set_sync();
+    }
+
+    /// Ends [`Self::hold`].
+    pub fn release(&self) {
+        self.subsurface.set_desync();
+    }
+
+    pub fn show(&self) {
+        // Without a buffer of its own, everything on the surface would stay hidden.
+        self.surface.attach(Some(&self.display.transparent), 0, 0);
+        self.surface.commit();
+    }
+
+    pub fn hide(&self) {
+        self.surface.attach(None, 0, 0);
+        self.surface.commit();
+        self.flush();
+    }
+
+    pub fn flush(&self) {
+        // It only fails if the connection is broken. Iced notices that itself.
+        let _ = self.display.connection.flush();
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        self.subsurface.destroy();
+        self.surface.destroy();
+        self.flush();
+    }
+}
+
+const fn assert_shareable<T: Send + Sync>() {}
+const _: () = assert_shareable::<Stage>();
+
+struct Events;
+
+impl Dispatch<WlRegistry, GlobalListContents> for Events {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: <WlRegistry as Proxy>::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+delegate_noop!(Events: ignore WlBuffer);
+delegate_noop!(Events: ignore WlShm);
+delegate_noop!(Events: ignore WlSurface);
+delegate_noop!(Events: WlCompositor);
+delegate_noop!(Events: WlRegion);
+delegate_noop!(Events: WlShmPool);
+delegate_noop!(Events: WlSubcompositor);
+delegate_noop!(Events: WlSubsurface);
+
+#[cfg(test)]
+#[path = "../tests/headless/weston.rs"]
+mod weston;
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixStream;
+    use std::ptr::NonNull;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use raw_window_handle::{
+        DisplayHandle, HandleError, HasDisplayHandle, WaylandDisplayHandle, WaylandWindowHandle,
+    };
+
+    use super::weston::Weston;
+    use super::*;
+
+    /// Stands in for the handle that Iced gives us. It closes the connection when it is dropped.
+    struct Owner {
+        connection: Connection,
+        closed: Arc<AtomicBool>,
+    }
+
+    impl HasDisplayHandle for Owner {
+        fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+            let display = NonNull::new(self.connection.backend().display_ptr()).unwrap();
+            // SAFETY: `self.connection` keeps the display open.
+            Ok(unsafe {
+                DisplayHandle::borrow_raw(WaylandDisplayHandle::new(display.cast()).into())
+            })
+        }
+    }
+
+    impl Drop for Owner {
+        fn drop(&mut self) {
+            self.closed.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn the_sink_keeps_the_stage() {
+        gst::init().unwrap();
+        let weston = Weston::desktop();
+        let connection =
+            Connection::from_socket(UnixStream::connect(weston.socket()).unwrap()).unwrap();
+        let (globals, queue) = registry_queue_init::<Events>(&connection).unwrap();
+        let compositor: WlCompositor = globals.bind(&queue.handle(), 4..=4, ()).unwrap();
+        let window = compositor.create_surface(&queue.handle(), ());
+
+        let closed = Arc::new(AtomicBool::new(false));
+        let owner = Owner { connection: connection.clone(), closed: Arc::clone(&closed) };
+        let display = Arc::new(Display::new(owner).unwrap());
+        let handle =
+            WaylandWindowHandle::new(NonNull::new(window.id().as_ptr()).unwrap().cast()).into();
+        // SAFETY: `window` lives until the end of this test.
+        let handle = unsafe { WindowHandle::borrow_raw(handle) };
+        let stage = Stage::new(display, handle).unwrap();
+        let sink = stage.sink().unwrap();
+        let overlay = sink.dynamic_cast_ref::<gstreamer_video::VideoOverlay>().unwrap();
+        overlay.set_render_rectangle(0, 0, 100, 100).unwrap();
+
+        // Only the sink is left, and everything else that uses the connection is gone.
+        drop((stage, window, compositor, queue, globals, connection));
+        let source = gst::ElementFactory::make("videotestsrc").build().unwrap();
+        let pipeline = gst::Pipeline::new();
+        pipeline.add_many([&source, &sink]).unwrap();
+        source.link(&sink).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let (result, state, _) = pipeline.state(gst::ClockTime::from_seconds(20));
+        assert_eq!((result.is_ok(), state), (true, gst::State::Playing));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!closed.load(Ordering::SeqCst));
+
+        pipeline.set_state(gst::State::Null).unwrap();
+        drop((source, pipeline));
+        assert!(!closed.load(Ordering::SeqCst));
+        drop(sink);
+        assert!(closed.load(Ordering::SeqCst));
+    }
+}
