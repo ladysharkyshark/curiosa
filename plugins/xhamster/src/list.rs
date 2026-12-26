@@ -86,7 +86,8 @@ pub fn creator(url: &Value, name: &Value, avatar: &Value) -> Option<CreatorItem>
     Some(CreatorItem { id: creator_id(url.as_str()?)?, name: text(name)?, avatar: text(avatar) })
 }
 
-/// The start of a path, such as `creators/name` or `gay/channels/name`.
+/// The start of a path, such as `creators/name` or `gay/channels/name`. Users have the address
+/// `users/profiles/name` too, which gives `users/name`.
 pub fn creator_id(url: &str) -> Option<String> {
     let path = url.strip_prefix(SITE)?.strip_prefix('/')?.split(['?', '#']).next()?;
     let (section, path) = ["gay/", "shemale/"]
@@ -94,7 +95,10 @@ pub fn creator_id(url: &str) -> Option<String> {
         .find_map(|section| Some((section, path.strip_prefix(section)?)))
         .unwrap_or(("", path));
     let mut parts = path.split('/');
-    let (kind, name) = (parts.next()?, parts.next()?);
+    let (kind, mut name) = (parts.next()?, parts.next()?);
+    if (kind, name) == ("users", "profiles") {
+        name = parts.next()?;
+    }
     let fine = ["creators", "pornstars", "channels", "users"].contains(&kind) && is_id(name);
     fine.then(|| format!("{section}{kind}/{name}"))
 }
@@ -154,6 +158,17 @@ mod tests {
         assert_eq!(first.creator.as_ref().unwrap().id, "creators/sample-creator-1");
         assert_eq!(items[1].creator.as_ref().unwrap().id, "users/sample-user-1");
         assert_eq!(items[2].creator, None);
+    }
+
+    #[test]
+    fn finds_who_an_address_is_about() {
+        let id = |path| creator_id(&format!("{SITE}/{path}"));
+        assert_eq!(id("gay/channels/a/newest").as_deref(), Some("gay/channels/a"));
+        assert_eq!(id("users/a/videos").as_deref(), Some("users/a"));
+        assert_eq!(id("users/profiles/a").as_deref(), Some("users/a"));
+        assert_eq!(id("users/profiles/a/videos?b").as_deref(), Some("users/a"));
+        assert_eq!(id("users/profiles"), None);
+        assert_eq!(id("users/profiles/"), None);
     }
 
     #[test]

@@ -2,7 +2,7 @@ use curiosa_plugin::*;
 use serde_json::Value;
 
 use crate::list::{creator_id, number, plain, text};
-use crate::{SITE, page};
+use crate::{SITE, initials, page};
 
 fn check(id: &str) -> Result<String> {
     let url = format!("{SITE}/{id}");
@@ -18,22 +18,23 @@ pub fn videos_url(id: &str, page: u32) -> Result<String> {
 
 pub async fn creator(id: String) -> Result<Creator> {
     let url = check(&id)?;
+    if let Some(name) = id.strip_prefix("users/") {
+        let url = format!("{SITE}/users/profiles/{name}");
+        return user(id.clone(), url.clone(), &Request::get(url).send().await?.text());
+    }
     read(id.clone(), url, &page(&videos_url(&id, 1)?).await?)
 }
 
 fn read(id: String, url: String, page: &Value) -> Result<Creator> {
     let person = &page["infoComponent"];
     let channel = &page["layoutPage"]["channelLandingInfoProps"];
-    let user = &page["profile"];
     let (name, avatar, videos, buttons) = if person.is_object() {
         let top = &person["pornstarTop"];
         (&top["name"], &top["thumbUrl"], &top["videoCount"], &person["subscribeButtonsProps"])
-    } else if channel.is_object() {
+    } else {
         let top = &channel["sponsorChannel"];
         let name = &top["channelName"];
         (name, &top["siteLogoURL"], &top["videoCount"], &channel["subscribeButtonsProps"])
-    } else {
-        (&user["name"], &user["thumbURL"], &Value::Null, &Value::Null)
     };
     Ok(Creator {
         item: CreatorItem { id, name: text(name).or_changed("no name")?, avatar: text(avatar) },
@@ -42,6 +43,37 @@ fn read(id: String, url: String, page: &Value) -> Result<Creator> {
         videos: number(videos),
         subscribers: number(&buttons["subscribeButtonProps"]["subscribers"]),
     })
+}
+
+/// Reads the page `users/profiles/name`. The one with a user's videos has no numbers.
+fn user(id: String, url: String, html: &str) -> Result<Creator> {
+    let page = initials(html)?;
+    let user = &page["displayUserModel"];
+    Ok(Creator {
+        item: CreatorItem {
+            id,
+            name: text(&user["name"]).or_changed("no name")?,
+            avatar: text(&user["thumbURL"]),
+        },
+        url,
+        description: None,
+        videos: number(&page["counters"]["videos"]),
+        subscribers: subscribers(html),
+    })
+}
+
+/// Only the HTML has this: `<span … data-tooltip="7,737"><b>7.7K</b> subscribers</span>`. Other
+/// numbers look the same, so the word after it counts.
+fn subscribers<T: std::str::FromStr>(html: &str) -> Option<T> {
+    let (before, _) = html.split_once("</b> subscribers<")?;
+    let (_, number) = before.rsplit_once("data-tooltip=\"")?;
+    let (number, _) = number.split_once('"')?;
+    number.replace(',', "").parse().ok()
+}
+
+/// Whether someone shows their profile to friends only. It then has a name, but no list.
+pub fn is_private(page: &Value) -> bool {
+    page["displayUserModel"].is_object() && !page["videoListComponent"].is_object()
 }
 
 #[cfg(test)]
@@ -73,13 +105,22 @@ mod tests {
         } } });
         let channel = read("channels/b".into(), "u".into(), &page).unwrap();
         assert_eq!((channel.item.name.as_str(), channel.videos), ("B", Some(337)));
-        let page = json!({ "profile": { "name": "C", "thumbURL": "https://x/c" } });
-        let user = read("users/c".into(), "u".into(), &page).unwrap();
-        assert_eq!((user.item.name.as_str(), user.videos), ("C", None));
-        assert!(matches!(
-            read("users/c".into(), "u".into(), &json!({})),
-            Err(Error::SiteChanged(_))
-        ));
+        let changed = read("channels/b".into(), "u".into(), &json!({}));
+        assert!(matches!(changed, Err(Error::SiteChanged(_))));
+
+        let html = r#"<script>window.initials={"displayUserModel":{"name":"C"},"counters":{"videos":50}};</script>
+            <span data-tooltip="1,234"><b>1.2K</b> comments</span>
+            <span data-tooltip="7,737"><b>7.7K</b> subscribers</span>"#;
+        let creator = user("users/c".into(), "u".into(), html).unwrap();
+        assert_eq!(creator.item.name, "C");
+        assert_eq!((creator.videos, creator.subscribers), (Some(50), Some(7737)));
+
+        // Only for friends.
+        let html = r#"<script>window.initials={"displayUserModel":{"name":"D"}};</script>"#;
+        let creator = user("users/d".into(), "u".into(), html).unwrap();
+        assert_eq!((creator.videos, creator.subscribers), (None, None));
+        assert!(is_private(&initials(html).unwrap()));
+        assert!(!is_private(&json!({ "profile": {}, "videoListComponent": {} })));
     }
 
     #[test]

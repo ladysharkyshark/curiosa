@@ -81,6 +81,9 @@ impl Plugin for XHamster {
     async fn creator_videos(id: String, cursor: Option<String>) -> Result<VideoPage> {
         let number = cursor.map_or(Ok(1), |cursor| cursor.parse().map_err(|_| Error::NotFound))?;
         let page = page(&creator::videos_url(&id, number)?).await?;
+        if creator::is_private(&page) {
+            return Err(Error::NotFound);
+        }
         let (items, more) = list::page(&page)?;
         // Only the pages of users have this.
         let more = more || page["maxVideoPages"].as_u64() > Some(number.into());
