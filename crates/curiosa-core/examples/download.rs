@@ -6,8 +6,27 @@ use std::path::{Path, PathBuf};
 
 use curiosa_core::{Core, DownloadState, Library, Search, SiteVideo, What};
 
+/// Prints what the core logs.
+struct Print;
+
+impl log::Log for Print {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.target().starts_with("curiosa")
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            println!("{}: {}", record.level(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    log::set_logger(&Print).expect("there is no other logger");
+    log::set_max_level(log::LevelFilter::Info);
     let mut arguments = std::env::args().skip(1);
     let plugins = arguments.next().expect("needs the folder with the plugins");
     let folder = PathBuf::from(arguments.next().expect("needs a folder for the videos"));
@@ -37,7 +56,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 matches!(state, DownloadState::Done | DownloadState::Failed(_))
             };
             if downloads.iter().all(|download| over(&download.state)) {
-                return Ok(());
+                let failed = downloads.iter().any(|d| matches!(d.state, DownloadState::Failed(_)));
+                return if failed { Err("a download failed".into()) } else { Ok(()) };
             }
             changes.next().await;
         }

@@ -74,9 +74,16 @@ impl JobError {
     /// the log or the library.
     fn without_address(self) -> Self {
         match self {
-            Self::Request(RequestError::NotAllowed(_))
-            | Self::Call(CallError::Site(Error::Request(RequestError::NotAllowed(_)))) => {
-                RequestError::NotAllowed("an address on another host".into()).into()
+            Self::Request(RequestError::NotAllowed(what))
+            | Self::Call(CallError::Site(Error::Request(RequestError::NotAllowed(what)))) => {
+                let url = Url::parse(&what).ok();
+                // Only the end, because the rest of the name can have the IP address too.
+                let host = url.as_ref().and_then(|url| url.domain()).map(|host| {
+                    let start = host.rmatch_indices('.').nth(1).map_or(0, |(dot, _)| dot + 1);
+                    &host[start..]
+                });
+                let host = host.unwrap_or("an address without a name").to_owned();
+                RequestError::NotAllowed(host).into()
             }
             error => error,
         }
@@ -125,12 +132,19 @@ fn codec_name(codec: Option<Codec>) -> &'static str {
 
 pub async fn run(core: Core, job: Job) {
     let id = job.id;
+    let parts = unfinished(&job.file);
     let site = core.site_name(&job.site).to_owned();
-    let result = Running { core: core.clone(), job }.run().await;
+    let result = Running { core: core.clone(), job, choices: 0 }.run().await;
     let result = match result {
         Ok(()) | Err(JobError::Stopped) => Ok(()),
         Err(error) => {
             log::warn!("{site}: a download failed: {error}");
+            // Not worth keeping if nothing is in it.
+            for part in &parts {
+                if part.metadata().is_ok_and(|part| part.len() == 0) {
+                    let _ = delete(part);
+                }
+            }
             core.library().fail_download(id, &error.explain(&site))
         }
     };
@@ -142,6 +156,8 @@ pub async fn run(core: Core, job: Job) {
 struct Running {
     core: Core,
     job: Job,
+    /// How many streams there are to choose from.
+    choices: usize,
 }
 
 impl Running {
@@ -182,6 +198,14 @@ impl Running {
             if self.received() > before {
                 failures = 0;
             }
+            let elsewhere = matches!(error, JobError::Request(RequestError::NotAllowed(_)));
+            if elsewhere && self.received() == 0 && skip + 1 < self.choices {
+                // Trying this one again would not help.
+                log::warn!("a download has to use another stream: {error}");
+                skip += 1;
+                self.job.saved = None;
+                continue;
+            }
             failures += 1;
             if !error.may_pass() || failures == TRIES {
                 return Err(error);
@@ -210,6 +234,10 @@ impl Running {
         let media = video.media.as_ref().map_err(Clone::clone)?;
         let mut choices = choices(&*site, &media.streams).await?;
         sort(&mut choices, self.job.max_height);
+        self.choices = choices.len();
+        for (index, Choice { hls, height, codec, .. }) in choices.iter().enumerate() {
+            log::info!("{}: choice {index}: {height}p, {codec:?}, HLS: {hls}", self.job.site);
+        }
 
         // Otherwise the parts would not fit to the ones that are there.
         let same = self.job.saved.as_ref();
@@ -490,7 +518,11 @@ async fn choices(site: &dyn Site, streams: &[Stream]) -> Result<Vec<Choice>, Job
                     }
                 }
                 Ok(Playlist::Parts(_)) => choices.push(choice(0, None, stream.url.clone(), None)),
-                Err(error) => problem = Some(error),
+                Err(error) => {
+                    let error = error.without_address();
+                    log::warn!("a playlist with several qualities doesn't work: {error}");
+                    problem = Some(error);
+                }
             },
         }
     }

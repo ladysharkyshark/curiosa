@@ -122,6 +122,10 @@ impl Site for Fake {
             if self.uses < usize::MAX && (old || self.used.fetch_add(1, Relaxed) >= self.uses) {
                 return status(410);
             }
+            if name == "elsewhere.mp4" {
+                let url = "https://1-2-3-4.other.test/secret/path".into();
+                return Err(RequestError::NotAllowed(url));
+            }
             let all: &[u8] = match name {
                 "ts.m3u8" => TS.as_bytes(),
                 "av1.m3u8" => AV1.as_bytes(),
@@ -348,6 +352,24 @@ async fn takes_another_one_if_the_best_is_broken() {
     ];
     let test = Test::new(Fake::new(streams));
     assert_eq!(test.until_done(test.add("1")).await.height, Some(480));
+}
+
+#[tokio::test(start_paused = true)]
+async fn refuses_other_hosts() {
+    let elsewhere = stream("elsewhere.mp4", Protocol::File, Quality::Height(1080));
+    let streams = vec![elsewhere.clone(), stream("file.mp4", Protocol::File, HEIGHT)];
+    let test = Test::new(Fake::new(streams));
+    assert_eq!(test.until_done(test.add("1")).await.height, Some(720));
+
+    let test = Test::new(Fake::new(vec![elsewhere]));
+    let id = test.add("1");
+    test.until(|test| matches!(test.get(id).state, DownloadState::Failed(_))).await;
+    let DownloadState::Failed(error) = test.get(id).state else { unreachable!() };
+    assert!(
+        error.contains("other.test") && !error.contains("secret") && !error.contains("1-2"),
+        "{error}"
+    );
+    assert_eq!(test.files(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]

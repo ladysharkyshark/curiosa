@@ -22,7 +22,8 @@ impl Plugin for XHamster {
             id: "xhamster".into(),
             name: "xHamster".into(),
             site_hosts: vec!["xhamster.com".into()],
-            media_hosts: vec!["*.xhcdn.com".into(), "*.xhmediacdn.com".into()],
+            // MP4 files redirect to the last one.
+            media_hosts: ["*.xhcdn.com", "*.xhmediacdn.com", "*.ahcdn.com"].map(Into::into).into(),
             features: Features::HOME
                 | Features::SEARCH
                 | Features::CREATORS
