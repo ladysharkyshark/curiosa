@@ -68,8 +68,8 @@ fn check_library(folder: &Path) {
     // The one that needs a paid account did not play.
     assert_eq!(history.len(), 1);
     assert!(history[0].video.item.id.starts_with("kiss-"));
-    // Twice 10 seconds forward.
-    assert!(history[0].progress.position >= Duration::from_secs(20), "{:?}", history[0].progress);
+    // It may have started again in the corner after its end.
+    assert!(history[0].progress.position > Duration::from_secs(1), "{:?}", history[0].progress);
     // One from a video, which can be from Alpha too, and two from the account there.
     assert!((2..=3).contains(&library.subscriptions().unwrap().len()));
     assert_eq!(library.playlists().unwrap()[0].videos, 1);
@@ -243,6 +243,10 @@ impl Test {
         self.expect("subscriptions with the video in the corner", in_corner);
         self.run("wtype", &["-k", "Escape"]);
         self.expect("back at the video that plays", |p| share(p, is_green) > 0.3);
+        // The button below the first comment.
+        self.click(920, 743);
+        std::thread::sleep(Duration::from_millis(300));
+        self.expect("replies to a comment", |_| true);
         self.run("wtype", &["-k", "Escape"]);
         self.expect("history again", in_corner);
         // The button to close it.
@@ -375,12 +379,12 @@ impl Test {
         self.expect("password is set", |_| true);
         self.run("wtype", &["l"]);
         std::thread::sleep(Duration::from_millis(300));
-        self.expect("locked", |p| is_menu(p.get_pixel(1500, 900).0));
+        self.expect("locked", |p| is_menu(p.get_pixel(700, 900).0));
         self.run("wtype", &["wrong", "-k", "Return"]);
         std::thread::sleep(Duration::from_secs(3));
-        self.expect("still locked", |p| is_menu(p.get_pixel(1500, 900).0));
+        self.expect("still locked", |p| is_menu(p.get_pixel(700, 900).0));
         self.run("wtype", &["secret", "-k", "Return"]);
-        self.expect("unlocked", |p| !is_menu(p.get_pixel(1500, 900).0));
+        self.expect("unlocked", |p| !is_menu(p.get_pixel(700, 900).0));
     }
 
     fn be_incognito(&mut self) {

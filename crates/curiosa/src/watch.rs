@@ -65,6 +65,8 @@ pub enum Message {
     PlaylistName(String),
     CreatePlaylist,
     MoreComments,
+    /// Shows or hides the replies to the comment with this ID.
+    Replies(String),
     Download,
 }
 
@@ -406,6 +408,7 @@ impl Watch {
                 }
                 self.refresh(core);
             }
+            Message::Replies(comment) => self.discussion.toggle(comment),
             Message::MoreComments => {
                 return self.discussion.more(self.id, &self.site, &self.video, core);
             }
@@ -505,6 +508,7 @@ impl Watch {
             | Message::PlaylistName(_)
             | Message::CreatePlaylist
             | Message::MoreComments
+            | Message::Replies(_)
             | Message::Download => {}
         }
     }

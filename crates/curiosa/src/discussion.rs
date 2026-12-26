@@ -1,5 +1,6 @@
 //! The comments on a video.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use curiosa_core::types::{Comment, CommentPage, Error, Features};
@@ -13,6 +14,8 @@ use crate::{Element, Message, look, words};
 #[derive(Default)]
 pub struct Discussion {
     comments: Comments,
+    /// The comments with visible replies, by ID.
+    open: HashSet<String>,
     state: State,
 }
 
@@ -62,15 +65,37 @@ impl Discussion {
         }
     }
 
+    /// Shows or hides the replies to a comment.
+    pub fn toggle(&mut self, comment: String) {
+        if !self.open.remove(&comment) {
+            self.open.insert(comment);
+        }
+    }
+
     /// `site` is its name.
     pub fn view<'a>(&'a self, site: &'a str) -> Element<'a> {
         let now = words::now();
         let threads = self.comments.threads().iter().map(|thread| {
-            let replies = thread
-                .replies
-                .iter()
+            let id = &thread.comment.id;
+            let open = self.open.contains(id);
+            let toggle = (!thread.replies.is_empty()).then(|| {
+                let words = match (open, thread.replies.len()) {
+                    (false, 1) => "Show 1 reply".into(),
+                    (false, count) => format!("Show {count} replies"),
+                    (true, 1) => "Hide the reply".into(),
+                    (true, _) => "Hide the replies".into(),
+                };
+                let press = crate::watch::Message::Replies(id.clone());
+                iced::widget::button(text(words).font(look::MEDIUM))
+                    .padding(padding::vertical(4))
+                    .style(look::link)
+                    .on_press(Message::Watch(press))
+            });
+            let replies = thread.replies.iter().filter(|_| open);
+            let replies = replies
                 .map(|reply| container(comment(reply, now)).padding(padding::left(28)).into());
-            column![comment(&thread.comment, now)].extend(replies).spacing(12).into()
+            let first = column![comment(&thread.comment, now), toggle];
+            column![first].extend(replies).spacing(12).into()
         });
         let threads = column(threads).spacing(12);
         let first = self.comments.threads().is_empty();
