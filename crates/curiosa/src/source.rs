@@ -20,6 +20,8 @@ pub trait Source: Send + Sync + 'static {
     fn home(&self, site: &str, cursor: Option<String>) -> Answer<VideoPage>;
     /// Searches a site.
     fn search(&self, site: &str, words: &str, cursor: Option<String>) -> Answer<VideoPage>;
+    /// The videos of a creator, newest first.
+    fn creator(&self, site: &str, id: &str, cursor: Option<String>) -> Answer<VideoPage>;
     /// Details and streams of a video, the best stream first.
     fn video(&self, site: &str, id: &str) -> Answer<Video>;
     /// Downloads a picture that the site named.
@@ -69,6 +71,11 @@ impl Source for Core {
             filters: vec![],
         };
         call!(self, site, UNKNOWN, |plugin| plugin.search(query, cursor))
+    }
+
+    fn creator(&self, site: &str, id: &str, cursor: Option<String>) -> Answer<VideoPage> {
+        let id = id.to_owned();
+        call!(self, site, UNKNOWN, |plugin| plugin.creator_videos(id, cursor))
     }
 
     fn video(&self, site: &str, id: &str) -> Answer<Video> {

@@ -173,6 +173,10 @@ impl Test {
         self.expect("needs a paid account", |p| p.get_pixel(100, 100).0 == [0; 3]);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("needs a paid account, with details", |p| p.get_pixel(100, 100).0 == [0; 3]);
+        // The second name below the title.
+        self.click(120, 747);
+        // Beta is red.
+        self.expect("videos of a creator", |p| has(p, is_red) && !has(p, is_blue));
     }
 
     fn close(&mut self) {

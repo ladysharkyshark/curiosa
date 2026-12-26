@@ -176,7 +176,7 @@ Done when: it can replace the two websites for everyday watching, without an acc
 A first, plain version exists since 2026-12-26: home, search and video pages of all sites together, and
 the player with a quality menu, speed and keys. The design is still to come, and so are:
 
-- Pages of creators, and comments. Both plugins offer them already.
+- Comments, and more than the videos of a creator. Both plugins offer them already.
 - Sorting and filtering of search results.
 - Keeping the screen on while a video plays.
 

@@ -1,4 +1,4 @@
-//! Videos from all sites: the start page, or search results.
+//! A list of videos: the start page, search results, or the videos of a creator.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -13,11 +13,21 @@ use crate::pictures::Pictures;
 use crate::source::Source;
 use crate::{Element, Message, words};
 
+/// What a list shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    /// What the sites show first.
+    Home,
+    /// What the sites find for these words.
+    Search(String),
+    /// The videos of a creator, who is on one site.
+    Creator { site: String, id: String, name: String },
+}
+
 /// Pages of all sites, mixed into one list.
 pub struct List {
     pub id: u64,
-    /// What to search for, or `None` for what the sites show first.
-    pub words: Option<String>,
+    pub what: What,
     sites: Vec<Site>,
     cards: Vec<Arc<Card>>,
     /// Sites repeat videos when new ones push them to the next page.
@@ -50,12 +60,16 @@ enum State {
 
 impl List {
     /// Starts to load the first page of every site.
-    pub fn new(id: u64, words: Option<String>, source: &dyn Source) -> (Self, Task<Message>) {
+    pub fn new(id: u64, what: What, source: &dyn Source) -> (Self, Task<Message>) {
+        let mut sites = source.sites();
+        if let What::Creator { site, .. } = &what {
+            sites.retain(|(id, _)| id == site);
+        }
         let site = |(id, name)| Site { id, name, cursor: None, state: State::More };
         let mut list = Self {
             id,
-            words,
-            sites: source.sites().into_iter().map(site).collect(),
+            what,
+            sites: sites.into_iter().map(site).collect(),
             cards: vec![],
             known: HashSet::new(),
             round: 0,
@@ -71,13 +85,13 @@ impl List {
     pub fn more(&mut self, source: &dyn Source) -> Task<Message> {
         self.round = self.cards.len();
         let ready = self.sites.iter_mut().filter(|site| matches!(site.state, State::More));
-        Task::batch(ready.map(|site| site.load(self.id, self.words.as_deref(), source)))
+        Task::batch(ready.map(|site| site.load(self.id, &self.what, source)))
     }
 
     /// Tries a site again that failed.
     pub fn retry(&mut self, site: &str, source: &dyn Source) -> Task<Message> {
         match self.sites.iter_mut().find(|other| other.id == site) {
-            Some(site) => site.load(self.id, self.words.as_deref(), source),
+            Some(site) => site.load(self.id, &self.what, source),
             None => Task::none(),
         }
     }
@@ -152,7 +166,12 @@ impl List {
         } else {
             text("").into()
         };
+        let title = match &self.what {
+            What::Creator { name, .. } => Some(text(name).size(22)),
+            _ => None,
+        };
         column![
+            title,
             column(failed(true)).spacing(8),
             card::grid(&self.cards, width, pictures),
             column(failed(false)).spacing(8),
@@ -175,10 +194,11 @@ impl List {
 }
 
 impl Site {
-    fn load(&mut self, list: u64, words: Option<&str>, source: &dyn Source) -> Task<Message> {
-        let page = match words {
-            Some(words) => source.search(&self.id, words, self.cursor.clone()),
-            None => source.home(&self.id, self.cursor.clone()),
+    fn load(&mut self, list: u64, what: &What, source: &dyn Source) -> Task<Message> {
+        let page = match what {
+            What::Home => source.home(&self.id, self.cursor.clone()),
+            What::Search(words) => source.search(&self.id, words, self.cursor.clone()),
+            What::Creator { id, .. } => source.creator(&self.id, id, self.cursor.clone()),
         };
         let id = self.id.clone();
         let task = Task::perform(page, move |result| {

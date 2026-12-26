@@ -21,7 +21,7 @@ use iced::widget::{
 use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, theme, window};
 
 use card::Card;
-use list::List;
+use list::{List, What};
 use pictures::Pictures;
 pub use source::{Answer, Source};
 use watch::{Sound, Watch};
@@ -83,6 +83,8 @@ enum Message {
     Typed(String),
     Submit,
     Search(String),
+    /// The site, ID and name of a creator.
+    Creator(String, String, String),
     /// Whether a site knows the address that was typed.
     Found(Option<(String, String)>),
     Home,
@@ -115,7 +117,7 @@ impl App {
             sound: Sound { volume: 1.0, muted: false },
             fullscreen: false,
         };
-        let task = if words.is_empty() { app.list(None) } else { app.search(words.into()) };
+        let task = if words.is_empty() { app.list(What::Home) } else { app.search(words.into()) };
         (app, task)
     }
 
@@ -144,8 +146,8 @@ impl App {
         operation::scroll_to(SCROLL, scrollable::AbsoluteOffset { x: 0.0, y }).chain(unfocus)
     }
 
-    fn list(&mut self, words: Option<String>) -> Task<Message> {
-        let (list, load) = List::new(self.id(), words, &*self.source);
+    fn list(&mut self, what: What) -> Task<Message> {
+        let (list, load) = List::new(self.id(), what, &*self.source);
         Task::batch([self.push(Page::List(list)), load])
     }
 
@@ -154,11 +156,11 @@ impl App {
         if words.contains("://") {
             if self.pages.is_empty() {
                 // Something has to be behind the video.
-                return Task::batch([self.list(None), Task::done(Message::Search(words))]);
+                return Task::batch([self.list(What::Home), Task::done(Message::Search(words))]);
             }
             return Task::perform(self.source.find(&words), Message::Found);
         }
-        self.list(Some(words))
+        self.list(What::Search(words))
     }
 
     fn open(
@@ -181,6 +183,9 @@ impl App {
                 }
             }
             Message::Search(words) => return self.search(words),
+            Message::Creator(site, id, name) => {
+                return self.list(What::Creator { site, id, name });
+            }
             Message::Found(Some((id, video))) => {
                 let site = self.source.sites().into_iter().find(|site| site.0 == id);
                 if let Some(site) = site {
@@ -194,7 +199,7 @@ impl App {
             Message::Home => {
                 self.typed.clear();
                 self.pages.clear();
-                return self.list(None);
+                return self.list(What::Home);
             }
             Message::Back => return self.back(),
             Message::Scrolled(y) => match self.pages.last_mut() {
@@ -276,7 +281,10 @@ impl App {
         let window = if self.fullscreen { self.set_fullscreen(false) } else { Task::none() };
         let y = match self.pages.last() {
             Some(Page::List(list)) => {
-                self.typed = list.words.clone().unwrap_or_default();
+                self.typed = match &list.what {
+                    What::Search(words) => words.clone(),
+                    _ => String::new(),
+                };
                 list.scroll
             }
             Some(Page::Watch(watch, _)) => watch.scroll,

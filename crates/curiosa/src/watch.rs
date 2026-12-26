@@ -301,19 +301,29 @@ impl Watch {
         .spacing(12);
         let Details::Ready(details) = &self.details else { return content.into() };
 
-        let words = |words: &'a str| {
+        let small = |words: &'a str, message| {
             button(text(words).size(13))
                 .padding([3, 8])
                 .style(button::secondary)
-                .on_press_with(move || crate::Message::Search(words.into()))
+                .on_press(message)
                 .into()
         };
-        if !details.performers.is_empty() {
-            let names = details.performers.iter().map(|creator| words(&creator.name));
-            content = content.push(row(names).spacing(6).wrap().vertical_spacing(6));
+        // The uploader is often one of the performers.
+        let uploader = details.item.creator.iter();
+        let others = details.performers.iter();
+        let others =
+            others.filter(|who| details.item.creator.as_ref().is_none_or(|c| c.id != who.id));
+        let mut people = uploader.chain(others).peekable();
+        if people.peek().is_some() {
+            let people = people.map(|who| {
+                let (site, id, name) = (self.site.clone(), who.id.clone(), who.name.clone());
+                small(&who.name, crate::Message::Creator(site, id, name))
+            });
+            content = content.push(row(people).spacing(6).wrap().vertical_spacing(6));
         }
         if !details.tags.is_empty() {
-            let tags = details.tags.iter().map(|tag| words(tag));
+            let tags = details.tags.iter();
+            let tags = tags.map(|tag| small(tag, crate::Message::Search(tag.clone())));
             content = content.push(row(tags).spacing(6).wrap().vertical_spacing(6));
         }
         if let Some(description) = &details.description {

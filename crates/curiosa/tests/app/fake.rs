@@ -54,7 +54,7 @@ fn item(site: &str, words: &str, number: usize) -> VideoItem {
         views: Some(1234 * number as u64),
         rating: Some(90),
         uploaded: None,
-        creator: Some(CreatorItem { id: "x".into(), name: "Somebody".into(), avatar: None }),
+        creator: Some(CreatorItem { id: "somebody".into(), name: "Somebody".into(), avatar: None }),
     }
 }
 
@@ -88,6 +88,11 @@ impl Source for Fake {
         after(site, Ok(VideoPage { items, next }))
     }
 
+    fn creator(&self, site: &str, id: &str, cursor: Option<String>) -> Answer<VideoPage> {
+        assert_eq!(id, "someone");
+        self.search(site, "creator", cursor)
+    }
+
     fn video(&self, site: &str, id: &str) -> Answer<Video> {
         let number = id.rsplit('-').next().unwrap().parse().unwrap();
         let stream = |file: &str, quality| Stream {
@@ -107,7 +112,11 @@ impl Source for Fake {
             item: item(site, "details", number),
             url: format!("https://{site}.test/video/{id}"),
             description: Some("What the uploader wrote.".into()),
-            performers: vec![CreatorItem { id: "x".into(), name: "Someone".into(), avatar: None }],
+            performers: vec![CreatorItem {
+                id: "someone".into(),
+                name: "Someone".into(),
+                avatar: None,
+            }],
             tags: (0..30).map(|number| format!("tag {number}")).collect(),
             related: (100..108).map(|number| item(site, "related", number)).collect(),
             media: match number {
