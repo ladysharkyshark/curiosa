@@ -8,10 +8,11 @@
 
 use std::fmt::Debug;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use curiosa_core::types::{Features, Protocol, Query, Sort, Stream, VideoPage};
 use curiosa_core::{Core, Plugin};
+use futures_util::StreamExt;
 
 async fn step<T, E: Debug>(
     name: &str,
@@ -41,6 +42,7 @@ async fn start(stream: &Stream) -> Result<String, String> {
     let client = wreq::Client::builder()
         .user_agent("GStreamer souphttpsrc")
         .redirect(wreq::redirect::Policy::limited(5))
+        .timeout(Duration::from_secs(10))
         .build()
         .map_err(error)?;
     let mut request = client.get(&stream.url).header("Range", "bytes=0-4095");
@@ -52,7 +54,13 @@ async fn start(stream: &Stream) -> Result<String, String> {
     if !status.is_success() {
         return Err(status.to_string());
     }
-    let start = response.bytes().await.map_err(error)?;
+    // Some servers ignore the range and send everything, so this doesn't wait for the end.
+    let start = response
+        .bytes_stream()
+        .next()
+        .await
+        .unwrap_or_else(|| Ok(Default::default()))
+        .map_err(error)?;
     let fine = match stream.protocol {
         Protocol::Hls => start.starts_with(b"#EXTM3U"),
         Protocol::File => start.get(4..8) == Some(b"ftyp"),

@@ -1,5 +1,6 @@
 //! xHamster.
 
+mod comment;
 mod creator;
 mod list;
 mod scramble;
@@ -93,13 +94,8 @@ impl Plugin for XHamster {
         Ok(VideoPage { items, next: more.then(|| (number + 1).to_string()) })
     }
 
-    async fn comments(video: String, _: Option<String>) -> Result<CommentPage> {
-        if !is_id(&video) {
-            return Err(Error::NotFound);
-        }
-        // How to get the other pages is not known yet.
-        let items = video::comments(&page(&format!("{SITE}/videos/{video}")).await?)?;
-        Ok(CommentPage { items, next: None })
+    async fn comments(video: String, cursor: Option<String>) -> Result<CommentPage> {
+        comment::comments(&video, cursor.as_deref()).await
     }
 
     async fn video(id: String) -> Result<Video> {

@@ -153,6 +153,8 @@ interface http {
         body: list<u8>,
     }
     send: async func(request: request) -> result<response, request-error>;
+    /// Sets a cookie for the rest of this call, like a script on the site would.
+    set-cookie: func(url: string, name: string, value: string) -> result<_, request-error>;
 }
 
 interface host {

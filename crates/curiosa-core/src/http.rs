@@ -38,6 +38,21 @@ pub struct Request {
 #[derive(Clone, Default)]
 pub struct Cookies(Arc<Jar>);
 
+impl Cookies {
+    /// Sets a cookie for all of the address's host.
+    pub(crate) fn set(&self, url: &Url, name: &str, value: &str) -> Result<(), RequestError> {
+        // Anything else could add attributes, such as the domain.
+        let fine = |text: &str| {
+            text.bytes().all(|byte| byte.is_ascii_graphic() && !b"\",;\\=".contains(&byte))
+        };
+        if name.is_empty() || !fine(name) || !fine(value) {
+            return Err(RequestError::NotAllowed("this cookie".into()));
+        }
+        self.0.add(format!("{name}={value}; Path=/; Secure").as_str(), url.as_str());
+        Ok(())
+    }
+}
+
 impl fmt::Debug for Cookies {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Cookies")

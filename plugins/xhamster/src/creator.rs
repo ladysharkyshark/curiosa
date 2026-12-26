@@ -1,7 +1,7 @@
 use curiosa_plugin::*;
 use serde_json::Value;
 
-use crate::list::{creator_id, number, text};
+use crate::list::{creator_id, number, plain, text};
 use crate::{SITE, page};
 
 fn check(id: &str) -> Result<String> {
@@ -42,22 +42,6 @@ fn read(id: String, url: String, page: &Value) -> Result<Creator> {
         videos: number(videos),
         subscribers: number(&buttons["subscribeButtonProps"]["subscribers"]),
     })
-}
-
-/// Text from simple HTML, which only has line breaks and escaped characters.
-fn plain(html: &str) -> String {
-    let mut text = String::new();
-    for (index, part) in html.split('<').enumerate() {
-        // Everything but the first part starts inside of a tag.
-        let (tag, rest) =
-            if index == 0 { ("", part) } else { part.split_once('>').unwrap_or((part, "")) };
-        if tag.starts_with("br") {
-            text.push('\n');
-        }
-        text += rest;
-    }
-    let escaped = [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#039;", "'"), ("&amp;", "&")];
-    escaped.into_iter().fold(text, |text, (from, to)| text.replace(from, to))
 }
 
 #[cfg(test)]

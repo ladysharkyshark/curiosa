@@ -11,6 +11,22 @@ pub fn number<T: TryFrom<u64>>(value: &Value) -> Option<T> {
     value.as_u64()?.try_into().ok()
 }
 
+/// Text from simple HTML, which only has line breaks and escaped characters.
+pub fn plain(html: &str) -> String {
+    let mut text = String::new();
+    for (index, part) in html.split('<').enumerate() {
+        // Everything but the first part starts inside of a tag.
+        let (tag, rest) =
+            if index == 0 { ("", part) } else { part.split_once('>').unwrap_or((part, "")) };
+        if tag.starts_with("br") {
+            text.push('\n');
+        }
+        text += rest;
+    }
+    let escaped = [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#039;", "'"), ("&amp;", "&")];
+    escaped.into_iter().fold(text, |text, (from, to)| text.replace(from, to))
+}
+
 /// The videos on a page with a list, and whether another page follows.
 ///
 /// When a search finds nothing, the site shows unrelated videos. Nothing on the page tells them from

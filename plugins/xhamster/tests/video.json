@@ -92,36 +92,6 @@
    }
   }
  },
- "commentsComponent": {
-  "commentsList": {
-   "items": [
-    {
-     "id": "1f98bacfdc5c73e75a74dc63",
-     "text": "Sample text.",
-     "replyToId": null,
-     "created": 1721321945,
-     "likes": 5,
-     "author": {
-      "name": "Sample User 2"
-     }
-    },
-    {
-     "id": "7c4e2843488f65637a363337",
-     "text": "A reply.",
-     "replyToId": "1f98bacfdc5c73e75a74dc63",
-     "created": 1726416852,
-     "likes": 7,
-     "author": {
-      "name": "Sample User 3"
-     }
-    }
-   ],
-   "counters": {
-    "total": 22,
-    "pages": 2
-   }
-  }
- },
  "xplayerSettings": {
   "sources": {
    "standard": {

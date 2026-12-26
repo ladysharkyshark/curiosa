@@ -97,32 +97,6 @@ pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
     })
 }
 
-/// The first page of them. Replies are in the same list.
-pub fn comments(page: &Value) -> Result<Vec<Comment>> {
-    let Some(items) = page["commentsComponent"]["commentsList"]["items"].as_array() else {
-        let threads = &page["commentsThreadsComponent"];
-        return if page["videoEntity"]["isCommentsDisabled"] == true || threads["total"] == 0 {
-            Ok(vec![])
-        } else if threads.is_object() {
-            // A newer kind of page, which loads them later. How is not known yet.
-            Err(Error::Unsupported)
-        } else {
-            Err(Error::SiteChanged("no comments".into()))
-        };
-    };
-    let read = |item: &Value| {
-        Some(Comment {
-            id: text(&item["id"])?,
-            parent: text(&item["replyToId"]),
-            author: text(&item["author"]["name"]).unwrap_or_default(),
-            text: text(&item["text"])?,
-            posted: item["created"].as_u64(),
-            likes: item["likes"].as_i64().and_then(|likes| likes.try_into().ok()),
-        })
-    };
-    Ok(items.iter().filter_map(read).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -147,18 +121,6 @@ mod tests {
         assert!(streams.iter().any(|stream| stream.quality == Quality::Adaptive
             && stream.codec == Some(Codec::Av1)
             && stream.protocol == Protocol::Hls));
-
-        let comments = comments(&page).unwrap();
-        assert_eq!((comments[0].author.as_str(), comments[0].likes), ("Sample User 2", Some(5)));
-        assert_eq!(comments[1].parent.as_ref(), Some(&comments[0].id));
-    }
-
-    #[test]
-    fn says_when_comments_cannot_be_read() {
-        let page = |total: u32| json!({ "commentsThreadsComponent": { "total": total } });
-        assert_eq!(comments(&page(0)), Ok(vec![]));
-        assert_eq!(comments(&page(2)), Err(Error::Unsupported));
-        assert!(matches!(comments(&json!({})), Err(Error::SiteChanged(_))));
     }
 
     #[test]

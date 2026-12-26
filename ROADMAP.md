@@ -153,8 +153,7 @@ How it is built:
 - A plugin describes itself with a function, so there is no separate manifest to keep in step. The
   repos of step 6 can generate theirs from it.
 - One call gets a video's details and streams, because both sites have them on the same page.
-- Some sites have quirks that the plugins can't hide. xHamster shows unrelated videos when a search finds
-  nothing, and on some videos its comments are loaded in a way that we don't know yet.
+- xHamster shows unrelated videos when a search finds nothing, and nothing on the page says so.
 - Every call runs in a new instance without cookies, so that a plugin can't leak or mix up anything
   between calls. Accounts (step 6) will need an exception for imported cookies.
 - Search covers every section of a site at once, and the app doesn't show that they exist.

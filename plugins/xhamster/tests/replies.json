@@ -1,0 +1,34 @@
+{
+ "replies": [
+  {
+   "id": "a1",
+   "text": "First",
+   "replyToId": "aa",
+   "threadRootId": "aa",
+   "created": 1700000000,
+   "likes": null,
+   "status": "public",
+   "isDeleted": false,
+   "author": {
+    "name": "Sample User"
+   }
+  },
+  {
+   "id": "a2",
+   "text": "Second",
+   "replyToId": "a1",
+   "threadRootId": "aa",
+   "created": 1700000000,
+   "likes": null,
+   "status": "public",
+   "isDeleted": false,
+   "author": {
+    "name": "Sample User"
+   }
+  }
+ ],
+ "extras": {
+  "hasMore": true,
+  "total": 20
+ }
+}

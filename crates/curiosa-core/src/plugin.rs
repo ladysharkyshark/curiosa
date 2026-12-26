@@ -386,7 +386,11 @@ impl ResourceLimiter for State {
 }
 
 impl wit::types::Host for State {}
-impl wit::http::Host for State {}
+impl wit::http::Host for State {
+    fn set_cookie(&mut self, url: String, name: String, value: String) -> Result<(), RequestError> {
+        self.cookies.set(&self.hosts.check(&url)?, &name, &value)
+    }
+}
 
 impl<T: Send> wit::http::HostWithStore<T> for State {
     async fn send(

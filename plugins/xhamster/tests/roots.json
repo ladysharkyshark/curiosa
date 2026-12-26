@@ -1,0 +1,90 @@
+{
+ "roots": [
+  {
+   "id": "aa",
+   "text": "It&#039;s nice",
+   "replyToId": null,
+   "threadRootId": null,
+   "created": 1700000000,
+   "likes": 5,
+   "status": "public",
+   "isDeleted": false,
+   "author": {
+    "name": "Sample User"
+   }
+  },
+  {
+   "id": "bb",
+   "text": "Two",
+   "replyToId": null,
+   "threadRootId": null,
+   "created": 1700000000,
+   "likes": null,
+   "status": "public",
+   "isDeleted": false,
+   "author": {
+    "name": "Sample User"
+   }
+  },
+  {
+   "id": "cc",
+   "text": "Three",
+   "replyToId": null,
+   "threadRootId": null,
+   "created": 1700000000,
+   "likes": null,
+   "status": "public",
+   "isDeleted": false,
+   "author": {
+    "name": "Sample User"
+   }
+  }
+ ],
+ "extras": {
+  "total": 91,
+  "commentsTotal": 132,
+  "paging": {
+   "active": 1,
+   "maxPages": 5
+  },
+  "previews": {
+   "aa": {
+    "preview": {
+     "id": "a1",
+     "text": "First",
+     "replyToId": "aa",
+     "threadRootId": "aa",
+     "created": 1700000000,
+     "likes": null,
+     "status": "public",
+     "isDeleted": false,
+     "author": {
+      "name": "Sample User"
+     }
+    },
+    "total": 20
+   },
+   "bb": {
+    "preview": {
+     "id": "b1",
+     "text": "Only",
+     "replyToId": "bb",
+     "threadRootId": "bb",
+     "created": 1700000000,
+     "likes": null,
+     "status": "public",
+     "isDeleted": false,
+     "author": {
+      "name": "Sample User"
+     }
+    },
+    "total": 1
+   },
+   "cc": {
+    "preview": null,
+    "total": 0
+   }
+  },
+  "sort": "popular"
+ }
+}

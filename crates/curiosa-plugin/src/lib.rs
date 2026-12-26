@@ -215,6 +215,13 @@ impl Request {
         self
     }
 
+    /// A request that sends JSON.
+    pub fn post_json(url: impl Into<String>, json: &serde_json::Value) -> Self {
+        let body = json.to_string().into_bytes();
+        Self { method: Method::Post, url: url.into(), headers: vec![], body }
+            .header("Content-Type", "application/json")
+    }
+
     /// Sends it, and turns a status that isn't a success into an error.
     pub async fn send(self) -> Result<Response> {
         let response = self.send_any().await?;
@@ -231,6 +238,12 @@ impl Request {
     pub async fn send_any(self) -> Result<Response> {
         Ok(http::send(self).await?)
     }
+}
+
+/// Sets a cookie for a site until this call ends, for sites whose scripts do that. The app takes care
+/// of the cookies in answers itself.
+pub fn set_cookie(url: &str, name: &str, value: &str) -> Result<()> {
+    Ok(http::set_cookie(url, name, value)?)
 }
 
 /// Encodes text for the part of an address after the `?`.

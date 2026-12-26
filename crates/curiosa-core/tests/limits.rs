@@ -133,10 +133,13 @@ async fn cannot_send_data_away_in_other_addresses() {
 }
 
 #[tokio::test]
-async fn cannot_touch_cookies() {
+async fn can_only_set_its_own_cookies() {
     let (plugin, _) = load().await;
     assert!(not_allowed(search(&plugin, "cookie").await));
     assert_eq!(title(&plugin, "headers").await, "X-Other");
+    assert!(search(&plugin, "set cookie").await.is_ok());
+    assert!(not_allowed(search(&plugin, "set cookie elsewhere").await));
+    assert!(not_allowed(search(&plugin, "set cookie attribute").await));
 }
 
 #[tokio::test]
