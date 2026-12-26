@@ -48,6 +48,7 @@ pub fn view(app: &App, small: bool) -> Element<'_> {
         place(Icon::Subscriptions, "Subscriptions", Place::Subscriptions),
         place(Icon::Playlists, "Playlists", Place::Playlists),
         place(Icon::History, "History", Place::History),
+        place(Icon::Downloads, "Downloads", Place::Downloads),
         search,
         back,
         space::vertical(),

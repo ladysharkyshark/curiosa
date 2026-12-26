@@ -5,6 +5,7 @@
 mod card;
 mod controls;
 mod discussion;
+mod downloads;
 mod filters;
 mod history;
 mod list;
@@ -33,6 +34,7 @@ use iced::widget::{
 use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, theme, window};
 
 use card::Names;
+use downloads::Downloads;
 use history::History;
 use list::List;
 use lock::Lock;
@@ -122,6 +124,7 @@ enum Page {
     Subscriptions(Box<Subscriptions>),
     Playlists(Box<Playlists>),
     History(Box<History>),
+    Downloads(Box<Downloads>),
     Settings(Box<Settings>),
 }
 
@@ -133,6 +136,7 @@ impl Page {
             Self::Subscriptions(page) => &mut page.scroll,
             Self::Playlists(page) => &mut page.scroll,
             Self::History(page) => &mut page.scroll,
+            Self::Downloads(page) => &mut page.scroll,
             Self::Settings(page) => &mut page.scroll,
         }
     }
@@ -145,6 +149,7 @@ impl Page {
             Self::Subscriptions(_) => Some(Place::Subscriptions),
             Self::Playlists(_) => Some(Place::Playlists),
             Self::History(_) => Some(Place::History),
+            Self::Downloads(_) => Some(Place::Downloads),
             Self::Settings(_) => Some(Place::Settings),
         }
     }
@@ -162,6 +167,7 @@ enum Place {
     Subscriptions,
     Playlists,
     History,
+    Downloads,
     Settings,
 }
 
@@ -195,6 +201,8 @@ enum Message {
     Subscribe(SiteCreator, bool),
     Open(Arc<SiteVideo>),
     /// Plays the playlist that is open.
+    /// The videos of the playlist that is visible.
+    DownloadAll,
     PlayAll {
         shuffled: bool,
     },
@@ -210,6 +218,9 @@ enum Message {
     Subscriptions(subscriptions::Message),
     Playlists(playlists::Message),
     History(history::Message),
+    Downloads(downloads::Message),
+    /// Something about the downloads changed.
+    DownloadsChanged,
     Settings(settings::Message),
     Lock(lock::Message),
     /// Whether the window is in use.
@@ -256,7 +267,13 @@ impl App {
         let page = if words.is_empty() { app.list(What::Home) } else { app.search(words.into()) };
         let check = app.check(CHECK);
         let lock = app.lock();
-        (app, Task::batch([page, check, lock]))
+        // For as long as the app runs.
+        let run = Task::future(app.core.run_downloads()).discard();
+        let changes = futures::stream::unfold(app.core.download_changes(), |mut changes| async {
+            changes.next().await;
+            Some((Message::DownloadsChanged, changes))
+        });
+        (app, Task::batch([page, check, lock, run, Task::stream(changes)]))
     }
 
     fn id(&mut self) -> u64 {
@@ -329,6 +346,7 @@ impl App {
     ) -> Task<Message> {
         let (mut watch, load) = Watch::new(self.id(), site, &video, item, &self.core);
         watch.has_next = !self.queue.is_empty();
+        watch.play_file(self.sound);
         Task::batch([self.push(Page::Watch(Box::new(watch), video)), load])
     }
 
@@ -360,6 +378,7 @@ impl App {
             Place::Subscriptions => Page::Subscriptions(Box::default()),
             Place::Playlists => Page::Playlists(Box::new(Playlists::new(library))),
             Place::History => Page::History(Box::default()),
+            Place::Downloads => Page::Downloads(Box::default()),
             Place::Settings => Page::Settings(Box::default()),
         };
         let task = self.push(page);
@@ -375,10 +394,11 @@ impl App {
         let library = self.core.library();
         match self.pages.last_mut() {
             Some(Page::List(list)) => list.refresh(library),
-            Some(Page::Watch(watch, _)) => watch.refresh(),
+            Some(Page::Watch(watch, _)) => watch.refresh(&self.core),
             Some(Page::Subscriptions(page)) => page.refresh(library),
             Some(Page::Playlists(page)) => page.refresh(library),
             Some(Page::History(page)) => page.refresh(library),
+            Some(Page::Downloads(page)) => page.refresh(&self.core),
             Some(Page::Settings(_)) | None => {}
         }
     }
@@ -511,6 +531,16 @@ impl App {
                     return self.next();
                 }
             }
+            Message::DownloadAll => {
+                if let Some(Page::Playlists(page)) = self.pages.last_mut() {
+                    let folder = downloads::usual_folder();
+                    // The first one also comes first in the queue.
+                    for video in page.videos(self.core.library()) {
+                        watch::log_problem(self.core.download(&video, &folder));
+                    }
+                }
+                return self.go(Place::Downloads);
+            }
             Message::Next => return self.next(),
             Message::Details(id, result) => {
                 let sound = self.sound;
@@ -555,6 +585,16 @@ impl App {
                     page.update(message, self.core.library());
                 }
             }
+            Message::Downloads(message) => {
+                if let Some(Page::Downloads(page)) = self.pages.last_mut() {
+                    page.update(message, &self.core);
+                }
+            }
+            Message::DownloadsChanged => match self.pages.last_mut() {
+                Some(Page::Downloads(page)) => page.refresh(&self.core),
+                Some(Page::Watch(watch, _)) => watch.refresh_download(&self.core),
+                _ => {}
+            },
             Message::Settings(message) => {
                 if let Some(Page::Settings(page)) = self.pages.last_mut() {
                     let task = page.update(message, self.core.library());
@@ -709,7 +749,7 @@ impl App {
     /// Loads the visible video again. Lists stay as they are.
     fn reload(&mut self) -> Task<Message> {
         match self.pages.last_mut() {
-            Some(Page::Watch(watch, video)) => watch.reload(video, &self.core),
+            Some(Page::Watch(watch, video)) => watch.reload(video, self.sound, &self.core),
             _ => Task::none(),
         }
     }
@@ -798,6 +838,7 @@ impl App {
             Key::Character("c") => watch::Message::ToggleSubtitles,
             Key::Character("q") => watch::Message::ToggleMenu,
             Key::Character("p") => watch::Message::TogglePlaylists,
+            Key::Character("d") => watch::Message::Download,
             _ => return Task::none(),
         };
         self.watch(message)
@@ -887,6 +928,7 @@ impl App {
                     page.view(width, !self.core.library().incognito(), names, pictures)
                 }
                 Some(Page::History(page)) => page.view(names, pictures),
+                Some(Page::Downloads(page)) => page.view(names, pictures),
                 Some(Page::Settings(page)) => page.view(width, &self.core),
                 None => text("").into(),
             };

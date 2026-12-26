@@ -1,13 +1,14 @@
 //! The page with the settings.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use curiosa_core::{Core, Library, LibraryError, PlaylistId};
 use iced::widget::{button, column, container, operation, pick_list, row, space, text, text_input};
 use iced::{Border, Center, Fill, Task, Theme, border, padding};
 use rfd::AsyncFileDialog;
 
-use crate::{Element, lock, look, watch};
+use crate::{Element, downloads, lock, look, watch};
 
 /// Narrower pages have everything below each other.
 const TWO_COLUMNS: f32 = 760.0;
@@ -16,7 +17,7 @@ const PASSWORD: &str = "new password";
 /// The key of this app's own setting in the library.
 const START_INCOGNITO: &str = "start_incognito";
 
-const KEYS: [(&str, &str); 16] = [
+const KEYS: [(&str, &str); 17] = [
     ("Space", "Play or pause"),
     ("← →", "Back or forward 10 seconds"),
     ("↑ ↓", "Volume"),
@@ -29,6 +30,7 @@ const KEYS: [(&str, &str); 16] = [
     ("/", "Search"),
     ("S", "Subscribe"),
     ("P", "Add to a playlist"),
+    ("D", "Download"),
     ("I", "Go or leave incognito"),
     ("L", "Lock"),
     ("Esc", "Back"),
@@ -51,6 +53,11 @@ pub enum Message {
     LockChanged(Result<(), String>),
     LockAway(bool),
     MaxHeight(Limit),
+    DownloadHeight(Limit),
+    AtOnce(usize),
+    /// Asks for the folder of the downloads.
+    AskFolder,
+    Folder(Option<PathBuf>),
     Export,
     Import,
     /// What to tell afterwards.
@@ -146,6 +153,24 @@ impl Settings {
                 watch::log_problem(lock::set_away(library, away));
             }
             Message::MaxHeight(limit) => change(&|settings| settings.max_height = limit.0),
+            Message::DownloadHeight(limit) => {
+                change(&|settings| settings.download_height = limit.0)
+            }
+            Message::AtOnce(count) => change(&|settings| settings.downloads_at_once = count),
+            Message::AskFolder => {
+                let ask = async {
+                    let folder = AsyncFileDialog::new().pick_folder().await?;
+                    Some(folder.path().to_owned())
+                };
+                return Task::perform(ask, |folder| {
+                    crate::Message::Settings(Message::Folder(folder))
+                });
+            }
+            // Nobody chose one.
+            Message::Folder(None) => {}
+            Message::Folder(folder) => {
+                change(&|settings| settings.download_folder.clone_from(&folder));
+            }
             Message::Export => return done(export(library.clone())),
             Message::Import => return done(import(library.clone())),
             // Nobody chose a file.
@@ -197,7 +222,7 @@ impl Settings {
         let content = match self.tab {
             Tab::Sites => sites(core),
             Tab::Privacy => self.privacy(width, core.library()),
-            Tab::Keys => playback(width, core.library()),
+            Tab::Keys => playback(width, core),
         };
         column![look::heading("Settings", 30.0), row(tabs).spacing(28), incognito, content]
             .spacing(14)
@@ -384,17 +409,39 @@ impl fmt::Display for Limit {
     }
 }
 
-fn playback<'a>(width: f32, library: &Library) -> Element<'a> {
+fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
+    let settings = core.library().settings();
     let limits = [None, Some(2160), Some(1440), Some(1080), Some(720), Some(480)].map(Limit);
-    let limit = Limit(library.settings().max_height);
-    let limit = pick_list(limits, Some(limit), |limit| message(Message::MaxHeight(limit)))
-        .font(look::BOLD)
-        .padding([10, 14])
-        .style(look::choices)
-        .menu_style(look::menu);
+    let limit = |now, choose: fn(Limit) -> Message| {
+        pick_list(limits, Some(Limit(now)), move |limit| message(choose(limit)))
+            .font(look::BOLD)
+            .padding([10, 14])
+            .style(look::choices)
+            .menu_style(look::menu)
+    };
+    let at_once = pick_list([1, 2, 3, 4], Some(settings.downloads_at_once), |count| {
+        message(Message::AtOnce(count))
+    });
+    let at_once =
+        at_once.font(look::BOLD).padding([10, 14]).style(look::choices).menu_style(look::menu);
+    let folder = look::filled("Change", look::MEDIUM)
+        .style(look::secondary)
+        .on_press(message(Message::AskFolder));
     let playback = column![
         look::heading("Playback", 22.0),
-        setting("Quality", "Automatic follows your connection where the site can do that", limit,),
+        setting(
+            "Quality",
+            "Automatic follows your connection where the site can do that",
+            limit(settings.max_height, Message::MaxHeight),
+        ),
+        container(look::heading("Downloads", 22.0)).padding(padding::top(14)),
+        setting("Folder", downloads::folder(core).display().to_string(), folder),
+        setting(
+            "Quality",
+            "Automatic takes the best that there is",
+            limit(settings.download_height, Message::DownloadHeight),
+        ),
+        setting("At the same time", "Downloads that run together", at_once),
     ];
     let keys = KEYS.iter().map(|(key, what)| {
         let key = container(text(*key).font(look::BOLD)).center_x(70).center_y(30);
@@ -404,7 +451,11 @@ fn playback<'a>(width: f32, library: &Library) -> Element<'a> {
     columns(width, playback.into(), keys.into())
 }
 
-fn setting<'a>(title: &'a str, details: &'a str, control: impl Into<Element<'a>>) -> Element<'a> {
+fn setting<'a>(
+    title: &'a str,
+    details: impl text::IntoFragment<'a>,
+    control: impl Into<Element<'a>>,
+) -> Element<'a> {
     let about =
         column![text(title).size(17).font(look::BOLD), text(details).style(text::secondary),];
     row![about.width(Fill), control.into()].spacing(20).align_y(Center).padding([12, 0]).into()

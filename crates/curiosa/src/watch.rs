@@ -1,14 +1,15 @@
 //! The page of a video, with the player.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use curiosa_core::types::{self, Stream, VideoItem};
 use curiosa_core::{
-    CallError, Core, Library, LibraryError, Playlist, PlaylistId, SiteCreator, SiteVideo,
-    best_stream,
+    CallError, Core, DownloadState, Library, LibraryError, Playlist, PlaylistId, SiteCreator,
+    SiteVideo, best_stream,
 };
-use curiosa_video::{Event, State, Video};
+use curiosa_video::{Event, State, Video, VideoBuilder};
 use iced::widget::{column, container, row, space, text, text_input};
 use iced::{Center, Fill, Subscription, Task, padding, task};
 
@@ -16,7 +17,7 @@ use crate::card::{self, Names};
 use crate::discussion::Discussion;
 use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, PADDING, list, words};
+use crate::{Element, PADDING, downloads, list, words};
 
 /// How far the video moves before the library remembers it. Closing the page does that too.
 const SAVE: Duration = Duration::from_secs(5);
@@ -52,8 +53,8 @@ pub enum Message {
     Speed(f64),
     /// One step slower or faster.
     ChangeSpeed(isize),
-    /// The index of a stream.
-    Quality(usize),
+    /// The index of a stream, or `None` for the downloaded file.
+    Quality(Option<usize>),
     /// The ID of a track.
     Subtitles(Option<String>),
     ToggleSubtitles,
@@ -64,6 +65,7 @@ pub enum Message {
     PlaylistName(String),
     CreatePlaylist,
     MoreComments,
+    Download,
 }
 
 pub struct Watch {
@@ -92,6 +94,10 @@ pub struct Watch {
     /// Whether someone follows the creator.
     pub subscribed: bool,
     playlists: Option<Playlists>,
+    /// What the download of this video does, if there is one.
+    download: Option<DownloadState>,
+    /// The finished download.
+    pub file: Option<PathBuf>,
     pub discussion: Discussion,
     /// Whether another video follows this one.
     pub has_next: bool,
@@ -115,7 +121,8 @@ pub enum Details {
 
 pub struct Player {
     pub video: Video,
-    pub stream: usize,
+    /// The index, or `None` for the downloaded file.
+    pub stream: Option<usize>,
     /// Whether there was a picture.
     worked: bool,
 }
@@ -129,7 +136,7 @@ impl Watch {
         core: &Core,
     ) -> (Self, Task<crate::Message>) {
         let (details, task) = load(id, &site.0, video, core);
-        let watch = Self {
+        let mut watch = Self {
             id,
             scroll: 0.0,
             library: core.library().clone(),
@@ -148,19 +155,24 @@ impl Watch {
             carried: None,
             subscribed: false,
             playlists: None,
+            download: None,
+            file: None,
             discussion: Discussion::default(),
             has_next: false,
         };
+        watch.refresh(core);
         (watch, task)
     }
 
     /// Loads everything again, because the addresses of the streams expire. It continues where it
     /// was.
-    pub fn reload(&mut self, video: &str, core: &Core) -> Task<crate::Message> {
+    pub fn reload(&mut self, video: &str, sound: Sound, core: &Core) -> Task<crate::Message> {
         self.stop();
         self.problem = None;
         let (details, task) = load(self.id, &self.site, video, core);
         self.details = details;
+        self.refresh(core);
+        self.play_file(sound);
         task
     }
 
@@ -204,27 +216,45 @@ impl Watch {
             .map(|item| Arc::new(SiteVideo { site: self.site.clone(), item: item.clone() }));
         self.related = related.collect();
         self.item = Some(details.item.clone());
-        let mut stream = 0;
-        if let Ok(media) = &details.media {
-            let item = VideoItem { id: self.video.clone(), ..details.item.clone() };
-            match self.library.open_video(&SiteVideo { site: self.site.clone(), item }) {
-                // After going back to this page, it already has a position.
-                Ok(Some(position)) if self.position.is_zero() => {
-                    self.position = position;
-                    self.carried = Some(position);
-                }
-                Ok(_) => {}
-                Err(error) => log::warn!("{error}"),
-            }
-            stream = best_stream(&media.streams, self.library.settings().max_height);
-        }
+        let stream = details
+            .media
+            .as_ref()
+            .map_or(0, |media| best_stream(&media.streams, self.library.settings().max_height));
+        let plays = details.media.is_ok();
         self.details = Details::Ready(details);
-        self.refresh();
-        self.play(stream, sound);
+        self.refresh(core);
+        if self.player.is_none() {
+            self.play_file(sound);
+        }
+        // There is no file, or it didn't work.
+        if self.player.is_none() && plays {
+            self.open_in_library();
+            self.play(Some(stream), sound);
+        }
         if self.discussion.is_new() {
             return self.discussion.more(self.id, &self.site, &self.video, core);
         }
         Task::none()
+    }
+
+    /// Plays the downloaded file, if there is one. That doesn't need the site.
+    pub fn play_file(&mut self, sound: Sound) {
+        if self.file.is_some() && self.problem.is_none() {
+            self.open_in_library();
+            self.play(None, sound);
+        }
+    }
+
+    /// Adds it to the history, and finds out where to carry on.
+    fn open_in_library(&mut self) {
+        let Some(video) = self.as_item() else { return };
+        // After going back to this page, it already has a position.
+        if let Some(position) = log_problem(self.library.open_video(&video)).flatten()
+            && self.position.is_zero()
+        {
+            self.position = position;
+            self.carried = Some(position);
+        }
     }
 
     pub fn is_playing(&self) -> bool {
@@ -239,7 +269,8 @@ impl Watch {
     }
 
     /// Asks the library about the creator and the playlists.
-    pub fn refresh(&mut self) {
+    pub fn refresh(&mut self, core: &Core) {
+        self.refresh_download(core);
         let subscribed = self
             .creator()
             .map(|creator| self.library.is_subscribed(&creator.site, &creator.item.id));
@@ -250,6 +281,16 @@ impl Watch {
             playlists.all = all;
             playlists.chosen = chosen.unwrap_or_default();
         }
+    }
+
+    pub fn refresh_download(&mut self, core: &Core) {
+        let all = log_problem(core.downloads()).unwrap_or_default().into_iter();
+        let mut same = all.filter(|download| {
+            download.video.site == self.site && download.video.item.id == self.video
+        });
+        self.download = same.next().map(|download| download.state);
+        let file = self.as_item().map(|video| self.library.downloaded(&video));
+        self.file = log_problem(file.transpose()).flatten().flatten();
     }
 
     pub fn creator(&self) -> Option<SiteCreator> {
@@ -278,23 +319,20 @@ impl Watch {
         }
     }
 
-    fn play(&mut self, index: usize, sound: Sound) {
+    /// Plays a stream, or the downloaded file.
+    fn play(&mut self, stream: Option<usize>, sound: Sound) {
         let speed = self.player.as_ref().map(|player| player.video.speed());
         // The old one has to stop first.
         self.stop();
         self.problem = None;
-        let Details::Ready(details) = &self.details else { return };
-        let Ok(media) = &details.media else { return };
-        let Some(stream) = media.streams.get(index) else { return };
-
-        let mut builder = Video::builder(&stream.url);
-        for header in &stream.headers {
-            builder = builder.header(&header.name, &header.value);
-        }
-        // The video crate takes one file.
-        if let Some(subtitle) = media.subtitles.first() {
-            builder = builder.subtitles(&subtitle.url);
-        }
+        let builder = match stream {
+            Some(index) => self.stream(index),
+            None => self.file.as_ref().and_then(|file| {
+                let uri = gstreamer::glib::filename_to_uri(file, None).ok()?;
+                Some(Video::builder(&uri))
+            }),
+        };
+        let Some(builder) = builder else { return };
         let video = match builder.build() {
             Ok(video) => video,
             Err(error) => {
@@ -311,7 +349,22 @@ impl Watch {
             video.seek(self.position);
         }
         video.play();
-        self.player = Some(Player { video, stream: index, worked: false });
+        self.player = Some(Player { video, stream, worked: false });
+    }
+
+    fn stream(&self, index: usize) -> Option<VideoBuilder> {
+        let Details::Ready(details) = &self.details else { return None };
+        let media = details.media.as_ref().ok()?;
+        let stream = media.streams.get(index)?;
+        let mut builder = Video::builder(&stream.url);
+        for header in &stream.headers {
+            builder = builder.header(&header.name, &header.value);
+        }
+        // The video crate takes one file.
+        if let Some(subtitle) = media.subtitles.first() {
+            builder = builder.subtitles(&subtitle.url);
+        }
+        Some(builder)
     }
 
     pub fn update(
@@ -326,7 +379,7 @@ impl Watch {
                     Some(_) => None,
                     None => Some(Playlists { all: vec![], chosen: vec![], name: String::new() }),
                 };
-                self.refresh();
+                self.refresh(core);
             }
             Message::Put(playlist, put) => {
                 let Some(video) = self.as_item() else { return Task::none() };
@@ -335,7 +388,7 @@ impl Watch {
                 } else {
                     self.library.remove_from_playlist(playlist, &self.site, &self.video)
                 });
-                self.refresh();
+                self.refresh(core);
             }
             Message::PlaylistName(name) => {
                 if let Some(playlists) = &mut self.playlists {
@@ -351,10 +404,17 @@ impl Watch {
                     let added = created.and_then(|id| self.library.add_to_playlist(id, &video));
                     log_problem(added);
                 }
-                self.refresh();
+                self.refresh(core);
             }
             Message::MoreComments => {
                 return self.discussion.more(self.id, &self.site, &self.video, core);
+            }
+            Message::Download => {
+                // If it is there already, this carries on with it.
+                if let Some(video) = self.as_item() {
+                    log_problem(core.download(&video, &downloads::usual_folder()));
+                }
+                self.refresh_download(core);
             }
             message => self.control(message, sound),
         }
@@ -369,14 +429,14 @@ impl Watch {
             Message::Video(Event::State(state)) => {
                 player.worked |= matches!(state, State::Playing | State::Paused);
                 let (index, size, memory) = (player.stream, video.size(), video.memory());
-                log::info!("{}: stream {index} is {state:?}, {size:?}, {memory:?}", self.site);
+                log::info!("{}: stream {index:?} is {state:?}, {size:?}, {memory:?}", self.site);
             }
             Message::Video(Event::Error(error)) => {
-                log::warn!("{}: stream {}: {error}", self.site, player.stream);
-                let next = player.stream + 1;
+                log::warn!("{}: stream {:?}: {error}", self.site, player.stream);
+                let next = player.stream.map_or(0, |stream| stream + 1);
                 // Perhaps this one is not for us, so try the next best.
                 if !player.worked && next < self.streams().len() {
-                    self.play(next, *sound);
+                    self.play(Some(next), *sound);
                 } else {
                     self.stop();
                     self.problem = Some(words::playback(&error));
@@ -444,7 +504,8 @@ impl Watch {
             | Message::Put(..)
             | Message::PlaylistName(_)
             | Message::CreatePlaylist
-            | Message::MoreComments => {}
+            | Message::MoreComments
+            | Message::Download => {}
         }
     }
 
@@ -544,8 +605,25 @@ impl Watch {
             .on_press_maybe(keeps.then_some(watch(Message::TogglePlaylists)));
         let copy = look::action(Icon::Link, "Copy link")
             .on_press(crate::Message::Copy(details.url.clone()));
+        let (words, works): (String, _) = match &self.download {
+            None => ("Download".into(), keeps),
+            Some(DownloadState::Waiting) => ("Waiting to download".into(), false),
+            Some(DownloadState::Running { progress: Some(progress), .. }) => {
+                (format!("Downloading, {:.0}%", progress * 100.0), false)
+            }
+            Some(DownloadState::Running { .. }) => ("Downloading".into(), false),
+            Some(DownloadState::Finishing) => ("Almost downloaded".into(), false),
+            Some(DownloadState::Paused) => ("Resume download".into(), keeps),
+            Some(DownloadState::Failed(_)) => ("Download again".into(), keeps),
+            // Someone deleted the file.
+            Some(DownloadState::Done) if self.file.is_none() => ("Download again".into(), keeps),
+            Some(DownloadState::Done) => ("Downloaded".into(), false),
+        };
+        let download = look::action(Icon::Downloads, words)
+            .on_press_maybe(works.then_some(watch(Message::Download)));
         let actions = row![creator.map(|creator| person(creator, look::BOLD)), subscribe]
             .push(playlists)
+            .push(download)
             .push(copy)
             .spacing(18)
             .align_y(Center)

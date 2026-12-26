@@ -63,7 +63,9 @@ impl Watch {
                 .padding(20)
                 .style(|_| container::background(Color::BLACK).color(Color::WHITE))
         };
-        if let Some(why) = self.why_not() {
+        if self.player.is_none()
+            && let Some(why) = self.why_not()
+        {
             let (heading, more) = words::split(&why);
             let heading = text(heading.to_owned()).size(26).font(look::BOLD).line_height(1.15);
             let more = (!more.is_empty()).then(|| text(more.to_owned()).size(18).center());
@@ -154,14 +156,14 @@ impl Watch {
         });
         let speed = words_button(format!("{}×", video.speed()), Message::ToggleMenu);
         let quality = quality_menu(self.streams()).into_iter();
-        let quality = quality.filter(|choice| choice.stream == player.stream);
+        let quality = quality.filter(|choice| Some(choice.stream) == player.stream);
         // What it chose by itself.
         let mut quality = quality.map(|choice| match video.size() {
             Some((_, height)) if choice.name == "Automatic" => format!("Automatic, {height}p"),
             _ => choice.name,
         });
-        let quality =
-            words_button(quality.next().unwrap_or_else(|| "Quality".into()), Message::ToggleMenu);
+        let other = || if player.stream.is_none() { "Downloaded" } else { "Quality" }.into();
+        let quality = words_button(quality.next().unwrap_or_else(other), Message::ToggleMenu);
         let full = if fullscreen { Icon::LeaveFullscreen } else { Icon::Fullscreen };
         let full = look::icon_button(full, 22.0, white).on_press(crate::Message::Fullscreen);
         let buttons = row![play, next, time, mute, volume, space::horizontal()]
@@ -196,9 +198,11 @@ impl Watch {
         };
         let streams = quality_menu(self.streams()).into_iter();
         let quality = streams.map(|choice| {
-            let chosen = choice.stream == player.stream;
-            (choice.name, chosen, Message::Quality(choice.stream))
+            let chosen = Some(choice.stream) == player.stream;
+            (choice.name, chosen, Message::Quality(Some(choice.stream)))
         });
+        let file = ("Downloaded".into(), player.stream.is_none(), Message::Quality(None));
+        let quality = self.file.is_some().then_some(file).into_iter().chain(quality);
         let speeds = SPEEDS.into_iter();
         let speeds = speeds
             .map(|speed| (format!("{speed}×"), speed == video.speed(), Message::Speed(speed)));

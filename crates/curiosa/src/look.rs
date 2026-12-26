@@ -96,6 +96,7 @@ macro_rules! icons {
 icons! {
     Add "add"
     Back "back"
+    Downloads "downloads"
     DragIndicator "drag_indicator"
     Fullscreen "fullscreen"
     History "history"
@@ -140,7 +141,7 @@ pub fn icon_button<'a>(which: Icon, size: f32, color: fn(&Theme) -> Color) -> Bu
 }
 
 /// An icon with what it does.
-pub fn action<'a>(which: Icon, words: &'a str) -> Button<'a> {
+pub fn action<'a>(which: Icon, words: impl text::IntoFragment<'a>) -> Button<'a> {
     let content = row![icon(which, 20.0, |theme| theme.palette().text), text(words)];
     button(content.spacing(10).align_y(Center).height(Fill)).height(HEIGHT).padding(0).style(plain)
 }

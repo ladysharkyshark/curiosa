@@ -195,8 +195,10 @@ missing, or not tried:
 - MP4 and HLS, joined without re-encoding, with a queue, resume and renewed links.
 - Title, performers, tags and source URL written into the file.
 
-- Done in the core since 2026-12-26 (`download/`), and tested with a made-up site. The app doesn't show
-  downloads yet, and they have not been tried with the real sites.
+- Done in the core and the app since 2026-12-26. One short video of each real site worked up to 1080p
+  (PornHub) and 2160p (xHamster, AV1 over HLS). Long and interrupted downloads have only been tested with
+  a made-up site.
+- The app plays the finished file instead of the site's streams, also without network.
 - `transmux` makes one ordinary MP4 file out of the parts of HLS, with separate sound if there is some,
   and `mp4ameta` writes the tags. Every picture stays the same. Encrypted HLS doesn't work.
 - Each try asks the site for the video again, so expired addresses don't matter. Unfinished files are

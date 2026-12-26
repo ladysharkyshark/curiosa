@@ -253,7 +253,7 @@ impl Playlists {
                 None => view.into(),
             }
         });
-        let videos = self.videos_view(names, pictures);
+        let videos = self.videos_view(keeps, names, pictures);
         let content: Element<'_> = if two_columns {
             row![column(cards).spacing(6).width(300), videos].spacing(28).into()
         } else {
@@ -265,7 +265,12 @@ impl Playlists {
             .into()
     }
 
-    fn videos_view<'a>(&'a self, names: &'a Names, pictures: &'a Pictures) -> Element<'a> {
+    fn videos_view<'a>(
+        &'a self,
+        keeps: bool,
+        names: &'a Names,
+        pictures: &'a Pictures,
+    ) -> Element<'a> {
         let message = crate::Message::Playlists;
         let any = self.rows.iter().any(|(_, gone)| !gone);
         let play = button(
@@ -284,12 +289,14 @@ impl Playlists {
             .on_press_maybe(any.then_some(crate::Message::PlayAll { shuffled: false }));
         let shuffle = look::words_button("Shuffle")
             .on_press_maybe(any.then_some(crate::Message::PlayAll { shuffled: true }));
+        let download = look::words_button("Download all")
+            .on_press_maybe((any && keeps).then_some(crate::Message::DownloadAll));
         // "Watch later" always stays.
         let own = self.chosen != PlaylistId::WATCH_LATER;
         let rename = own
             .then(|| look::words_button("Rename").on_press(message(Message::Name(Naming::Rename))));
         let delete = own.then(|| look::words_button("Delete…").on_press(message(Message::Ask)));
-        let actions = row![play, shuffle, space::horizontal(), rename, delete];
+        let actions = row![play, shuffle, download, space::horizontal(), rename, delete];
         let asking = self.asking.then(|| {
             look::question(
                 "Delete this playlist? You can't undo that.",

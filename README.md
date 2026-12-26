@@ -1,8 +1,8 @@
 # Curiosa
 
 An app for Linux that browses, plays and downloads porn from several sites in one place. Early days:
-so far it searches PornHub and xHamster together, plays videos, and keeps your history, subscriptions
-and playlists on your computer. It can't download yet.
+so far it searches PornHub and xHamster together, plays and downloads videos, and keeps your history,
+subscriptions and playlists on your computer. It can't log in to the sites yet.
 [The roadmap](ROADMAP.md) explains the plan.
 
 ## Trying it

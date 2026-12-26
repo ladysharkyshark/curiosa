@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use curiosa_core::types::{
-    Block, Comment, CommentPage, Creator, CreatorItem, Error, Features, Info, Link, Media,
+    Block, Comment, CommentPage, Creator, CreatorItem, Error, Features, Header, Info, Link, Media,
     Protocol, Quality, Query, RequestError, Stream, Video, VideoItem, VideoPage,
 };
-use curiosa_core::{Answer, CallError, Site};
+use curiosa_core::{Answer, CallError, Response, Site};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
@@ -36,14 +36,29 @@ impl Fake {
     }
 }
 
+/// With this file in its folder, no site has details of videos.
+pub const OFFLINE: &str = "offline";
+
 /// Makes a green video of 60 seconds, with a quiet tone.
 pub fn make_video(folder: &Path) {
     gst::init().unwrap();
+    make(folder, "vp8enc deadline=1 keyframe-max-dist=30", "webmmux", "green.webm");
+    std::fs::copy(folder.join("green.webm"), folder.join("adaptive.webm")).unwrap();
+    // For downloads, which have to be MP4.
+    make(
+        folder,
+        "vp9enc deadline=1 cpu-used=8 keyframe-max-dist=30 ! vp9parse",
+        "mp4mux",
+        "green.mp4",
+    );
+}
+
+fn make(folder: &Path, encoder: &str, mux: &str, file: &str) {
     let queue = "queue max-size-buffers=0 max-size-bytes=0 max-size-time=0";
     let pipeline = format!(
-        "videotestsrc pattern=green num-buffers=1800 ! video/x-raw,width=320,height=180,\
-         framerate=30/1 ! vp8enc deadline=1 keyframe-max-dist=30 ! {queue} ! webmmux name=mux ! \
-         filesink location={}/green.webm \
+        "videotestsrc pattern=green num-buffers=1800 ! video/x-raw,format=I420,width=320,height=180,\
+         framerate=30/1 ! {encoder} ! {queue} ! {mux} name=mux ! \
+         filesink location={}/{file} \
          audiotestsrc volume=0.01 num-buffers=3000 samplesperbuffer=960 ! audio/x-raw,rate=48000 ! \
          opusenc ! {queue} ! mux. ",
         folder.display()
@@ -160,9 +175,13 @@ impl Site for Fake {
         // The first one does not work, so the app has to try the next one.
         let streams = vec![
             stream("missing.webm", Quality::Height(1080)),
-            stream("green.webm", Quality::Adaptive),
+            stream("adaptive.webm", Quality::Adaptive),
             stream("green.webm", Quality::Height(720)),
         ];
+        if self.folder.join(OFFLINE).exists() {
+            let error = RequestError::Network("there is no network".into());
+            return after(site, Err(CallError::Site(Error::Request(error))));
+        }
         let video = Video {
             item: item(site, "details", number),
             url: format!("https://{site}.test/video/{id}"),
@@ -192,6 +211,41 @@ impl Site for Fake {
         let mut bytes = Cursor::new(Vec::new());
         picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
         after(site, Ok(bytes.into_inner()))
+    }
+
+    /// Slow, and the connection breaks off in the middle.
+    fn open<'a>(
+        &'a self,
+        url: &'a str,
+        headers: &'a [Header],
+    ) -> Answer<'a, (String, Response), RequestError> {
+        Box::pin(async move {
+            if url.ends_with("adaptive.webm") {
+                // Downloads take the other one, which has a known height.
+                let body = b"#EXTM3U\n#EXTINF:1,\n0.ts\n".to_vec().into();
+                return Ok((url.into(), Response { status: 200, headers: vec![], body }));
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if !url.ends_with("green.webm") {
+                return Ok((url.into(), Response { status: 404, ..Response::default() }));
+            }
+            let all = std::fs::read(self.folder.join("green.mp4")).unwrap();
+            let named = |name: &str, value| Header { name: name.into(), value };
+            let range = headers.iter().find(|header| header.name.eq_ignore_ascii_case("range"));
+            let (status, headers, body) = match range {
+                Some(range) => {
+                    let start = range.value.strip_prefix("bytes=").unwrap();
+                    let start: usize = start.trim_end_matches('-').parse().unwrap();
+                    let range = format!("bytes {start}-{}/{}", all.len() - 1, all.len());
+                    (206, named("Content-Range", range), &all[start..])
+                }
+                None => {
+                    (200, named("Content-Length", all.len().to_string()), &all[..all.len() / 2])
+                }
+            };
+            let response = Response { status, headers: vec![headers], body: body.to_vec().into() };
+            Ok((url.into(), response))
+        })
     }
 
     fn parse_url<'a>(&'a self, url: &'a str) -> Answer<'a, Option<Link>> {

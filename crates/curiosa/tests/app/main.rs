@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use curiosa_core::{Core, Library, Site};
+use curiosa_core::{Core, DownloadState, Library, Site};
 use weston::Weston;
 
 type Rgb = [u8; 3];
@@ -38,6 +38,7 @@ fn main() {
     test.explain_problems();
     test.filter();
     test.look_at_library();
+    test.download(folder.path());
     test.change_settings();
     test.lock();
     test.be_incognito();
@@ -84,6 +85,9 @@ impl Test {
             .env("VK_LOADER_DRIVERS_SELECT", "*lvp*")
             .env("LIBVA_DRIVER_NAME", "none")
             .env("GST_REGISTRY", folder.join("registry.bin"))
+            // Downloads go below it.
+            .env("HOME", folder)
+            .env_remove("XDG_CONFIG_HOME")
             // No sound, also where there are speakers.
             .env(
                 "GST_PLUGIN_FEATURE_RANK",
@@ -245,6 +249,39 @@ impl Test {
         self.open(138, "subscriptions");
         self.open(182, "playlists");
         self.open(226, "history");
+    }
+
+    fn download(&mut self, folder: &Path) {
+        self.open(270, "no downloads");
+        // From the history.
+        self.open(226, "history before the download");
+        self.click(500, 190);
+        self.expect("video to download", |p| share(p, is_green) > 0.3);
+        self.run("wtype", &["d"]);
+        std::thread::sleep(Duration::from_secs(1));
+        self.open(270, "download has started");
+        // The bar for the progress.
+        self.expect("half of the download", |p| {
+            (155..260).any(|y| is_pink(p.get_pixel(500, y).0) && !is_pink(p.get_pixel(1000, y).0))
+        });
+        let videos = folder.join("Videos/Curiosa");
+        let start = Instant::now();
+        let library = Library::open(&folder.join("library.db")).unwrap();
+        let core = Core::with_sites(vec![], library);
+        while core.downloads().unwrap()[0].state != DownloadState::Done {
+            assert!(start.elapsed() < Duration::from_secs(60), "{:?}", core.downloads());
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(std::fs::read_dir(&videos).unwrap().count(), 1);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("finished download", |_| true);
+        // It plays without the site.
+        std::fs::write(folder.join(fake::OFFLINE), "").unwrap();
+        self.click(500, 170);
+        self.expect("downloaded video plays", |p| share(p, is_green) > 0.3);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("and still plays", |p| share(p, is_green) > 0.3);
+        std::fs::remove_file(folder.join(fake::OFFLINE)).unwrap();
     }
 
     fn change_settings(&mut self) {
