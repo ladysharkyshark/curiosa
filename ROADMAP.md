@@ -40,6 +40,11 @@ Android will call the same core, so it is shaped for that from the start:
 - Errors are typed. One bad video, page or plugin gives an error for that item, never a crash. Panics
   are caught per item as a last resort, so release builds must unwind.
 - Players stay separate per platform. Shared decisions, such as which quality to pick, are in the core.
+- `Core` is the only thing an app needs. It has the sites, and the `Library` with everything that is
+  kept on the device. An app only draws what these return, and says what someone did.
+- Incognito is a switch in the library, which then refuses to add anything. An app can't forget it.
+- Database calls block for some milliseconds, and deleted data is overwritten in the file.
+- The library keeps the pictures of its videos, because the addresses of PornHub's expire.
 
 ## Tests
 
@@ -181,8 +186,10 @@ Done when: it can replace the two websites for everyday watching, without an acc
 A first, plain version exists since 2026-12-26: home, search and video pages of all sites together, and
 the player with a quality menu, speed and keys. The design is still to come, and so are:
 
-- Comments, and more than the videos of a creator. Both plugins offer them already.
-- Sorting and filtering of search results.
+- Pages for what the core can do since 2026-12-26: history, carrying on, subscriptions, playlists,
+  comments, sorting and filtering, incognito, settings, export and import. The player already
+  continues where it was, and remembers the volume.
+- More than the videos of a creator. Both plugins offer it already.
 - Keeping the screen on while a video plays.
 
 ## 5. Downloads

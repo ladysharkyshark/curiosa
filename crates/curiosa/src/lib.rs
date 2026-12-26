@@ -6,14 +6,13 @@ mod card;
 mod list;
 mod look;
 mod pictures;
-mod source;
 mod watch;
 mod words;
 
 use std::sync::Arc;
 
-use curiosa_core::CallError;
-use curiosa_core::types::{Video, VideoPage};
+use curiosa_core::types::{Link, Video, VideoPage};
+use curiosa_core::{CallError, Core, Search, SiteVideo, What};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{
@@ -21,11 +20,10 @@ use iced::widget::{
 };
 use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, theme, window};
 
-use card::Card;
-use list::{List, What};
+use card::Names;
+use list::List;
 use look::Icon;
 use pictures::Pictures;
-pub use source::{Answer, Source};
 use watch::{Sound, Watch};
 
 type Element<'a> = curiosa_video::Element<'a, Message>;
@@ -40,12 +38,11 @@ const SMALL_MENU: f32 = 52.0;
 const NARROW: f32 = 900.0;
 
 /// Opens the window, and returns when it is closed. With words, it starts with a search.
-pub fn run(source: impl Source, words: &str) -> iced::Result {
+pub fn run(core: Core, words: &str) -> iced::Result {
     // The name in the system's sound settings.
     gstreamer::glib::set_application_name("Curiosa");
-    let source: Arc<dyn Source> = Arc::new(source);
     let words = words.trim().to_owned();
-    iced::application(move || App::new(source.clone(), &words), App::update, App::view)
+    iced::application(move || App::new(core.clone(), &words), App::update, App::view)
         // Without the title of the video, because others can see it in lists of windows.
         .title("Curiosa")
         .subscription(App::subscription)
@@ -74,7 +71,9 @@ pub fn run(source: impl Source, words: &str) -> iced::Result {
 }
 
 struct App {
-    source: Arc<dyn Source>,
+    core: Core,
+    /// The names of the sites.
+    names: Names,
     typed: String,
     /// The last one is visible, and the others are behind it. There is always one.
     pages: Vec<Page>,
@@ -89,7 +88,7 @@ struct App {
 }
 
 enum Page {
-    List(List),
+    List(Box<List>),
     /// With the ID of the video.
     Watch(Box<Watch>, String),
 }
@@ -101,8 +100,8 @@ enum Message {
     Search(String),
     /// The site, ID and name of a creator.
     Creator(String, String, String),
-    /// Whether a site knows the address that was typed.
-    Found(Option<(String, String)>),
+    /// The site that knows the address that was typed, and what is there.
+    Found(Option<(String, Link)>),
     Home,
     /// Goes to the field for searching.
     OpenSearch,
@@ -111,10 +110,10 @@ enum Message {
     Page(u64, String, Result<VideoPage, Arc<CallError>>),
     More(u64),
     Retry(u64, String),
-    Shown(Arc<Card>),
+    Shown(Arc<SiteVideo>),
     Hidden,
     Picture(String, Option<image::Handle>),
-    Open(Arc<Card>),
+    Open(Arc<SiteVideo>),
     Details(u64, Result<Arc<Video>, Arc<CallError>>),
     Reload,
     Copy(String),
@@ -124,15 +123,21 @@ enum Message {
 }
 
 impl App {
-    fn new(source: Arc<dyn Source>, words: &str) -> (Self, Task<Message>) {
+    fn new(core: Core, words: &str) -> (Self, Task<Message>) {
+        let failed = core.failed().iter();
+        let failed =
+            failed.map(|(file, error)| format!("{} doesn't work: {error}", file.display()));
+        let settings = core.library().settings();
+        let sites = core.sites().iter().map(|site| site.info());
         let mut app = Self {
-            notices: source.problems(),
-            source,
+            notices: failed.collect(),
+            names: sites.map(|info| (info.id.clone(), info.name.clone())).collect(),
+            core,
             typed: String::new(),
             pages: vec![],
             next_id: 0,
             pictures: Pictures::default(),
-            sound: Sound { volume: 1.0, muted: false },
+            sound: Sound { volume: settings.volume, muted: settings.muted },
             fullscreen: false,
             searching: false,
         };
@@ -167,8 +172,8 @@ impl App {
     }
 
     fn list(&mut self, what: What) -> Task<Message> {
-        let (list, load) = List::new(self.id(), what, &*self.source);
-        Task::batch([self.push(Page::List(list)), load])
+        let (list, load) = List::new(self.id(), what, &self.core);
+        Task::batch([self.push(Page::List(Box::new(list))), load])
     }
 
     fn search(&mut self, words: String) -> Task<Message> {
@@ -178,9 +183,11 @@ impl App {
                 // Something has to be behind the video.
                 return Task::batch([self.list(What::Home), Task::done(Message::Search(words))]);
             }
-            return Task::perform(self.source.find(&words), Message::Found);
+            return Task::perform(self.core.find(words), |found| {
+                Message::Found(found.unwrap_or_default())
+            });
         }
-        self.list(What::Search(words))
+        self.list(What::Search(Search::new(words)))
     }
 
     fn open(
@@ -189,7 +196,7 @@ impl App {
         video: String,
         item: Option<curiosa_core::types::VideoItem>,
     ) -> Task<Message> {
-        let (watch, load) = Watch::new(self.id(), site, &video, item, &*self.source);
+        let (watch, load) = Watch::new(self.id(), site, &video, item, &self.core);
         Task::batch([self.push(Page::Watch(Box::new(watch), video)), load])
     }
 
@@ -206,15 +213,16 @@ impl App {
             Message::Creator(site, id, name) => {
                 return self.list(What::Creator { site, id, name });
             }
-            Message::Found(Some((id, video))) => {
-                let site = self.source.sites().into_iter().find(|site| site.0 == id);
-                if let Some(site) = site {
-                    return self.open(site, video, None);
-                }
+            Message::Found(Some((site, Link::Video(video)))) => {
+                return self.open(self.named(site), video, None);
+            }
+            Message::Found(Some((site, Link::Creator(id)))) => {
+                // The name is only known after its page is loaded.
+                let name = id.rsplit('/').next().unwrap_or(&id).to_owned();
+                return self.list(What::Creator { site, id, name });
             }
             Message::Found(None) => {
-                self.notices =
-                    vec!["This is not the address of a video that Curiosa knows.".into()];
+                self.notices = vec!["This is not an address that Curiosa knows.".into()];
             }
             Message::Home => {
                 self.typed.clear();
@@ -237,15 +245,15 @@ impl App {
                 }
             }
             Message::More(id) => {
-                let source = self.source.clone();
+                let core = self.core.clone();
                 if let Some(list) = self.list_with(id) {
-                    return list.more(&*source);
+                    return list.more(&core);
                 }
             }
             Message::Retry(id, site) => {
-                let source = self.source.clone();
+                let core = self.core.clone();
                 if let Some(list) = self.list_with(id) {
-                    return list.retry(&site, &*source);
+                    return list.retry(&site, &core);
                 }
             }
             Message::Shown(card) => {
@@ -253,14 +261,14 @@ impl App {
                     list.shown(&card);
                 }
                 if let Some(url) = card.item.thumbnail.clone() {
-                    let load = self.pictures.load(&self.source, &card.site, url);
+                    let load = self.pictures.load(&self.core, &card, url);
                     return load.map(|(url, handle)| Message::Picture(url, handle));
                 }
             }
             Message::Hidden => {}
             Message::Picture(url, handle) => self.pictures.loaded(&url, handle),
             Message::Open(card) => {
-                let site = (card.site.clone(), card.site_name.clone());
+                let site = self.named(card.site.clone());
                 return self.open(site, card.item.id.clone(), Some(card.item.clone()));
             }
             Message::Details(id, result) => {
@@ -278,20 +286,39 @@ impl App {
             }
             Message::Reload => return self.reload(),
             Message::Copy(url) => return clipboard::write(url),
-            Message::Watch(message) => {
-                if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
-                    watch.update(message, &mut self.sound);
-                }
-            }
+            Message::Watch(message) => self.watch(message),
             Message::Fullscreen => return self.set_fullscreen(!self.fullscreen),
             Message::Key(event) => return self.key(event),
         }
         Task::none()
     }
 
+    /// The ID of a site with its name.
+    fn named(&self, site: String) -> (String, String) {
+        let name = self.core.site_name(&site).to_owned();
+        (site, name)
+    }
+
+    /// Lets the player do something, and remembers the volume.
+    fn watch(&mut self, message: watch::Message) {
+        let Some(Page::Watch(watch, _)) = self.pages.last_mut() else { return };
+        let save = matches!(message, watch::Message::Volume(_) | watch::Message::ToggleMute);
+        watch.update(message, &mut self.sound);
+        if save {
+            let Sound { volume, muted } = self.sound;
+            let result = self.core.library().change_settings(|settings| {
+                settings.volume = volume;
+                settings.muted = muted;
+            });
+            if let Err(error) = result {
+                log::warn!("{error}");
+            }
+        }
+    }
+
     fn list_with(&mut self, id: u64) -> Option<&mut List> {
         self.pages.iter_mut().find_map(|page| match page {
-            Page::List(list) if list.id == id => Some(list),
+            Page::List(list) if list.id == id => Some(&mut **list),
             _ => None,
         })
     }
@@ -306,8 +333,8 @@ impl App {
         let window = if self.fullscreen { self.set_fullscreen(false) } else { Task::none() };
         let y = match self.pages.last() {
             Some(Page::List(list)) => {
-                self.typed = match &list.what {
-                    What::Search(words) => words.clone(),
+                self.typed = match list.what() {
+                    What::Search(search) => search.words.clone(),
                     _ => String::new(),
                 };
                 list.scroll
@@ -321,7 +348,7 @@ impl App {
     /// Loads the visible video again. Lists stay as they are.
     fn reload(&mut self) -> Task<Message> {
         match self.pages.last_mut() {
-            Some(Page::Watch(watch, video)) => watch.reload(video, &*self.source),
+            Some(Page::Watch(watch, video)) => watch.reload(video, &self.core),
             _ => Task::none(),
         }
     }
@@ -361,7 +388,6 @@ impl App {
         if key.as_ref() == Key::Character("/") && !self.fullscreen {
             return self.update(Message::OpenSearch);
         }
-        let Some(Page::Watch(watch, _)) = self.pages.last_mut() else { return Task::none() };
         let volume = self.sound.volume;
         let message = match key.as_ref() {
             Key::Named(Named::Space) | Key::Character("k") => watch::Message::TogglePlay,
@@ -373,7 +399,7 @@ impl App {
             Key::Character("f") => return self.set_fullscreen(!self.fullscreen),
             _ => return Task::none(),
         };
-        watch.update(message, &mut self.sound);
+        self.watch(message);
         Task::none()
     }
 
@@ -407,7 +433,8 @@ impl App {
     /// Where one can go, at the left of every page.
     fn menu(&self, small: bool) -> Element<'_> {
         let watching = matches!(self.pages.last(), Some(Page::Watch(..)));
-        let home = matches!(self.pages.last(), Some(Page::List(list)) if list.what == What::Home);
+        let home =
+            matches!(self.pages.last(), Some(Page::List(list)) if *list.what() == What::Home);
         let item = |icon, name: &'static str, message, chosen: bool| {
             let color = if chosen {
                 |theme: &Theme| theme.extended_palette().primary.base.text
@@ -463,8 +490,10 @@ impl App {
         let page = responsive(move |size| {
             let width = size.width - 2.0 * PADDING;
             let page = match self.pages.last() {
-                Some(Page::List(list)) => list.view(width, &self.pictures),
-                Some(Page::Watch(watch, _)) => watch.view(width, size.height, &self.pictures),
+                Some(Page::List(list)) => list.view(width, &self.names, &self.pictures),
+                Some(Page::Watch(watch, _)) => {
+                    watch.view(width, size.height, &self.names, &self.pictures)
+                }
                 None => text("").into(),
             };
             scrollable(container(page).padding([0.0, PADDING]).width(Fill))

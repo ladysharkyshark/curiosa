@@ -1,9 +1,10 @@
 //! A video in a list.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use curiosa_core::types::VideoItem;
+use curiosa_core::SiteVideo;
 use iced::widget::{button, column, container, image, row, sensor, space, stack, text};
 use iced::{ContentFit, Fill, Theme, padding};
 
@@ -16,25 +17,32 @@ const WIDTH: f32 = 260.0;
 const TITLE: f32 = 17.0;
 const LINE: f32 = 1.2;
 
-/// A video, and the site that it is from.
-#[derive(Debug)]
-pub struct Card {
-    pub site: String,
-    pub site_name: String,
-    pub item: VideoItem,
-}
+/// The names of the sites, by ID.
+pub type Names = HashMap<String, String>;
 
 /// Shows cards in as many columns as fit.
-pub fn grid<'a>(cards: &'a [Arc<Card>], width: f32, pictures: &'a Pictures) -> Element<'a> {
+pub fn grid<'a>(
+    cards: &'a [Arc<SiteVideo>],
+    width: f32,
+    names: &'a Names,
+    pictures: &'a Pictures,
+) -> Element<'a> {
     let columns = ((width + SPACING) / (WIDTH + SPACING)).floor().max(1.0);
     let card_width = (width - (columns - 1.0) * SPACING) / columns;
     let rows = cards.chunks(columns as usize).map(|cards| {
-        row(cards.iter().map(|card| view(card, card_width, pictures))).spacing(SPACING).into()
+        row(cards.iter().map(|card| view(card, card_width, names, pictures)))
+            .spacing(SPACING)
+            .into()
     });
     column(rows).spacing(SPACING).into()
 }
 
-fn view<'a>(card: &'a Arc<Card>, width: f32, pictures: &'a Pictures) -> Element<'a> {
+fn view<'a>(
+    card: &'a Arc<SiteVideo>,
+    width: f32,
+    names: &'a Names,
+    pictures: &'a Pictures,
+) -> Element<'a> {
     let item = &card.item;
     let height = width * 9.0 / 16.0;
     let url = item.thumbnail.as_deref();
@@ -60,9 +68,10 @@ fn view<'a>(card: &'a Arc<Card>, width: f32, pictures: &'a Pictures) -> Element<
     let title =
         text(&item.title).size(TITLE).font(look::BOLD).line_height(LINE).height(TITLE * LINE * 2.0);
     let creator = item.creator.as_ref().map_or("", |creator| &creator.name);
+    let site = names.get(&card.site).unwrap_or(&card.site);
     let facts = row![
         container(line(creator, 15.0).style(text::secondary)).width(Fill).clip(true),
-        line(&card.site_name, 15.0).style(text::secondary),
+        line(site, 15.0).style(text::secondary),
     ]
     .spacing(8);
     let picture = stack![picture].push(duration).width(width).height(height);

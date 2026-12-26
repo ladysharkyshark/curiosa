@@ -6,10 +6,12 @@ mod fake;
 #[path = "../../../curiosa-video/tests/headless/weston.rs"]
 mod weston;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use curiosa_core::{Core, Library, Site};
 use weston::Weston;
 
 type Rgb = [u8; 3];
@@ -20,7 +22,11 @@ const SCALE: f64 = 1.25;
 
 fn main() {
     if let Some(folder) = std::env::var_os("CURIOSA_TEST_FOLDER") {
-        curiosa::run(fake::Fake { folder: folder.into() }, "").unwrap();
+        let folder = PathBuf::from(folder);
+        let library = Library::open(&folder.join("library.db")).unwrap();
+        let site = |id, name| Arc::new(fake::Fake::new(id, name, &folder)) as Arc<dyn Site>;
+        let core = Core::with_sites(vec![site("alpha", "Alpha"), site("beta", "Beta")], library);
+        curiosa::run(core, "").unwrap();
         return;
     }
     let folder = tempfile::tempdir().unwrap();
@@ -31,7 +37,19 @@ fn main() {
     test.go_back();
     test.explain_problems();
     test.close();
+    check_library(folder.path());
     println!("test app ... ok");
+}
+
+/// The app has remembered what was watched.
+fn check_library(folder: &Path) {
+    let library = Library::open(&folder.join("library.db")).unwrap();
+    let history = library.history("", None).unwrap().rows;
+    // The one that needs a paid account did not play.
+    assert_eq!(history.len(), 1);
+    assert!(history[0].video.item.id.starts_with("kiss-"));
+    // Twice 10 seconds forward.
+    assert!(history[0].progress.position >= Duration::from_secs(20), "{:?}", history[0].progress);
 }
 
 struct Test {

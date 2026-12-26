@@ -4,14 +4,11 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use curiosa::{Answer, Source};
-use curiosa_core::CallError;
 use curiosa_core::types::{
-    Block, CreatorItem, Error, Media, Protocol, Quality, RequestError, Stream, Video, VideoItem,
-    VideoPage,
+    Block, CreatorItem, Error, Features, Info, Link, Media, Protocol, Quality, Query, RequestError,
+    Stream, Video, VideoItem, VideoPage,
 };
-use futures::FutureExt;
-use futures::future::BoxFuture;
+use curiosa_core::{Answer, CallError, Site};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
@@ -19,7 +16,24 @@ const PAGE: usize = 24;
 const PAGES: usize = 3;
 
 pub struct Fake {
-    pub folder: PathBuf,
+    info: Info,
+    folder: PathBuf,
+}
+
+impl Fake {
+    /// The videos are in this folder.
+    pub fn new(id: &str, name: &str, folder: &Path) -> Self {
+        let info = Info {
+            id: id.into(),
+            name: name.into(),
+            site_hosts: vec![],
+            media_hosts: vec![],
+            features: Features::HOME | Features::SEARCH | Features::CREATORS,
+            sorts: vec![],
+            filters: vec![],
+        };
+        Self { info, folder: folder.into() }
+    }
 }
 
 /// Makes a green video of 60 seconds, with a quiet tone.
@@ -59,25 +73,20 @@ fn item(site: &str, words: &str, number: usize) -> VideoItem {
 }
 
 /// Answers after a while, as a site does. The second site is slower.
-fn after<T: Send + 'static, E: Send + 'static>(site: &str, result: Result<T, E>) -> Answer<T, E> {
+fn after<T: Send + 'static, E: Send + 'static>(
+    site: &str,
+    result: Result<T, E>,
+) -> Answer<'static, T, E> {
     let wait = Duration::from_millis(if site == "alpha" { 100 } else { 400 });
-    async move {
+    Box::pin(async move {
         tokio::time::sleep(wait).await;
         result
-    }
-    .boxed()
+    })
 }
 
-impl Source for Fake {
-    fn sites(&self) -> Vec<(String, String)> {
-        vec![("alpha".into(), "Alpha".into()), ("beta".into(), "Beta".into())]
-    }
-
-    fn home(&self, site: &str, cursor: Option<String>) -> Answer<VideoPage> {
-        self.search(site, "home", cursor)
-    }
-
-    fn search(&self, site: &str, words: &str, cursor: Option<String>) -> Answer<VideoPage> {
+impl Fake {
+    fn page(&self, words: &str, cursor: Option<String>) -> Answer<'static, VideoPage> {
+        let site = &self.info.id;
         if words == "blocked" && site == "beta" {
             return after(site, Err(CallError::Site(Error::Blocked(Block::AgeCheck))));
         }
@@ -87,13 +96,28 @@ impl Source for Fake {
         let next = (page + 1 < PAGES).then(|| (page + 1).to_string());
         after(site, Ok(VideoPage { items, next }))
     }
+}
 
-    fn creator(&self, site: &str, id: &str, cursor: Option<String>) -> Answer<VideoPage> {
-        assert_eq!(id, "someone");
-        self.search(site, "creator", cursor)
+impl Site for Fake {
+    fn info(&self) -> &Info {
+        &self.info
     }
 
-    fn video(&self, site: &str, id: &str) -> Answer<Video> {
+    fn home(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        self.page("home", cursor)
+    }
+
+    fn search(&self, query: Query, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        self.page(&query.text, cursor)
+    }
+
+    fn creator_videos(&self, id: String, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        assert_eq!(id, "someone");
+        self.page("creator", cursor)
+    }
+
+    fn video(&self, id: String) -> Answer<'_, Video> {
+        let site = &self.info.id;
         let number = id.rsplit('-').next().unwrap().parse().unwrap();
         let stream = |file: &str, quality| Stream {
             url: format!("file://{}/{file}", self.folder.display()),
@@ -127,7 +151,8 @@ impl Source for Fake {
         after(site, Ok(video))
     }
 
-    fn image(&self, site: &str, url: &str) -> Answer<Vec<u8>, RequestError> {
+    fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
+        let site = &self.info.id;
         let number: u32 = url.trim_end_matches(".png").rsplit('/').next().unwrap().parse().unwrap();
         // Alpha is blue and Beta is red.
         let shade = (number * 37 % 100) as u8;
@@ -138,8 +163,9 @@ impl Source for Fake {
         after(site, Ok(bytes.into_inner()))
     }
 
-    fn find(&self, url: &str) -> BoxFuture<'static, Option<(String, String)>> {
-        let id = url.strip_prefix("https://beta.test/video/").map(str::to_owned);
-        async move { Some(("beta".into(), id?)) }.boxed()
+    fn parse_url<'a>(&'a self, url: &'a str) -> Answer<'a, Option<Link>> {
+        let start = format!("https://{}.test/video/", self.info.id);
+        let id = url.strip_prefix(&start).map(|id| Link::Video(id.into()));
+        Box::pin(async { Ok(id) })
     }
 }

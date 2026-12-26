@@ -2,13 +2,11 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::sync::Arc;
 
 use curiosa_core::types::RequestError;
+use curiosa_core::{Core, SiteVideo};
 use iced::Task;
 use iced::widget::image::Handle;
-
-use crate::source::Source;
 
 /// Each needs up to 0.5 MB.
 const KEEP: usize = 300;
@@ -37,8 +35,8 @@ impl Pictures {
     /// Loads a picture that becomes visible, if that has not been tried yet.
     pub fn load(
         &mut self,
-        source: &Arc<dyn Source>,
-        site: &str,
+        core: &Core,
+        video: &SiteVideo,
         url: String,
     ) -> Task<(String, Option<Handle>)> {
         self.clock += 1;
@@ -53,8 +51,8 @@ impl Pictures {
             self.pictures.retain(|_, picture| picture.used > limit);
         }
         self.pictures.insert(url.clone(), Picture { handle: None, used: self.clock });
-        let bytes = source.image(site, &url);
-        let site = site.to_owned();
+        let bytes = core.thumbnail(video);
+        let site = video.site.clone();
         Task::future(async move {
             let result = match bytes.await {
                 Ok(bytes) => tokio::task::spawn_blocking(move || decode(&bytes))

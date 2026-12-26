@@ -4,8 +4,10 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use curiosa_core::CallError;
-use curiosa_core::types::{self, Codec, Quality, Stream, VideoItem};
+use curiosa_core::types::{self, Stream, VideoItem};
+use curiosa_core::{
+    CallError, Core, Library, LibraryError, QualityChoice, SiteVideo, best_stream, quality_menu,
+};
 use curiosa_video::{Event, State, SubtitleTrack, Video, video};
 use iced::widget::{
     button, center, column, container, mouse_area, opaque, pick_list, row, slider, space, stack,
@@ -13,13 +15,14 @@ use iced::widget::{
 };
 use iced::{Center, Color, Fill, Subscription, Task, mouse, task};
 
-use crate::card::{self, Card};
+use crate::card::{self, Names};
 use crate::pictures::Pictures;
-use crate::source::Source;
 use crate::{Element, words};
 
 /// How long the controls stay after the mouse moved.
 const CONTROLS: Duration = Duration::from_millis(2500);
+/// How far the video moves before the library remembers it. Closing the page does that too.
+const SAVE: Duration = Duration::from_secs(5);
 const SPEEDS: [Speed; 7] =
     [Speed(0.5), Speed(0.75), Speed(1.0), Speed(1.25), Speed(1.5), Speed(1.75), Speed(2.0)];
 
@@ -43,22 +46,27 @@ pub enum Message {
     Volume(f64),
     ToggleMute,
     Speed(Speed),
-    Quality(Choice),
+    Quality(QualityChoice),
     Subtitles(Subtitles),
 }
 
 pub struct Watch {
     pub id: u64,
     pub scroll: f32,
+    library: Library,
     site: String,
     site_name: String,
+    /// The video's ID, which the library uses too.
+    video: String,
     /// Known before the details, if the video was in a list.
     item: Option<VideoItem>,
     details: Details,
-    related: Vec<Arc<Card>>,
+    related: Vec<Arc<SiteVideo>>,
     player: Option<Player>,
     /// Where to start, and later where the video is.
     position: Duration,
+    /// What the library has.
+    saved: Duration,
     /// Why nothing plays.
     problem: Option<String>,
     moved: Instant,
@@ -85,19 +93,22 @@ impl Watch {
         site: (String, String),
         video: &str,
         item: Option<VideoItem>,
-        source: &dyn Source,
+        core: &Core,
     ) -> (Self, Task<crate::Message>) {
-        let (details, task) = load(id, &site.0, video, source);
+        let (details, task) = load(id, &site.0, video, core);
         let watch = Self {
             id,
             scroll: 0.0,
+            library: core.library().clone(),
             site: site.0,
             site_name: site.1,
+            video: video.to_owned(),
             item,
             details,
             related: vec![],
             player: None,
             position: Duration::ZERO,
+            saved: Duration::ZERO,
             problem: None,
             moved: Instant::now(),
             menu_open: false,
@@ -107,16 +118,17 @@ impl Watch {
 
     /// Loads everything again, because the addresses of the streams expire. It continues where it
     /// was.
-    pub fn reload(&mut self, video: &str, source: &dyn Source) -> Task<crate::Message> {
+    pub fn reload(&mut self, video: &str, core: &Core) -> Task<crate::Message> {
         self.stop();
         self.problem = None;
-        let (details, task) = load(self.id, &self.site, video, source);
+        let (details, task) = load(self.id, &self.site, video, core);
         self.details = details;
         task
     }
 
     /// Closes the video, but remembers where it was.
     pub fn stop(&mut self) {
+        self.save_position();
         self.player = None;
         self.menu_open = false;
     }
@@ -143,14 +155,34 @@ impl Watch {
             }
             Err(error) => log::info!("{}: no streams: {error:?}", self.site),
         }
-        let related = details.related.iter().map(|item| {
-            let (site, site_name) = (self.site.clone(), self.site_name.clone());
-            Arc::new(Card { site, site_name, item: item.clone() })
-        });
+        let related = details
+            .related
+            .iter()
+            .map(|item| Arc::new(SiteVideo { site: self.site.clone(), item: item.clone() }));
         self.related = related.collect();
         self.item = Some(details.item.clone());
+        let mut stream = 0;
+        if let Ok(media) = &details.media {
+            let mut item = details.item.clone();
+            item.id.clone_from(&self.video);
+            match self.library.open_video(&SiteVideo { site: self.site.clone(), item }) {
+                // After going back to this page, it already has a position.
+                Ok(Some(position)) if self.position.is_zero() => self.position = position,
+                Ok(_) => {}
+                Err(error) => log::warn!("{error}"),
+            }
+            stream = best_stream(&media.streams, self.library.settings().max_height);
+        }
         self.details = Details::Ready(details);
-        self.play(0, sound);
+        self.play(stream, sound);
+    }
+
+    /// Remembers in the library where the video is.
+    fn save_position(&mut self) {
+        let Some(player) = self.player.as_ref().filter(|player| player.worked) else { return };
+        let length = player.video.duration();
+        log_problem(self.library.watched_to(&self.site, &self.video, self.position, length));
+        self.saved = self.position;
     }
 
     fn streams(&self) -> &[Stream] {
@@ -220,10 +252,11 @@ impl Watch {
             Message::Tick => {
                 // Before there is a picture, it can still be 0 instead of where it starts.
                 if player.worked {
-                    let before = std::mem::replace(&mut self.position, video.position());
-                    if before.as_secs() / 5 != self.position.as_secs() / 5 {
+                    self.position = video.position();
+                    if self.position.abs_diff(self.saved) >= SAVE {
                         let size = video.size();
                         log::info!("{}: at {} s, {size:?}", self.site, self.position.as_secs());
+                        self.save_position();
                     }
                 }
             }
@@ -284,7 +317,13 @@ impl Watch {
         self.item.as_ref().map_or("", |item| &item.title)
     }
 
-    pub fn view<'a>(&'a self, width: f32, height: f32, pictures: &'a Pictures) -> Element<'a> {
+    pub fn view<'a>(
+        &'a self,
+        width: f32,
+        height: f32,
+        names: &'a Names,
+        pictures: &'a Pictures,
+    ) -> Element<'a> {
         // Leaves some space, so that one sees that there is more below.
         let height = (width * 9.0 / 16.0).min(height * 0.8).max(200.0);
         let mut content = column![
@@ -333,7 +372,7 @@ impl Watch {
         content = content.push(button("Copy link").style(button::secondary).on_press(copy));
         if !self.related.is_empty() {
             content = content.push(text("Related").size(18));
-            content = content.push(card::grid(&self.related, width, pictures));
+            content = content.push(card::grid(&self.related, width, names, pictures));
         }
         content.into()
     }
@@ -405,8 +444,9 @@ impl Watch {
         let volume = if video.muted() { 0.0 } else { video.volume() };
         let volume = slider(0.0..=1.0, volume, move |to| watch(Message::Volume(to)));
 
-        let choices = choices(self.streams());
-        let chosen = choice(self.streams(), player.stream);
+        let choices = quality_menu(self.streams());
+        // One that looks the same as another is not in the menu.
+        let chosen = choices.iter().find(|choice| choice.stream == player.stream).cloned();
         let quality = pick_list(choices, chosen, move |choice| watch(Message::Quality(choice)))
             .on_open(watch(Message::MenuOpen(true)))
             .on_close(watch(Message::MenuOpen(false)))
@@ -462,59 +502,25 @@ enum Control {
     Fullscreen,
 }
 
-fn load(id: u64, site: &str, video: &str, source: &dyn Source) -> (Details, Task<crate::Message>) {
-    let task = Task::perform(source.video(site, video), move |result| {
+fn load(id: u64, site: &str, video: &str, core: &Core) -> (Details, Task<crate::Message>) {
+    let task = Task::perform(core.video(site, video.to_owned()), move |result| {
         crate::Message::Details(id, result.map(Arc::new).map_err(Arc::new))
     });
     let (task, handle) = task.abortable();
     (Details::Loading(handle.abort_on_drop()), task)
 }
 
-/// A stream in the quality menu.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
-    stream: usize,
-    name: String,
-}
-
-impl fmt::Display for Choice {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.name)
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.save_position();
     }
 }
 
-fn choice(streams: &[Stream], index: usize) -> Option<Choice> {
-    let stream = streams.get(index)?;
-    let mut name = match stream.quality {
-        Quality::Adaptive => "Automatic".to_owned(),
-        Quality::Height(height) => format!("{height}p"),
-    };
-    if streams.iter().filter(|other| other.quality == stream.quality).count() > 1 {
-        name += match stream.codec {
-            Some(Codec::H264) => " H.264",
-            Some(Codec::H265) => " H.265",
-            Some(Codec::Vp9) => " VP9",
-            Some(Codec::Av1) => " AV1",
-            None => "",
-        };
+/// The video goes on without the library.
+fn log_problem(result: Result<(), LibraryError>) {
+    if let Err(error) = result {
+        log::warn!("{error}");
     }
-    Some(Choice { stream: index, name })
-}
-
-/// Automatic first, and then the best quality. If several look the same, only the one that we prefer.
-fn choices(streams: &[Stream]) -> Vec<Choice> {
-    let mut indexes: Vec<_> = (0..streams.len()).collect();
-    indexes.sort_by_key(|&index| match streams[index].quality {
-        Quality::Adaptive => std::cmp::Reverse(u32::MAX),
-        Quality::Height(height) => std::cmp::Reverse(height),
-    });
-    let mut choices: Vec<Choice> = Vec::new();
-    for choice in indexes.into_iter().filter_map(|index| choice(streams, index)) {
-        if !choices.iter().any(|other| other.name == choice.name) {
-            choices.push(choice);
-        }
-    }
-    choices
 }
 
 /// A speed, where 1.0 is normal.
@@ -549,35 +555,5 @@ impl Subtitles {
 impl fmt::Display for Subtitles {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.name)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use curiosa_core::types::Protocol;
-
-    use super::*;
-
-    #[test]
-    fn quality_menu() {
-        let stream = |quality, codec| Stream {
-            url: String::new(),
-            protocol: Protocol::Hls,
-            quality,
-            codec,
-            headers: vec![],
-        };
-        let streams = [
-            stream(Quality::Adaptive, Some(Codec::Av1)),
-            stream(Quality::Height(480), Some(Codec::H264)),
-            stream(Quality::Height(720), Some(Codec::H264)),
-            stream(Quality::Height(720), Some(Codec::H264)),
-            stream(Quality::Adaptive, Some(Codec::H264)),
-        ];
-        let choices = choices(&streams);
-        let found: Vec<_> = choices.iter().map(|c| (c.stream, c.name.as_str())).collect();
-        let expected =
-            [(0, "Automatic AV1"), (4, "Automatic H.264"), (2, "720p H.264"), (1, "480p")];
-        assert_eq!(found, expected);
     }
 }
