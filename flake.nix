@@ -27,11 +27,15 @@
         targets = [ "wasm32-unknown-unknown" ]; # For the plugins.
       };
 
-      # Only `waylandsink` with its library, because all of gst-plugins-bad takes long to build.
-      waylandsink = pkgs.stdenv.mkDerivation {
-        pname = "gst-waylandsink";
+      # Only the plugins that we patch, because all of gst-plugins-bad takes long to build.
+      patched = pkgs.stdenv.mkDerivation {
+        pname = "gst-curiosa";
         inherit (pkgs.gst_all_1.gst-plugins-bad) version src;
-        patches = [ ./nix/waylandsink-race.patch ./nix/waylandsink-clip.patch ];
+        patches = [
+          ./nix/waylandsink-race.patch
+          ./nix/waylandsink-clip.patch
+          ./nix/tsdemux-continuity.patch
+        ];
         nativeBuildInputs = [
           pkgs.meson
           pkgs.ninja
@@ -48,7 +52,7 @@
         ];
         postPatch = "patchShebangs .";
         mesonAutoFeatures = "disabled";
-        mesonFlags = [ "-Dwayland=enabled" ];
+        mesonFlags = [ "-Dwayland=enabled" "-Dmpegtsdemux=enabled" ];
       };
 
       mkDevShell = extraPackages: pkgs.mkShell {
@@ -117,7 +121,7 @@
         "${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld";
 
       gstreamer = [
-        waylandsink # Before gst-plugins-bad, which has it too.
+        patched # Before gst-plugins-bad, which has the same plugins.
         pkgs.gst_all_1.gstreamer
         pkgs.gst_all_1.gst-plugins-base
         pkgs.gst_all_1.gst-plugins-good # MP4 and HTTP.

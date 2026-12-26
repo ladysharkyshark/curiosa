@@ -61,6 +61,7 @@ pub fn make_videos(folder: &Path) {
     let playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n#EXTINF:5.0,\npart.ts\n\
                     #EXT-X-ENDLIST\n";
     std::fs::write(folder.join("video.m3u8"), playlist).unwrap();
+    make_counted_hls(folder);
     // HDR10. This grey stands for the white of an ordinary picture: 203 of up to 10,000 cd/m².
     make_video(&format!(
         "videotestsrc pattern=solid-color foreground-color=0xff949494 num-buffers=150 ! \
@@ -70,6 +71,50 @@ pub fn make_videos(folder: &Path) {
          h265parse ! matroskamux ! filesink location={}/hdr.mkv",
         folder.display()
     ));
+}
+
+/// HLS with 3 seconds of green and 3 of blue, in the way of the sites: each part ends with an empty
+/// packet that is counted.
+fn make_counted_hls(folder: &Path) {
+    let colour = |pattern| {
+        format!(
+            "videotestsrc pattern={pattern} num-buffers=90 ! video/x-raw,format=I420,width=320,\
+             height=240,framerate=30/1 ! c. "
+        )
+    };
+    make_video(&format!(
+        "concat name=c ! openh264enc gop-size=90 ! h264parse ! hlssink2 target-duration=3 \
+         playlist-length=0 max-files=0 playlist-location={folder}/counted.m3u8 \
+         location={folder}/counted%d.ts {}{}",
+        colour("green"),
+        colour("blue"),
+        folder = folder.display(),
+    ));
+    const PACKET: usize = 188;
+    let mut count = 0;
+    for part in 0..2 {
+        let file = folder.join(format!("counted{part}.ts"));
+        let mut data = std::fs::read(&file).unwrap();
+        let id = |packet: &[u8]| u16::from_be_bytes([packet[1] & 0x1f, packet[2]]);
+        // Almost all of it is the picture.
+        let mut ids: Vec<_> =
+            data.as_chunks::<PACKET>().0.iter().map(|packet| id(packet)).collect();
+        ids.sort_unstable();
+        let picture = ids[ids.len() / 2];
+        let mut empty = [0xff; PACKET];
+        empty[..6].copy_from_slice(&[0x47, (picture >> 8) as u8, picture as u8, 0x30, 183, 0]);
+        data.extend(empty);
+        for packet in
+            data.as_chunks_mut::<PACKET>().0.iter_mut().filter(|packet| id(*packet) == picture)
+        {
+            packet[3] = packet[3] & 0xf0 | count;
+            // Only packets with data count, even if there are 0 bytes of it.
+            if packet[3] & 0x10 != 0 {
+                count = (count + 1) % 16;
+            }
+        }
+        std::fs::write(&file, data).unwrap();
+    }
 }
 
 fn make_video(pipeline: &str) {
@@ -152,7 +197,7 @@ pub fn run(name: &str) {
             stuck::register();
             app(App::video)
         }
-        "exit_while_playing" | "awake" => app(App::video),
+        "exit_while_playing" | "awake" | "joined_hls" => app(App::video),
         "compositor_dies" => app(App::video),
         "close_window" => close_window(),
         _ => panic!("there is no app {name}"),
@@ -174,6 +219,22 @@ fn load() -> Video {
     let video = match name().as_str() {
         "missing_file" => Video::new(&uri("missing.webm")),
         "retry" => Video::new(&uri("later.webm")),
+        "joined_hls" => {
+            // Two qualities that the site has in separate playlists, joined by the app.
+            let base = serve(folder.clone().into());
+            let quality = |bandwidth, size| {
+                format!(
+                    "#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={size}\n\
+                     {base}/counted.m3u8\n"
+                )
+            };
+            let playlist = quality(100_000, "160x120") + &quality(200_000, "320x240");
+            let playlist = gst::glib::base64_encode(format!("#EXTM3U\n{playlist}").as_bytes());
+            Video::builder(&format!("data:application/vnd.apple.mpegurl;base64,{playlist}"))
+                .header("Referer", REFERER)
+                .header("User-Agent", USER_AGENT)
+                .build()
+        }
         "headers" => {
             let server = serve(folder.clone().into());
             Video::builder(&format!("{server}/video.m3u8"))
@@ -391,6 +452,10 @@ impl App {
                     if !tracks.is_empty() {
                         return iced::exit();
                     }
+                }
+                if self.name == "joined_hls" && position > 4.0 {
+                    println!("second part");
+                    self.video.as_ref().unwrap().pause();
                 }
                 if self.name == "cropped" {
                     return self.scroll();

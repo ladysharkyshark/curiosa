@@ -171,7 +171,8 @@ impl VideoBuilder {
     /// one with the same name replaces it.
     ///
     /// The subtitles get it too, also from another server. With HLS and DASH, every header is sent
-    /// for the first playlist, but only `Referer`, `User-Agent` and `Cookie` for the rest.
+    /// for the first playlist, but only `Referer`, `User-Agent` and `Cookie` for the rest. If the
+    /// first one is in a `data:` URI, only `Referer` and `User-Agent` are sent.
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.0.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
         self.headers.0.push((name.into(), value.into()));
@@ -207,7 +208,27 @@ impl Headers {
         });
     }
 
+    /// Tells the element for HLS which headers to send. An HTTP source does this by itself, but one
+    /// for a `data:` URI has no headers.
+    fn announce_from(&self, source: &gst::Element) {
+        let mut headers = gst::Structure::new_empty("request-headers");
+        for (name, value) in &self.0 {
+            headers.set(name.as_str(), value);
+        }
+        let event = gst::Structure::builder("http-headers").field("request-headers", headers);
+        let event = gst::event::CustomDownstreamSticky::new(event.build());
+        let pad = source.static_pad("src").expect("sources have an output");
+        pad.add_probe(gst::PadProbeType::BUFFER, move |pad, _| {
+            pad.push_event(event.clone());
+            gst::PadProbeReturn::Remove
+        });
+    }
+
     fn set_on(&self, source: &gst::Element) {
+        if source.factory().is_some_and(|factory| factory.name() == "dataurisrc") {
+            self.announce_from(source);
+            return;
+        }
         // Files have no headers.
         if source.find_property("extra-headers").is_none() {
             return;
@@ -298,6 +319,9 @@ const CLOSE: &str = "curiosa-close";
 impl Video {
     /// Prepares the video at a URI, such as `https://…` or `file:///…`. It starts out paused.
     ///
+    /// A `data:` URI can have an HLS playlist, for example to join several qualities into one with
+    /// automatic switching. The addresses in it have to be complete.
+    ///
     /// The path in a `file` URI needs escapes for some characters, such as `%25` for `%`. GLib's
     /// `filename_to_uri` makes one from a path.
     ///
@@ -323,6 +347,16 @@ impl Video {
             .build()
             .map_err(|_| Error::new(ErrorKind::MissingPlugin, "GStreamer has no playbin3"))?;
         headers.send_from(&pipeline);
+        pipeline.connect("deep-element-added", false, |values| {
+            let element: gst::Element = values[2].get().expect("the signal has the element");
+            // Many sites count empty packets in HLS, and without this, a key frame is lost each time.
+            // GStreamer will do the same in 1.30. Before that, only our patched version can.
+            let counter = "ignore-continuity-counter";
+            if element.has_property_with_type(counter, bool::static_type()) {
+                element.set_property(counter, true);
+            }
+            None
+        });
         // Leaves out what would copy frames out of GPU memory: deinterlacing and colour balance.
         pipeline.set_property_from_str("flags", "video+audio+text+buffering");
         // Drawing subtitles would do that too, but not if there is a sink for the text.

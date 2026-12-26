@@ -87,25 +87,27 @@ with version 1.28.9.
 `Video::memory` tells where the frames are. `Memory::DmaBuf` means that they stay on the GPU. If it
 is `Memory::System`, there is usually no hardware decoder for the video, and the frames are copied.
 
-### The patched `waylandsink`
+### The patched GStreamer
 
-It works with an ordinary GStreamer, but two things are worse, up to and including 1.28.9:
+It works with an ordinary GStreamer, but three things are worse, up to and including 1.28.9:
 
 | | With the patches | Without them |
 |---|---|---|
 | A video partly outside the window, for example in a scrolled page | It is cut off at the edge of the window | It shrinks to fit into the part that is inside |
 | Closing a video | Works | Very rarely crashes the app, because of a race in GStreamer |
+| HLS from sites that end every part with an empty packet | Works | H.264 loses key frames, so the picture is broken for a moment |
 
-Both patches are in [`nix/`](https://github.com/ladysharkyshark/curiosa/tree/master/nix), for the
+All patches are in [`nix/`](https://github.com/ladysharkyshark/curiosa/tree/master/nix), for the
 sources of gst-plugins-bad 1.28.9. The
 [`flake.nix`](https://github.com/ladysharkyshark/curiosa/blob/master/flake.nix) next to it builds only
-`waylandsink` with them, and puts it before the ordinary one. GStreamer has fixed the crash itself for
-1.30, but has nothing yet that replaces the first patch.
+`waylandsink` and `tsdemux` with them, and puts them before the ordinary ones. GStreamer has fixed the
+crash and HLS itself for 1.30, but has nothing yet that replaces the first patch.
 
-This tells whether the first patch is there. The crate checks it by itself:
+This tells whether the first and the last patch are there. The crate checks both by itself:
 
 ```sh
 gst-inspect-1.0 waylandsink | grep render-clip
+gst-inspect-1.0 tsdemux | grep ignore-continuity-counter
 ```
 
 ## Limits
