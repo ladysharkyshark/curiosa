@@ -197,7 +197,7 @@ pub fn run(name: &str) {
             stuck::register();
             app(App::video)
         }
-        "exit_while_playing" | "awake" | "joined_hls" => app(App::video),
+        "exit_while_playing" | "awake" | "joined_hls" | "joined_hls_agent" => app(App::video),
         "compositor_dies" => app(App::video),
         "close_window" => close_window(),
         _ => panic!("there is no app {name}"),
@@ -219,9 +219,11 @@ fn load() -> Video {
     let video = match name().as_str() {
         "missing_file" => Video::new(&uri("missing.webm")),
         "retry" => Video::new(&uri("later.webm")),
-        "joined_hls" => {
+        name @ ("joined_hls" | "joined_hls_agent") => {
             // Two qualities that the site has in separate playlists, joined by the app.
-            let base = serve(folder.clone().into());
+            // Some servers refuse requests without any `User-Agent`.
+            let agent = if name == "joined_hls" { "GStreamer " } else { USER_AGENT };
+            let base = serve(folder.clone().into(), agent);
             let quality = |bandwidth, size| {
                 format!(
                     "#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={size}\n\
@@ -230,13 +232,13 @@ fn load() -> Video {
             };
             let playlist = quality(100_000, "160x120") + &quality(200_000, "320x240");
             let playlist = gst::glib::base64_encode(format!("#EXTM3U\n{playlist}").as_bytes());
-            Video::builder(&format!("data:application/vnd.apple.mpegurl;base64,{playlist}"))
-                .header("Referer", REFERER)
-                .header("User-Agent", USER_AGENT)
-                .build()
+            let uri = format!("data:application/vnd.apple.mpegurl;base64,{playlist}");
+            let video = Video::builder(&uri).header("Referer", REFERER);
+            let own = name == "joined_hls_agent";
+            if own { video.header("User-Agent", USER_AGENT) } else { video }.build()
         }
         "headers" => {
-            let server = serve(folder.clone().into());
+            let server = serve(folder.clone().into(), USER_AGENT);
             Video::builder(&format!("{server}/video.m3u8"))
                 .subtitles(&format!("{server}/en.srt"))
                 .header("referer", "replaced")
@@ -266,7 +268,8 @@ const REFERER: &str = "https://curiosa.example/";
 const USER_AGENT: &str = "curiosa-test";
 
 /// Serves the files in a folder over HTTP, but only to requests with exactly the right headers.
-fn serve(folder: PathBuf) -> String {
+/// `agent` is the start of the `User-Agent`.
+fn serve(folder: PathBuf, agent: &'static str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     std::thread::spawn(move || {
@@ -281,7 +284,8 @@ fn serve(folder: PathBuf) -> String {
                 let headers = headers.filter(|(name, _)| name.eq_ignore_ascii_case(wanted));
                 headers.map(|(_, value)| value).collect()
             };
-            let allowed = values("Referer") == [REFERER] && values("User-Agent") == [USER_AGENT];
+            let allowed = values("Referer") == [REFERER]
+                && matches!(values("User-Agent")[..], [value] if value.starts_with(agent));
             println!("{first}, allowed: {allowed}");
             let (status, body) = if allowed {
                 let file = first.split(' ').nth(1).unwrap().trim_start_matches('/');
@@ -453,7 +457,7 @@ impl App {
                         return iced::exit();
                     }
                 }
-                if self.name == "joined_hls" && position > 4.0 {
+                if self.name.starts_with("joined_hls") && position > 4.0 {
                     println!("second part");
                     self.video.as_ref().unwrap().pause();
                 }

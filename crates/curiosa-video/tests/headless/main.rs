@@ -42,7 +42,8 @@ const TESTS: &[(&str, Test)] = &[
     ("missing_file", missing_file),
     ("retry", |videos| exits("retry", videos)),
     ("headers", |videos| exits("headers", videos)),
-    ("joined_hls", joined_hls),
+    ("joined_hls", |videos| joined_hls("joined_hls", videos)),
+    ("joined_hls_agent", |videos| joined_hls("joined_hls_agent", videos)),
     ("early_speed", |videos| exits("early_speed", videos)),
     ("resize", |videos| exits("resize", videos)),
     ("resize_while_loading", resize_while_loading),
@@ -313,9 +314,9 @@ fn awake(videos: &Path) {
 
 /// HLS from a playlist that the app has made, with a header for all requests. The second part starts
 /// with a key frame that must not get lost, because nothing else says that the colour changes.
-fn joined_hls(videos: &Path) {
+fn joined_hls(name: &str, videos: &Path) {
     let weston = Weston::fullscreen();
-    let app = App::start("joined_hls", &weston, videos);
+    let app = App::start(name, &weston, videos);
     app.wait_for("playing");
     expect_colours(&weston, &[((400, 300), GREEN)]);
     app.wait_for("second part");

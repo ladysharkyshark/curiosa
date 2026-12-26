@@ -197,9 +197,6 @@ pub(crate) struct Headers(Vec<(String, String)>);
 impl Headers {
     /// Adds them to the requests of a `playbin3` or `uridecodebin3`.
     pub fn send_from(&self, element: &gst::Element) {
-        if self.0.is_empty() {
-            return;
-        }
         let headers = self.clone();
         element.connect("source-setup", false, move |values| {
             let source: gst::Element = values[1].get().expect("the signal has the source");
@@ -214,6 +211,11 @@ impl Headers {
         let mut headers = gst::Structure::new_empty("request-headers");
         for (name, value) in &self.0 {
             headers.set(name.as_str(), value);
+        }
+        // An HTTP source would send this one. Without any, some servers refuse the request.
+        if !self.0.iter().any(|(name, _)| name.eq_ignore_ascii_case("user-agent")) {
+            let (major, minor, micro, _) = gst::version();
+            headers.set("User-Agent", format!("GStreamer souphttpsrc {major}.{minor}.{micro}"));
         }
         let event = gst::Structure::builder("http-headers").field("request-headers", headers);
         let event = gst::event::CustomDownstreamSticky::new(event.build());
@@ -230,7 +232,7 @@ impl Headers {
             return;
         }
         // Files have no headers.
-        if source.find_property("extra-headers").is_none() {
+        if self.0.is_empty() || source.find_property("extra-headers").is_none() {
             return;
         }
         let mut extra = gst::Structure::new_empty("extra-headers");
