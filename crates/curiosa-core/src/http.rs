@@ -3,7 +3,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use bytes::Bytes;
+use futures_util::{Stream, StreamExt};
 use url::Url;
 use wreq::Client;
 use wreq::cookie::Jar;
@@ -13,7 +14,8 @@ use wreq_util::Emulation;
 use crate::hosts::Hosts;
 use crate::types::{Header, Method, RequestError};
 
-const MAX_BODY: usize = 16 << 20;
+/// The longest page or picture.
+pub const MAX_BODY: usize = 16 << 20;
 const MAX_REDIRECTS: usize = 5;
 
 /// A request from a plugin. Its address was already checked.
@@ -60,14 +62,63 @@ impl fmt::Debug for Cookies {
 }
 
 /// The answer to a [`Request`].
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Response {
     /// The status, also if it is an error.
     pub status: u16,
     /// All headers, `Location` included.
     pub headers: Vec<Header>,
     /// The body, decompressed.
-    pub body: Vec<u8>,
+    pub body: Body,
+}
+
+impl Response {
+    /// The value of a header.
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        let header = self.headers.iter().find(|header| header.name.eq_ignore_ascii_case(name))?;
+        Some(&header.value)
+    }
+}
+
+/// The body of a [`Response`], which may still be on its way.
+pub struct Body(Pin<Box<dyn Stream<Item = Result<Bytes, RequestError>> + Send>>);
+
+impl Body {
+    /// The next piece, or `None` at the end.
+    pub(crate) async fn next(&mut self) -> Option<Result<Bytes, RequestError>> {
+        self.0.next().await
+    }
+
+    /// Waits for everything, but fails if it is longer than a limit.
+    pub(crate) async fn read(mut self, max: usize) -> Result<Vec<u8>, RequestError> {
+        let mut body = Vec::new();
+        while let Some(piece) = self.next().await {
+            let piece = piece?;
+            if body.len() + piece.len() > max {
+                return Err(RequestError::TooLarge);
+            }
+            body.extend_from_slice(&piece);
+        }
+        Ok(body)
+    }
+}
+
+impl From<Vec<u8>> for Body {
+    fn from(body: Vec<u8>) -> Self {
+        Self(Box::pin(futures_util::stream::iter([Ok(body.into())])))
+    }
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        vec![].into()
+    }
+}
+
+impl fmt::Debug for Body {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Body")
+    }
 }
 
 /// Sends requests. Tests have their own, which answers with saved pages.
@@ -117,16 +168,8 @@ impl Browser {
         };
         let status = response.status().as_u16();
         let headers = response.headers().iter().map(header).collect();
-        let mut body = Vec::new();
-        let mut chunks = std::pin::pin!(response.bytes_stream());
-        while let Some(chunk) = chunks.next().await {
-            let chunk = chunk.map_err(network)?;
-            if body.len() + chunk.len() > MAX_BODY {
-                return Err(RequestError::TooLarge);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(Response { status, headers, body })
+        let pieces = response.bytes_stream().map(|piece| piece.map_err(network));
+        Ok(Response { status, headers, body: Body(Box::pin(pieces)) })
     }
 }
 
@@ -184,13 +227,13 @@ pub async fn send(
     }
     for _ in 0..=MAX_REDIRECTS {
         let mut response = fetch.fetch(request.clone()).await?;
-        let location = response.headers.iter().find(|h| h.name.eq_ignore_ascii_case("location"));
+        let location = response.header("location");
         let (301 | 302 | 303 | 307 | 308, Some(location)) = (response.status, location) else {
             response.headers.retain(|h| !h.name.eq_ignore_ascii_case("set-cookie"));
             return Ok((request.url, response));
         };
-        let url = request.url.join(&location.value);
-        let url = url.map_err(|_| RequestError::NotAllowed(location.value.clone()))?;
+        let url = request.url.join(location);
+        let url = url.map_err(|_| RequestError::NotAllowed(location.into()))?;
         request.url = hosts.check(url.as_str())?;
         if response.status < 307 {
             request.method = Method::Get;

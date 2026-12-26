@@ -1,0 +1,573 @@
+//! One download, from the site to the finished file.
+
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::Duration;
+
+use futures_util::{StreamExt, TryStreamExt};
+use url::Url;
+
+use super::hls::{self, HlsError, Part, Parts, Playlist, Variant};
+use super::join::{self, JoinError};
+use super::{delete, tags, unfinished};
+use crate::http::MAX_BODY;
+use crate::library::{Job, Saved, SavedFile};
+use crate::types::{Codec, Error, Header, Protocol, Quality, RequestError, Stream, Video};
+use crate::{CallError, Core, LibraryError, Response, Site, SiteVideo, words};
+
+/// After this many failures in a row, with nothing new in between, it gives up.
+const TRIES: u32 = 7;
+
+/// How many parts are on their way at the same time. Browsers do it like this too.
+const PARTS_AT_ONCE: usize = 4;
+
+/// Ten seconds of 4K have less than half of it.
+const MAX_PART: usize = 100 << 20;
+
+/// How often to look whether another window of the app is done with a file.
+const OTHER_WINDOW: Duration = Duration::from_secs(10);
+
+#[derive(Debug, thiserror::Error)]
+pub enum JobError {
+    #[error(transparent)]
+    Call(#[from] CallError),
+    #[error(transparent)]
+    Request(#[from] RequestError),
+    #[error(transparent)]
+    Playlist(#[from] HlsError),
+    #[error(transparent)]
+    Join(#[from] JoinError),
+    #[error(transparent)]
+    File(#[from] std::io::Error),
+    #[error(transparent)]
+    Library(#[from] LibraryError),
+    #[error("the server sent something that is not a video")]
+    NoVideo,
+    /// Someone paused or removed it in another window.
+    #[error("stopped")]
+    Stopped,
+}
+
+impl From<Error> for JobError {
+    fn from(error: Error) -> Self {
+        Self::Call(error.into())
+    }
+}
+
+impl JobError {
+    /// Whether it may work the next time. The next try also gets new addresses from the site,
+    /// because they expire.
+    fn may_pass(&self) -> bool {
+        match self {
+            Self::Request(error) | Self::Call(CallError::Site(Error::Request(error))) => {
+                !matches!(error, RequestError::NotAllowed(_) | RequestError::TooLarge)
+            }
+            Self::Call(CallError::TimedOut) | Self::NoVideo => true,
+            _ => false,
+        }
+    }
+
+    /// An address can say what someone watches, and have their IP address. So it must not get into
+    /// the log or the library.
+    fn without_address(self) -> Self {
+        match self {
+            Self::Request(RequestError::NotAllowed(_))
+            | Self::Call(CallError::Site(Error::Request(RequestError::NotAllowed(_)))) => {
+                RequestError::NotAllowed("an address on another host".into()).into()
+            }
+            error => error,
+        }
+    }
+
+    /// For people.
+    fn explain(&self, site: &str) -> String {
+        match self {
+            Self::Call(error) => words::error(site, error),
+            Self::Request(error) => words::error(site, &Error::Request(error.clone()).into()),
+            Self::File(error) if error.kind() == std::io::ErrorKind::StorageFull => {
+                "The disk is full.".into()
+            }
+            Self::File(error) => format!("Couldn't write the file: {error}."),
+            error => format!("The download from {site} doesn't work: {error}."),
+        }
+    }
+}
+
+/// Something that can be downloaded.
+#[derive(Clone, Debug)]
+struct Choice {
+    hls: bool,
+    height: u32,
+    codec: Option<Codec>,
+    url: String,
+    audio: Option<String>,
+    headers: Vec<Header>,
+}
+
+impl Choice {
+    fn matches(&self, saved: &Saved) -> bool {
+        (self.hls, self.height, codec_name(self.codec)) == (saved.hls, saved.height, &saved.codec)
+    }
+}
+
+fn codec_name(codec: Option<Codec>) -> &'static str {
+    match codec {
+        Some(Codec::H264) => "h264",
+        Some(Codec::H265) => "h265",
+        Some(Codec::Vp9) => "vp9",
+        Some(Codec::Av1) => "av1",
+        None => "",
+    }
+}
+
+pub async fn run(core: Core, job: Job) {
+    let id = job.id;
+    let site = core.site_name(&job.site).to_owned();
+    let result = Running { core: core.clone(), job }.run().await;
+    let result = match result {
+        Ok(()) | Err(JobError::Stopped) => Ok(()),
+        Err(error) => {
+            log::warn!("{site}: a download failed: {error}");
+            core.library().fail_download(id, &error.explain(&site))
+        }
+    };
+    if let Err(error) = result {
+        log::error!("could not note the end of a download: {error}");
+    }
+}
+
+struct Running {
+    core: Core,
+    job: Job,
+}
+
+impl Running {
+    async fn run(mut self) -> Result<(), JobError> {
+        let parts = unfinished(&self.job.file);
+        if let Some(folder) = self.job.file.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        // Another window of the app may be working on it.
+        let lock = open(&parts[0])?;
+        let mut waited = false;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => {
+                    waited = true;
+                    tokio::time::sleep(OTHER_WINDOW).await;
+                }
+                // Some file systems can't do this.
+                Err(TryLockError::Error(_)) => break,
+            }
+        }
+        if waited {
+            let jobs = self.core.library().jobs()?;
+            let job = jobs.into_iter().find(|job| job.id == self.job.id);
+            self.job = job.ok_or(JobError::Stopped)?;
+        }
+
+        let mut failures = 0;
+        // How many of the best choices don't work.
+        let mut skip = 0;
+        loop {
+            let before = self.received();
+            let error = match self.attempt(&parts, skip).await {
+                Ok(()) => return Ok(()),
+                Err(error) => error.without_address(),
+            };
+            if self.received() > before {
+                failures = 0;
+            }
+            failures += 1;
+            if !error.may_pass() || failures == TRIES {
+                return Err(error);
+            }
+            // New addresses didn't help, and there is nothing yet, so perhaps this one is broken.
+            let refused = matches!(error, JobError::Request(RequestError::Status(400..500)));
+            if self.received() == 0
+                && failures > 1
+                && (refused || matches!(error, JobError::NoVideo))
+            {
+                skip += 1;
+                self.job.saved = None;
+            }
+            log::info!("a download has to try again: {error}");
+            tokio::time::sleep(Duration::from_secs(1 << failures)).await;
+        }
+    }
+
+    fn received(&self) -> u64 {
+        self.job.saved.iter().flat_map(|saved| &saved.files).map(|file| file.bytes).sum()
+    }
+
+    async fn attempt(&mut self, parts: &[PathBuf; 3], skip: usize) -> Result<(), JobError> {
+        let site = self.core.site(&self.job.site).ok_or(CallError::NoPlugin)?.clone();
+        let video = self.core.video(&self.job.site, self.job.video.clone()).await?;
+        let media = video.media.as_ref().map_err(Clone::clone)?;
+        let mut choices = choices(&*site, &media.streams).await?;
+        sort(&mut choices, self.job.max_height);
+
+        // Otherwise the parts would not fit to the ones that are there.
+        let same = self.job.saved.as_ref();
+        let same = same.and_then(|saved| choices.iter().find(|choice| choice.matches(saved)));
+        let choice = match same {
+            Some(same) => same.clone(),
+            _ => {
+                let choice = choices.get(skip.min(choices.len().saturating_sub(1)));
+                let choice = choice.ok_or(Error::SiteChanged("no streams".into()))?.clone();
+                self.job.saved = Some(Saved {
+                    hls: choice.hls,
+                    height: choice.height,
+                    codec: codec_name(choice.codec).into(),
+                    files: vec![],
+                });
+                self.save()?;
+                choice
+            }
+        };
+        if choice.hls {
+            self.get_hls(&*site, choice, parts).await?;
+        } else {
+            self.get_file(&*site, &choice, &parts[0]).await?;
+        }
+        self.finish(&video, parts).await
+    }
+
+    fn save(&self) -> Result<(), JobError> {
+        let Some(saved) = &self.job.saved else { return Ok(()) };
+        match self.core.library().save_download(self.job.id, saved)? {
+            true => Ok(()),
+            false => Err(JobError::Stopped),
+        }
+    }
+
+    fn files(&mut self, count: usize) -> &mut [SavedFile] {
+        let files = &mut self.job.saved.get_or_insert_default().files;
+        files.resize_with(count, SavedFile::default);
+        files
+    }
+
+    async fn get_file(
+        &mut self,
+        site: &dyn Site,
+        choice: &Choice,
+        path: &Path,
+    ) -> Result<(), JobError> {
+        let mut file = open(path)?;
+        let there = file.metadata()?.len();
+        let saved = self.files(1)[0];
+        // Only what belongs to this download counts.
+        let mut start = if saved.total.is_some() { there } else { 0 };
+        if start > 0 && Some(start) == saved.total {
+            self.files(1)[0].bytes = start;
+            return Ok(());
+        }
+        let mut headers = choice.headers.clone();
+        if start > 0 {
+            headers.push(Header { name: "range".into(), value: format!("bytes={start}-") });
+        }
+        let (_, mut response) = site.open(&choice.url, &headers).await?;
+        let length = response.header("content-length").and_then(|length| length.parse().ok());
+        let total = match response.status {
+            // `bytes 100-199/200`
+            206 => {
+                let range = response.header("content-range").and_then(|r| r.strip_prefix("bytes "));
+                let (range, total) = range.and_then(|r| r.split_once('/')).unwrap_or_default();
+                let from = range.split('-').next().and_then(|from| from.parse().ok());
+                let total = total.parse().ok();
+                if from != Some(start) || saved.total != total {
+                    return self.start_again(&file);
+                }
+                total
+            }
+            // The server has no ranges, or not yet.
+            200 => {
+                start = 0;
+                length
+            }
+            // The file has changed.
+            416 => return self.start_again(&file),
+            status => return Err(RequestError::Status(status).into()),
+        };
+        file.set_len(start)?;
+        file.seek(SeekFrom::Start(start))?;
+        self.files(1)[0] = SavedFile { bytes: start, total, ..SavedFile::default() };
+        self.save()?;
+
+        let mut received = start;
+        let mut checked = false;
+        while let Some(piece) = response.body.next().await {
+            file.write_all(&piece?)?;
+            received = file.stream_position()?;
+            self.files(1)[0].bytes = received;
+            if !checked && received >= 8 {
+                // Some servers answer with a page that says what is wrong.
+                let mut first = [0; 8];
+                file.rewind()?;
+                file.read_exact(&mut first)?;
+                file.seek(SeekFrom::End(0))?;
+                if &first[4..] != b"ftyp" {
+                    file.set_len(0)?;
+                    self.files(1)[0] = SavedFile::default();
+                    return Err(JobError::NoVideo);
+                }
+                checked = true;
+            }
+            let progress = total.map(|total| received as f32 / total.max(1) as f32);
+            self.core.0.downloads.progress(self.job.id, received, total, progress);
+        }
+        if !checked || total.is_some_and(|total| received < total) {
+            return Err(RequestError::Network("the connection ended too early".into()).into());
+        }
+        self.save()
+    }
+
+    /// Forgets what is there, because it doesn't fit to what the server has.
+    fn start_again(&mut self, file: &File) -> Result<(), JobError> {
+        file.set_len(0)?;
+        self.files(1)[0] = SavedFile::default();
+        self.save()?;
+        Err(RequestError::Network("the file has changed".into()).into())
+    }
+
+    async fn get_hls(
+        &mut self,
+        site: &dyn Site,
+        choice: Choice,
+        paths: &[PathBuf; 3],
+    ) -> Result<(), JobError> {
+        let (mut url, mut audio) = (choice.url, choice.audio);
+        let mut playlists = Vec::new();
+        let first = match playlist(site, &url, &choice.headers).await? {
+            Playlist::Parts(parts) => parts,
+            // Some sites have a list with one quality for each quality.
+            Playlist::Main(variants) => {
+                let best = variants.into_iter().max_by_key(|variant| variant.bandwidth);
+                let best = best.ok_or(HlsError::NoPlaylist)?;
+                (url, audio) = (best.url.into(), best.audio.map(Into::into));
+                parts(site, &url, &choice.headers).await?
+            }
+        };
+        playlists.push(first);
+        if let Some(audio) = audio {
+            playlists.push(parts(site, &audio, &choice.headers).await?);
+        }
+
+        let count = playlists.len();
+        for (index, playlist) in playlists.iter().enumerate() {
+            let kind = (playlist.parts.len(), playlist.milliseconds);
+            let saved = &mut self.files(count)[index];
+            if saved.playlist != kind {
+                *saved = SavedFile { playlist: kind, ..SavedFile::default() };
+            }
+        }
+        self.save()?;
+        let all: usize = playlists.iter().map(|playlist| playlist.parts.len()).sum();
+        for (index, playlist) in playlists.iter().enumerate() {
+            let mut file = open(&paths[index])?;
+            let saved = &mut self.files(count)[index];
+            if file.metadata()?.len() < saved.bytes {
+                *saved = SavedFile { playlist: saved.playlist, ..SavedFile::default() };
+            }
+            // The rest is from a part that did not arrive completely.
+            file.set_len(saved.bytes)?;
+            file.seek(SeekFrom::End(0))?;
+            let headers = &choice.headers;
+            let rest = playlist.parts[saved.parts..].iter().cloned();
+            let rest = rest.map(|part| async move { get_part(site, &part, headers).await });
+            let mut rest = futures_util::stream::iter(rest).buffered(PARTS_AT_ONCE);
+            while let Some(part) = rest.try_next().await? {
+                file.write_all(&part)?;
+                let saved = &mut self.files(count)[index];
+                saved.parts += 1;
+                saved.bytes += part.len() as u64;
+                self.save()?;
+                let done: usize = self.files(count).iter().map(|file| file.parts).sum();
+                let progress = done as f32 / all as f32;
+                let received = self.received();
+                let total = (received as f64 / f64::from(progress)) as u64;
+                let downloads = &self.core.0.downloads;
+                downloads.progress(self.job.id, received, Some(total), Some(progress));
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes the finished file.
+    async fn finish(&mut self, video: &Video, paths: &[PathBuf; 3]) -> Result<(), JobError> {
+        self.core.0.downloads.finishing(self.job.id);
+        let picture = SiteVideo { site: self.job.site.clone(), item: video.item.clone() };
+        let picture = match picture.item.thumbnail {
+            Some(_) => self.core.thumbnail(&picture).await.ok(),
+            None => None,
+        };
+
+        let saved = self.job.saved.clone().unwrap_or_default();
+        let (paths, video) = (paths.clone(), video.clone());
+        // Dropping this stops the work below.
+        let stop = Stop(Arc::default());
+        let stopped = stop.0.clone();
+        let work = tokio::task::spawn_blocking(move || -> Result<PathBuf, JobError> {
+            let [_, _, joined] = &paths;
+            let file = if saved.hls {
+                // Not into the file of an earlier try that has not noticed yet that it is over.
+                delete(joined)?;
+                join::join(&paths[..saved.files.len().max(1)], joined, &stopped)?;
+                joined
+            } else {
+                &paths[0]
+            };
+            if let Err(error) = tags::write(file, &video, picture) {
+                // The video is fine without.
+                log::warn!("could not write the title into a file: {error}");
+            }
+            File::open(file)?.sync_all()?;
+            Ok(file.clone())
+        });
+        let done = work.await.map_err(std::io::Error::other)??;
+
+        let mut target = self.job.file.clone();
+        let mut number = 1;
+        // Someone may have put another file there.
+        while target.exists() {
+            number += 1;
+            let name = self.job.file.file_stem().unwrap_or_default().to_string_lossy();
+            target.set_file_name(format!("{name} ({number}).mp4"));
+        }
+        std::fs::rename(done, &target)?;
+        for part in unfinished(&self.job.file) {
+            delete(&part)?;
+        }
+        let size = target.metadata()?.len();
+        if !self.core.library().finish_download(self.job.id, &target, size)? {
+            delete(&target)?;
+        }
+        Ok(())
+    }
+}
+
+struct Stop(Arc<AtomicBool>);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.0.store(true, Relaxed);
+    }
+}
+
+/// Opens a file, or creates it.
+fn open(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
+}
+
+/// Everything that a site offers. Gets the playlists that have several qualities.
+async fn choices(site: &dyn Site, streams: &[Stream]) -> Result<Vec<Choice>, JobError> {
+    let mut choices = Vec::new();
+    let mut problem = None;
+    for stream in streams {
+        let choice = |height, codec: Option<Codec>, url: String, audio| Choice {
+            hls: stream.protocol == Protocol::Hls,
+            height,
+            codec: codec.or(stream.codec),
+            url,
+            audio,
+            headers: stream.headers.clone(),
+        };
+        match stream.quality {
+            Quality::Height(height) => {
+                choices.push(choice(height, None, stream.url.clone(), None));
+            }
+            // We made it out of others that are here too.
+            Quality::Adaptive if stream.url.starts_with("data:") => {}
+            Quality::Adaptive => match playlist(site, &stream.url, &stream.headers).await {
+                Ok(Playlist::Main(variants)) => {
+                    for Variant { url, height, codec, audio, .. } in best_of_each(variants) {
+                        let audio = audio.map(Into::into);
+                        choices.push(choice(height.unwrap_or(0), codec, url.into(), audio));
+                    }
+                }
+                Ok(Playlist::Parts(_)) => choices.push(choice(0, None, stream.url.clone(), None)),
+                Err(error) => problem = Some(error),
+            },
+        }
+    }
+    match problem {
+        // Something better may be missing.
+        Some(error) if choices.is_empty() || error.may_pass() => Err(error),
+        _ => Ok(choices),
+    }
+}
+
+/// Some playlists have the same quality several times, from different servers or with less data.
+fn best_of_each(mut variants: Vec<Variant>) -> Vec<Variant> {
+    variants.sort_by_key(|variant| std::cmp::Reverse((variant.height, variant.bandwidth)));
+    let mut seen = Vec::new();
+    variants.retain(|variant| {
+        let new = !seen.contains(&(variant.height, variant.codec));
+        seen.push((variant.height, variant.codec));
+        new
+    });
+    variants
+}
+
+/// The best first. With a limit, that is the best one that is not better than it, and after those
+/// come the others, the worst first.
+fn sort(choices: &mut [Choice], max_height: Option<u32>) {
+    let max = max_height.unwrap_or(u32::MAX);
+    choices.sort_by_key(|choice| {
+        let above = choice.height > max;
+        let height = if above { choice.height } else { u32::MAX - choice.height };
+        // Files need no joining, and AV1 looks better in the same size.
+        (above, height, choice.hls, choice.codec != Some(Codec::Av1))
+    });
+}
+
+async fn playlist(site: &dyn Site, url: &str, headers: &[Header]) -> Result<Playlist, JobError> {
+    let (url, response) = site.open(url, headers).await?;
+    let text = body(response, MAX_BODY).await?;
+    let url = Url::parse(&url).map_err(|_| RequestError::NotAllowed(url))?;
+    Ok(hls::parse(&url, &String::from_utf8_lossy(&text))?)
+}
+
+async fn parts(site: &dyn Site, url: &str, headers: &[Header]) -> Result<Parts, JobError> {
+    match playlist(site, url, headers).await? {
+        Playlist::Parts(parts) => Ok(parts),
+        Playlist::Main(_) => Err(HlsError::NoPlaylist.into()),
+    }
+}
+
+async fn get_part(site: &dyn Site, part: &Part, headers: &[Header]) -> Result<Vec<u8>, JobError> {
+    let mut headers = headers.to_vec();
+    if let Some(range) = &part.range {
+        let value = format!("bytes={}-{}", range.start, range.end.saturating_sub(1));
+        headers.push(Header { name: "range".into(), value });
+    }
+    let (_, response) = site.open(part.url.as_str(), &headers).await?;
+    let whole = response.status == 200;
+    let mut bytes = body(response, MAX_PART).await?;
+    if let (Some(range), true) = (&part.range, whole) {
+        // The server has no ranges.
+        bytes.truncate(usize::try_from(range.end).unwrap_or(usize::MAX));
+        bytes.drain(..bytes.len().min(usize::try_from(range.start).unwrap_or(usize::MAX)));
+    }
+    Ok(bytes)
+}
+
+async fn body(response: Response, max: usize) -> Result<Vec<u8>, RequestError> {
+    match response.status {
+        200 | 206 => {
+            let length = response.header("content-length").and_then(|length| length.parse().ok());
+            // It counts the compressed bytes.
+            let length = length.filter(|_| response.header("content-encoding").is_none());
+            let bytes = response.body.read(max).await?;
+            if length.is_some_and(|length: usize| bytes.len() < length) {
+                return Err(RequestError::Network("the connection ended too early".into()));
+            }
+            Ok(bytes)
+        }
+        status => Err(RequestError::Status(status)),
+    }
+}

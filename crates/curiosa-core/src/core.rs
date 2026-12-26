@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 
+use crate::download::Downloads;
 use crate::feed::{Feed, PageRequest, What};
 use crate::plugin::{LoadError, Runtime};
 use crate::types::{CommentPage, Creator, Link, RequestError, Video, VideoPage};
@@ -20,12 +21,13 @@ const CHECKS: usize = 4;
 /// Sites are named by their ID. The calls to them need a Tokio runtime, and dropping one cancels it.
 /// All of them fail with [`CallError::NoPlugin`] if there is no such site.
 #[derive(Clone)]
-pub struct Core(Arc<Inner>);
+pub struct Core(pub(crate) Arc<Inner>);
 
-struct Inner {
+pub(crate) struct Inner {
     sites: Vec<Arc<dyn Site>>,
     failed: Vec<(PathBuf, LoadError)>,
     library: Library,
+    pub(crate) downloads: Downloads,
 }
 
 /// Why nothing can work.
@@ -75,12 +77,12 @@ impl Core {
             }
         }
         sites.sort_by(|a, b| a.info().id.cmp(&b.info().id));
-        Ok(Self(Arc::new(Inner { sites, failed, library })))
+        Ok(Self(Arc::new(Inner { sites, failed, library, downloads: Downloads::default() })))
     }
 
     /// Uses these sites instead of plugins. For tests.
     pub fn with_sites(sites: Vec<Arc<dyn Site>>, library: Library) -> Self {
-        Self(Arc::new(Inner { sites, failed: vec![], library }))
+        Self(Arc::new(Inner { sites, failed: vec![], library, downloads: Downloads::default() }))
     }
 
     /// History, subscriptions, playlists and settings.

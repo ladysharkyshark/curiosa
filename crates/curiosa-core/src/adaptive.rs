@@ -89,7 +89,10 @@ async fn playlist(
     };
     let (url, response) = http::send(fetch, hosts, request).await?;
     match response.status {
-        200..=299 => Ok((url, String::from_utf8_lossy(&response.body).into_owned())),
+        200..=299 => {
+            let playlist = response.body.read(http::MAX_BODY).await?;
+            Ok((url, String::from_utf8_lossy(&playlist).into_owned()))
+        }
         status => Err(RequestError::Status(status)),
     }
 }
@@ -154,7 +157,7 @@ mod tests {
                          index.m3u8?key={height}\r\n"
                     ),
                 };
-                Ok(Response { status: 200, headers: vec![], body: body.into() })
+                Ok(Response { status: 200, headers: vec![], body: String::into_bytes(body).into() })
             });
             answer
         }

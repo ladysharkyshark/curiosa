@@ -1,0 +1,49 @@
+//! Downloads a video from every site, and says how it went, without titles or addresses.
+//!
+//! `cargo run -p curiosa-core --example download -- PLUGINS FOLDER [HEIGHT]`
+
+use std::path::{Path, PathBuf};
+
+use curiosa_core::{Core, DownloadState, Library, Search, SiteVideo, What};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut arguments = std::env::args().skip(1);
+    let plugins = arguments.next().expect("needs the folder with the plugins");
+    let folder = PathBuf::from(arguments.next().expect("needs a folder for the videos"));
+    let height = arguments.next().map(|height| height.parse()).transpose()?;
+
+    let core = Core::load(&[Path::new(&plugins)], Library::in_memory()?).await?;
+    core.library().change_settings(|settings| settings.download_height = height)?;
+    let what = What::Search(Search { words: "kiss".into(), ..Search::default() });
+    for request in core.feed(what.clone()).more() {
+        let site = request.site.clone();
+        let videos = core.page(&what, request).await?.items;
+        // Short ones are enough.
+        let video = videos.into_iter().min_by_key(|video| video.duration.unwrap_or(u32::MAX));
+        let item = video.ok_or("the search found nothing")?;
+        core.download(&SiteVideo { site, item }, &folder)?;
+    }
+
+    let mut changes = core.download_changes();
+    let show = async {
+        loop {
+            let downloads = core.downloads()?;
+            for download in &downloads {
+                let (site, height) = (&download.video.site, download.height);
+                println!("{site}, {height:?}, {:?} bytes: {:?}", download.size, download.state);
+            }
+            let over = |state: &DownloadState| {
+                matches!(state, DownloadState::Done | DownloadState::Failed(_))
+            };
+            if downloads.iter().all(|download| over(&download.state)) {
+                return Ok(());
+            }
+            changes.next().await;
+        }
+    };
+    tokio::select! {
+        () = core.run_downloads() => unreachable!("it never ends"),
+        result = show => result,
+    }
+}

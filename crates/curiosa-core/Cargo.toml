@@ -13,13 +13,18 @@ workspace = true
 
 [dependencies]
 base64 = "0.23"
+broadcast-core = { version = "0.1.2", default-features = false }
+bytes = "1.12.2"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+isobmff = { version = "0.2.3", default-features = false }
 log = "0.4"
+mp4ameta = "0.13.0"
 rusqlite = { version = "0.44", features = ["bundled", "functions"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+transmux = { version = "0.35.4", default-features = false, features = ["std"] }
 url = "2"
 wasmtime = { version = "52.0.1", default-features = false, features = ["async", "component-model", "component-model-async", "cranelift", "parallel-compilation", "runtime", "std"] }
 wreq = { version = "0.16.5", features = ["brotli", "cookies", "deflate", "gzip", "stream", "zstd"] }

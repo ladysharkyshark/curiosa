@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,12 @@ pub struct Settings {
     pub max_height: Option<u32>,
     /// Whether new videos stay out of the history.
     pub history_paused: bool,
+    /// Where downloads go, or `None` for the usual folder.
+    pub download_folder: Option<PathBuf>,
+    /// The best quality to download, such as 1080, or `None` for the best that there is.
+    pub download_height: Option<u32>,
+    /// How many downloads run at the same time.
+    pub downloads_at_once: usize,
     /// The IDs of sites that are turned off.
     pub sites_off: Vec<String>,
     /// For what only one of the apps has.
@@ -30,6 +37,9 @@ impl Default for Settings {
             muted: false,
             max_height: None,
             history_paused: false,
+            download_folder: None,
+            download_height: None,
+            downloads_at_once: 2,
             sites_off: vec![],
             other: BTreeMap::new(),
         }

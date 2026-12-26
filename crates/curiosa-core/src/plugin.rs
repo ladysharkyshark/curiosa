@@ -7,7 +7,7 @@ use wasmtime::{Config, Engine, ResourceLimiter, Store, UpdateDeadline};
 
 use crate::adaptive;
 use crate::hosts::Hosts;
-use crate::http::{self, Cookies, Fetch};
+use crate::http::{self, Cookies, Fetch, Response};
 use crate::stream;
 use crate::types::{
     CommentPage, Creator, CreatorItem, Error, Features, Header, Info, Link, Method, Query,
@@ -317,13 +317,33 @@ impl Plugin {
             body: vec![],
             cookies: Cookies::default(),
         };
-        let send = http::send(&*self.code.fetch, &self.media, request);
-        let (_, response) =
-            tokio::time::timeout(MAX_CALL, send).await.map_err(|_| RequestError::TimedOut)??;
-        match response.status {
-            200..=299 => Ok(response.body),
-            status => Err(RequestError::Status(status)),
-        }
+        let picture = async {
+            let (_, response) = http::send(&*self.code.fetch, &self.media, request).await?;
+            match response.status {
+                200..=299 => response.body.read(http::MAX_BODY).await,
+                status => Err(RequestError::Status(status)),
+            }
+        };
+        tokio::time::timeout(MAX_CALL, picture).await.unwrap_or(Err(RequestError::TimedOut))
+    }
+
+    /// Opens a part of a video. Returns its address after redirects too.
+    pub async fn open(
+        &self,
+        url: &str,
+        headers: &[Header],
+    ) -> Result<(String, Response), RequestError> {
+        // The client has its own.
+        let headers = headers.iter().filter(|header| !http::is_ours(&header.name));
+        let request = http::Request {
+            method: Method::Get,
+            url: self.media.check(url)?,
+            headers: headers.cloned().collect(),
+            body: vec![],
+            cookies: Cookies::default(),
+        };
+        let (url, response) = http::send(&*self.code.fetch, &self.media, request).await?;
+        Ok((url.into(), response))
     }
 
     fn needs(&self, feature: Features) -> Result<(), CallError> {
@@ -423,6 +443,7 @@ impl<T: Send> wit::http::HostWithStore<T> for State {
         let request = http::Request { method, url: hosts.check(&url)?, headers, body, cookies };
         let (url, response) = http::send(&*fetch, &hosts, request).await?;
         let http::Response { status, headers, body } = response;
+        let body = body.read(http::MAX_BODY).await?;
         Ok(wit::http::Response { url: url.into(), status, headers, body })
     }
 }

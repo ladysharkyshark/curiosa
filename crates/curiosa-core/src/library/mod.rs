@@ -1,5 +1,6 @@
 //! What someone keeps on this device: history, subscriptions, playlists and settings.
 
+mod downloads;
 mod history;
 mod playlists;
 mod settings;
@@ -13,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
+pub use downloads::{Download, DownloadId, DownloadState, Job, Saved, SavedFile};
 pub use history::{Progress, Watched};
 pub use playlists::{Playlist, PlaylistId, PlaylistVideo};
 pub use settings::Settings;
@@ -26,7 +28,7 @@ use crate::{CallError, SiteCreator, SiteVideo};
 const PAGE: usize = 50;
 
 /// Every version of the database, as the change from the one before. Released ones never change.
-const VERSIONS: &[&str] = &[include_str!("version1.sql")];
+const VERSIONS: &[&str] = &[include_str!("version1.sql"), include_str!("version2.sql")];
 
 /// The database. Cheap to clone, and all clones are the same database.
 ///
@@ -237,6 +239,11 @@ impl Library {
         }
     }
 
+    /// Changes what is already there, so this also works while it is incognito.
+    fn update<T>(&self, change: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+        self.lock().change(change)
+    }
+
     /// Only deletes, so this also works while it is incognito.
     fn delete<T>(&self, change: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         let mut state = self.lock();
@@ -324,7 +331,7 @@ fn timestamp(millis: i64) -> Timestamp {
 /// joined.
 macro_rules! video_columns {
     () => {
-        "videos.site AS site, videos.id AS id, title, thumbnail, duration, height, uploaded, gone, \
+        "videos.site AS site, videos.id AS id, title, thumbnail, duration, videos.height AS height, uploaded, gone, \
          creators.id AS creator_id, creators.name AS creator_name, creators.avatar AS avatar"
     };
 }

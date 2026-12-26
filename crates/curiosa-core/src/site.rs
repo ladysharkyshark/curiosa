@@ -1,10 +1,10 @@
 use std::pin::Pin;
 
 use crate::types::{
-    CommentPage, Creator, CreatorItem, Error, Info, Link, Query, RequestError, Video, VideoItem,
-    VideoPage,
+    CommentPage, Creator, CreatorItem, Error, Header, Info, Link, Query, RequestError, Video,
+    VideoItem, VideoPage,
 };
-use crate::{CallError, Plugin};
+use crate::{CallError, Plugin, Response};
 
 /// The answer to a call. Dropping it cancels the call.
 pub type Answer<'a, T, E = CallError> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
@@ -74,6 +74,17 @@ pub trait Site: Send + Sync {
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
         Box::pin(async move { Err(RequestError::NotAllowed(url.into())) })
     }
+
+    /// Opens a part of a video, for downloads. Returns its address after redirects too, and also
+    /// succeeds if the status is an error.
+    fn open<'a>(
+        &'a self,
+        url: &'a str,
+        headers: &'a [Header],
+    ) -> Answer<'a, (String, Response), RequestError> {
+        let _ = headers;
+        Box::pin(async move { Err(RequestError::NotAllowed(url.into())) })
+    }
 }
 
 /// The parameters are only there to be used.
@@ -116,5 +127,13 @@ impl Site for Plugin {
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
         Box::pin(self.image(url))
+    }
+
+    fn open<'a>(
+        &'a self,
+        url: &'a str,
+        headers: &'a [Header],
+    ) -> Answer<'a, (String, Response), RequestError> {
+        Box::pin(self.open(url, headers))
     }
 }

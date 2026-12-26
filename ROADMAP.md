@@ -136,8 +136,8 @@ Found on 2026-12-26, with one or two videos per site, by [`spikes/reach`](spikes
 - So GStreamer can fetch the videos itself, and the core does not have to feed the player. A stream
   needs headers next to its address, in the plugin interface too.
 - Automatic quality works on xHamster, where one HLS playlist lists every quality. PornHub has a
-  separate one for each, so the core joins them into one playlist (`adaptive.rs`). That is tested with
-  a local server, but not yet with the real site.
+  separate one for each, so the core joins them into one playlist (`adaptive.rs`). It works with the
+  real site since 2026-12-26.
 - Seeking in PornHub's MP4 files worked, although its servers ignore ranges for some files at first.
 - xHamster changes how it scrambles addresses now and then. The constants come from yt-dlp, and the
   plugin will need updates like yt-dlp does.
@@ -193,7 +193,16 @@ missing, or not tried:
 ## 5. Downloads
 
 - MP4 and HLS, joined without re-encoding, with a queue, resume and renewed links.
-- Title, performers, tags and source URL written into the file, possibly with Lewdex's `tagpatch`.
+- Title, performers, tags and source URL written into the file.
+
+- Done in the core since 2026-12-26 (`download/`), and tested with a made-up site. The app doesn't show
+  downloads yet, and they have not been tried with the real sites.
+- `transmux` makes one ordinary MP4 file out of the parts of HLS, with separate sound if there is some,
+  and `mp4ameta` writes the tags. Every picture stays the same. Encrypted HLS doesn't work.
+- Each try asks the site for the video again, so expired addresses don't matter. Unfinished files are
+  hidden, next to where the finished one will be.
+- `cargo run -p curiosa-core --example download -- PLUGINS FOLDER [HEIGHT]` downloads a video from every
+  site. It prints no titles or addresses.
 
 Done when: an interrupted download finishes after a restart, and the file plays and seeks elsewhere.
 
