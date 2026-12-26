@@ -9,6 +9,7 @@ Linux first, Android later. No servers of our own. Sites are added by plugins.
 |---|---|
 | Linux UI | Iced (Wayland first) |
 | Video on Linux | GStreamer, zero-copy, in its own crate |
+| Look | The same on Linux and Android: Alegreya Sans and Material Symbols Sharp, colours in `look.rs`, square corners |
 | Android (later) | Kotlin, Compose and Media3 over the Rust core, laid out like Obelus |
 | Plugins | WebAssembly components with a WIT interface, run by wasmtime |
 | HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |
