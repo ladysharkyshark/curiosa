@@ -16,6 +16,8 @@ jobs:
     env:
       RUSTFLAGS: -Dwarnings
       RUSTDOCFLAGS: -Dwarnings
+      # Full debug information does not fit on the disk. This is enough for backtraces.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     # The development shell, without the tools that only people need.
     defaults:
       run:
@@ -35,6 +37,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked
       - run: cargo doc --workspace --no-deps --locked
       - run: cargo test --workspace --locked
+      - run: cargo build --profile plugin --target wasm32-unknown-unknown -p plugin-pornhub -p plugin-xhamster --locked
 
   # Finds memory that is used after it was freed, also by the C libraries: they get garbage and crash.
   address-sanitizer:

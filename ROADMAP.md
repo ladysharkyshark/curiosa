@@ -148,6 +148,19 @@ Found on 2026-12-26, with one or two videos per site, by [`spikes/reach`](spikes
 
 Done when: both sites work through the same interface, with no site-specific code in `core`.
 
+How it is built:
+
+- A plugin describes itself with a function, so there is no separate manifest to keep in step. The
+  repos of step 6 can generate theirs from it.
+- One call gets a video's details and streams, because both sites have them on the same page.
+- Every call runs in a new instance without cookies, so that a plugin can't leak or mix up anything
+  between calls. Accounts (step 6) will need an exception for imported cookies.
+- Search covers every section of a site at once, and the app doesn't show that they exist.
+- The interface has no stability promise until someone else wants to publish a plugin. Until then no
+  old compiled plugins are kept for tests.
+- `cargo run -p curiosa-core --example check -- FOLDER` tries the plugins on the real sites. It
+  prints no titles, names or addresses.
+
 ## 4. The Linux app
 
 - Combined home and search, video page, creators, comments.
