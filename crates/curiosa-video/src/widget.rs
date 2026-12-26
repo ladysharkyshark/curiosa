@@ -1,6 +1,9 @@
+use std::time::Instant;
+
+use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::Tree;
-use iced::advanced::{Layout, Widget, layout, mouse, renderer};
-use iced::{Length, Rectangle, Size};
+use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, renderer};
+use iced::{Color, Length, Pixels, Point, Rectangle, Size, alignment, window};
 
 use crate::{Element, Renderer, Video};
 
@@ -8,7 +11,7 @@ use crate::{Element, Renderer, Video};
 ///
 /// A video can only be in one place at a time. If it is in several, the last one counts.
 pub fn video(video: &Video) -> VideoView<'_> {
-    VideoView { video, width: Length::Fill, height: Length::Fill, app_scale: 1.0 }
+    VideoView { video, width: Length::Fill, height: Length::Fill, app_scale: 1.0, subtitles: true }
 }
 
 /// The widget that [`video()`] creates.
@@ -18,6 +21,7 @@ pub struct VideoView<'a> {
     width: Length,
     height: Length,
     app_scale: f32,
+    subtitles: bool,
 }
 
 impl VideoView<'_> {
@@ -39,6 +43,12 @@ impl VideoView<'_> {
         self.app_scale = scale;
         self
     }
+
+    /// Whether it draws the subtitles. Without this, the app can draw [`Video::subtitle`] itself.
+    pub fn draw_subtitles(mut self, draw: bool) -> Self {
+        self.subtitles = draw;
+        self
+    }
 }
 
 impl<Message, Theme> Widget<Message, Theme, Renderer> for VideoView<'_> {
@@ -55,6 +65,26 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for VideoView<'_> {
         layout::atomic(limits, self.width, self.height)
     }
 
+    fn update(
+        &mut self,
+        _tree: &mut Tree,
+        event: &iced::Event,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+        // New lines come with an event, but nothing else tells when one has to go.
+        if let iced::Event::Window(window::Event::RedrawRequested(_)) = event
+            && self.subtitles
+            && let Some((_, Some(left))) = self.video.subtitle_until()
+        {
+            shell.request_redraw_at(Instant::now() + left);
+        }
+    }
+
     fn draw(
         &self,
         _tree: &Tree,
@@ -66,6 +96,11 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for VideoView<'_> {
         _viewport: &Rectangle,
     ) {
         renderer.draw_video(self.video, layout.bounds(), self.app_scale);
+        if self.subtitles
+            && let Some(text) = self.video.subtitle()
+        {
+            draw_subtitle(renderer, text, layout.bounds());
+        }
     }
 }
 
@@ -73,4 +108,36 @@ impl<'a, Message: 'a, Theme: 'a> From<VideoView<'a>> for Element<'a, Message, Th
     fn from(view: VideoView<'a>) -> Self {
         Self::new(view)
     }
+}
+
+/// Draws white text with a black outline.
+fn draw_subtitle(renderer: &mut Renderer, content: String, bounds: Rectangle) {
+    let size = (bounds.height * 0.05).clamp(12.0, 48.0);
+    let margin = bounds.height * 0.05;
+    let text = text::Text {
+        content,
+        bounds: Size::new(bounds.width * 0.9, bounds.height),
+        size: Pixels(size),
+        line_height: text::LineHeight::default(),
+        font: renderer.default_font(),
+        align_x: text::Alignment::Center,
+        align_y: alignment::Vertical::Bottom,
+        // Subtitles can be in any language.
+        shaping: text::Shaping::Advanced,
+        wrapping: text::Wrapping::Word,
+    };
+    let anchor = Point::new(bounds.center_x(), bounds.y + bounds.height - margin);
+    let outline = (size / 16.0).max(1.0);
+    let sides = [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (-1.0, 0.0)];
+    let sides = sides.into_iter().chain(sides.map(|(x, y)| (-x, -y)));
+    // In layers, because the hole is in one too, and text in the same layer has no certain order.
+    renderer.with_layer(bounds, |renderer| {
+        for (x, y) in sides {
+            let place = Point::new(anchor.x + x * outline, anchor.y + y * outline);
+            renderer.fill_text(text.clone(), place, Color::BLACK, bounds);
+        }
+    });
+    renderer.with_layer(bounds, |renderer| {
+        renderer.fill_text(text, anchor, Color::WHITE, bounds);
+    });
 }

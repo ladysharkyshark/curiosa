@@ -19,6 +19,7 @@ svg = ["iced/svg"]
 
 [dependencies]
 gstreamer = "0.25.4"
+gstreamer-app = "0.25.2"
 gstreamer-video = "0.25.4"
 # Iced refuses to build without an executor. If the app chooses another one, that one is used.
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "thread-pool", "wayland", "wgpu"] }

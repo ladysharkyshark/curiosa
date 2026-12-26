@@ -1,10 +1,10 @@
-//! Plays a file or URL, with controls on top of the video.
+//! Plays a file or URL, with controls on top of the video. The second one can be for subtitles.
 //!
-//! `cargo run --release --example player -- video.mp4`
+//! `cargo run --release --example player -- video.mp4 subtitles.srt`
 
 use std::time::Duration;
 
-use curiosa_video::{Element, Event, State, Video, video};
+use curiosa_video::{Element, Event, State, SubtitleTrack, Video, video};
 use iced::widget::{button, center, column, container, row, slider, space, stack, text};
 use iced::{Color, Fill, Subscription, Theme, theme, window};
 
@@ -22,22 +22,31 @@ enum Message {
     Seek(f64),
     Volume(f64),
     Speed(f64),
+    /// Shows the next subtitle track, or none after the last.
+    Subtitles,
     Fullscreen,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let source = std::env::args().nth(1).ok_or("Give a file or URL to play")?;
-    let uri = if source.contains("://") {
-        source
-    } else {
-        format!("file://{}", std::fs::canonicalize(source)?.display())
+    let uri = |source: String| {
+        if source.contains("://") {
+            return Ok(source);
+        }
+        std::fs::canonicalize(source).map(|path| format!("file://{}", path.display()))
+    };
+    let mut sources = std::env::args().skip(1);
+    let video = uri(sources.next().ok_or("Give a file or URL to play")?)?;
+    let subtitles = sources.next().map(uri).transpose()?;
+    let load = move || match &subtitles {
+        Some(subtitles) => Video::with_subtitles(&video, subtitles),
+        None => Video::new(&video),
     };
     // Shows a missing plugin before a window opens.
-    drop(Video::new(&uri)?);
+    drop(load()?);
 
     iced::application(
         move || {
-            let video = Video::new(&uri).expect("it just worked");
+            let video = load().expect("it just worked");
             video.play();
             Player { video, position: Duration::ZERO, status: "Loading".into() }
         },
@@ -70,7 +79,9 @@ impl Player {
                 println!("{event:?}, {:?} in {:?}", self.video.size(), self.video.memory());
                 match event {
                     Event::State(state) => self.status = format!("{state:?}"),
-                    Event::Error(error) => self.status = error.to_string(),
+                    Event::Error(error) | Event::SubtitlesFailed(error) => {
+                        self.status = error.to_string();
+                    }
                     _ => {}
                 }
             }
@@ -85,6 +96,20 @@ impl Player {
             }
             Message::Volume(volume) => self.video.set_volume(volume),
             Message::Speed(speed) => self.video.set_speed(speed),
+            Message::Subtitles => {
+                let tracks = self.video.subtitle_tracks();
+                let current = self.video.subtitles();
+                let next = tracks.iter().position(|track| Some(&track.id) == current.as_ref());
+                let next = tracks.get(next.map_or(0, |index| index + 1));
+                self.video.set_subtitles(next.map(|track| track.id.as_str()));
+                self.status = match next {
+                    Some(SubtitleTrack { title, language, .. }) => {
+                        let name = title.as_ref().or(language.as_ref());
+                        format!("Subtitles: {}", name.map_or("unnamed", |name| name))
+                    }
+                    None => "No subtitles".into(),
+                };
+            }
             Message::Fullscreen => {
                 return window::latest().and_then(|id| {
                     window::mode(id).then(move |mode| {
@@ -117,6 +142,7 @@ impl Player {
             slider(0.0..=1.0, self.video.volume(), Message::Volume).step(0.01).width(100),
             slider(0.25..=2.0, self.video.speed(), Message::Speed).step(0.25).width(100),
             text!("{}×", self.video.speed()),
+            button("Subtitles").on_press(Message::Subtitles),
             button("Fullscreen").on_press(Message::Fullscreen),
         ]
         .spacing(10)

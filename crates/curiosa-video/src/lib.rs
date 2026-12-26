@@ -21,18 +21,22 @@
 //!   is visible beneath it.
 //! - A video that is partly outside the window shrinks to the part that is inside, because the
 //!   compositor would otherwise show it outside the window.
-//! - Subtitles are not shown.
+//! - Subtitles have one plain style. Subtitles that are pictures, as on DVDs, are not shown.
 //! - HDR videos only have the right colours if the compositor supports `wp_color_manager_v1`. niri
 //!   26.04 does not.
+//! - Before version 1.30, closing a video can crash GStreamer. That is very rare. `flake.nix` has a
+//!   fix for older versions.
 
 mod hole;
 mod player;
 mod renderer;
+mod subtitles;
 mod wayland;
 mod widget;
 
 pub use player::{Error, ErrorKind, Event, Memory, State, Video};
 pub use renderer::{Compositor, Renderer, Surface};
+pub use subtitles::SubtitleTrack;
 pub use widget::{VideoView, video};
 
 /// An Iced element that can contain videos.

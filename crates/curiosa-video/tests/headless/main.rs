@@ -28,6 +28,9 @@ const TESTS: &[(&str, Test)] = &[
     ("scrolled", scrolled),
     ("hidden", hidden),
     ("controls", |videos| exits("controls", videos)),
+    ("subtitles", subtitles),
+    ("subtitle_file", |videos| exits("subtitle_file", videos)),
+    ("missing_subtitle_file", |videos| exits("missing_subtitle_file", videos)),
     ("missing_file", |videos| exits("missing_file", videos)),
     ("resize", |videos| exits("resize", videos)),
     ("resize_while_loading", resize_while_loading),
@@ -111,7 +114,10 @@ impl App {
                 }
                 return status;
             }
-            assert!(start.elapsed() < Duration::from_secs(120), "the app hangs");
+            if start.elapsed() > Duration::from_secs(60) {
+                let lines: Vec<_> = self.lines.try_iter().collect();
+                panic!("the app hangs after {lines:#?}");
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -209,6 +215,28 @@ fn hidden(videos: &Path) {
     expect_colours(&weston, &[((400, 300), BLACK)]);
     app.wait_for("shown");
     expect_colours(&weston, &[((400, 300), GREEN)]);
+}
+
+/// The app checks the text, and this checks that it is drawn.
+fn subtitles(videos: &Path) {
+    let weston = Weston::fullscreen();
+    let mut app = App::start("subtitles", &weston, videos);
+    app.wait_for("Hello & you");
+    let start = Instant::now();
+    loop {
+        let picture = weston.screenshot();
+        let count = |top, bottom| {
+            let rows = (top..bottom).flat_map(|y| (0..800).map(move |x| (x, y)));
+            rows.filter(|&(x, y)| picture.get_pixel(x, y).0.iter().all(|c| *c > 230)).count()
+        };
+        // Nothing else in the picture is white.
+        if count(500, 600) > 50 && count(0, 500) == 0 {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3), "no text at the bottom");
+    }
+    let status = app.wait();
+    assert!(status.success(), "{status}");
 }
 
 /// The first frames arrive while the size still changes. The video must not get stuck.

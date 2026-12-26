@@ -13,6 +13,7 @@ use gstreamer_video::prelude::*;
 use iced::futures::Stream;
 use raw_window_handle::HasWindowHandle;
 
+use crate::subtitles::{File, Line, SubtitleTrack, Subtitles};
 use crate::wayland::{Area, Display, Stage};
 
 /// Something that went wrong with a video.
@@ -57,7 +58,7 @@ impl Error {
         self.kind
     }
 
-    fn from_gstreamer(error: &gst::glib::Error) -> Self {
+    pub(crate) fn from_gstreamer(error: &gst::glib::Error) -> Self {
         use gst::{CoreError, ResourceError, StreamError};
         let kind = if let Some(error) = error.kind::<ResourceError>() {
             match error {
@@ -115,6 +116,12 @@ pub enum Event {
     Buffering(u8),
     /// The last [`Video::seek`] or [`Video::set_speed`] did not work, because this video cannot.
     NotSeekable,
+    /// [`Video::subtitle_tracks`] changed.
+    SubtitleTracks,
+    /// There is a new [`Video::subtitle`].
+    Subtitle,
+    /// The subtitles from a separate file could not be loaded. The video plays without them.
+    SubtitlesFailed(Error),
     /// Playback stopped.
     Error(Error),
 }
@@ -134,12 +141,16 @@ pub enum Memory {
 pub struct Video {
     player: Arc<Player>,
     bus: Option<JoinHandle<()>>,
+    subtitle_file: Option<File>,
 }
 
 pub(crate) struct Player {
     id: u64,
     pipeline: gst::Element,
     control: Mutex<Control>,
+    /// Separate from `control`, because GStreamer's threads change it, and `control` is locked while
+    /// waiting for them. If both are needed, `control` is locked first.
+    subtitles: Mutex<Subtitles>,
     events: Mutex<Events>,
 }
 
@@ -193,6 +204,16 @@ impl Video {
     ///
     /// Problems with the address or the video itself are reported as an [`Event::Error`] later.
     pub fn new(uri: &str) -> Result<Self, Error> {
+        Self::create(uri, None)
+    }
+
+    /// The same as [`Self::new`], with subtitles from another URI, such as an SRT or WebVTT file.
+    /// They are one of the [`Self::subtitle_tracks`], and also start out hidden.
+    pub fn with_subtitles(uri: &str, subtitles: &str) -> Result<Self, Error> {
+        Self::create(uri, Some(subtitles))
+    }
+
+    fn create(uri: &str, subtitles: Option<&str>) -> Result<Self, Error> {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
         gst::init().map_err(|error| Error::new(ErrorKind::MissingPlugin, error.to_string()))?;
@@ -200,9 +221,17 @@ impl Video {
             .property("uri", uri)
             .build()
             .map_err(|_| Error::new(ErrorKind::MissingPlugin, "GStreamer has no playbin3"))?;
-        // Leaves out what would copy frames out of GPU memory: deinterlacing, colour balance and
-        // drawing subtitles.
-        pipeline.set_property_from_str("flags", "video+audio+soft-volume+buffering");
+        // Leaves out what would copy frames out of GPU memory: deinterlacing and colour balance.
+        pipeline.set_property_from_str("flags", "video+audio+text+soft-volume+buffering");
+        // Drawing subtitles would do that too, but not if there is a sink for the text.
+        let text = gstreamer_app::AppSink::builder()
+            .caps(&gst::Caps::builder("text/x-raw").build())
+            // Delivers each line when it should appear.
+            .sync(true)
+            // The video starts without waiting for the first line.
+            .async_(false)
+            .build();
+        pipeline.set_property("text-sink", &text);
         // Keeps the pitch of voices at other speeds.
         if let Ok(tempo) = gst::ElementFactory::make("scaletempo").build() {
             pipeline.set_property("audio-filter", tempo);
@@ -227,8 +256,22 @@ impl Video {
                 duration: None,
                 reported: State::Loading,
             }),
+            subtitles: Mutex::default(),
             events: Mutex::default(),
         });
+        // A strong reference would be a cycle, because the player owns the pipeline.
+        let weak = Arc::downgrade(&player);
+        text.set_callbacks(
+            gstreamer_app::AppSinkCallbacks::builder()
+                .new_sample(move |sink| {
+                    let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                    if let Some(player) = weak.upgrade() {
+                        player.show_line(Line::from_sample(&sample));
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .build(),
+        );
 
         let bus = player.pipeline.bus().expect("playbin3 is a pipeline, which has a bus");
         let listener = Arc::clone(&player);
@@ -236,7 +279,23 @@ impl Video {
             .name("curiosa-video".into())
             .spawn(move || listener.listen(&bus))
             .map_err(|error| Error::new(ErrorKind::Other, error.to_string()))?;
-        Ok(Self { player, bus: Some(bus) })
+        let mut video = Self { player, bus: Some(bus), subtitle_file: None };
+        if let Some(uri) = subtitles {
+            let weak = Arc::downgrade(&video.player);
+            let file = File::read(uri, move |result| {
+                let Some(player) = weak.upgrade() else { return };
+                match result {
+                    Ok(lines) => {
+                        player.subtitles().set_file(lines);
+                        player.emit(Event::SubtitleTracks);
+                    }
+                    Err(error) => player.emit(Event::SubtitlesFailed(error)),
+                }
+            });
+            let file = file.map_err(|error| Error::new(ErrorKind::Other, error.to_string()))?;
+            video.subtitle_file = Some(file);
+        }
+        Ok(video)
     }
 
     /// Plays the video, or starts it again if it ended or failed.
@@ -355,6 +414,61 @@ impl Video {
         Some((get("width")?, get("height")?))
     }
 
+    /// The subtitles that the video offers.
+    pub fn subtitle_tracks(&self) -> Vec<SubtitleTrack> {
+        self.player.subtitles().tracks.clone()
+    }
+
+    /// Shows the track with this ID, or none.
+    pub fn set_subtitles(&self, id: Option<&str>) {
+        let position = self.position();
+        let mut new_line = false;
+        let request = {
+            let mut subtitles = self.player.subtitles();
+            subtitles.wanted = id.map(Into::into);
+            subtitles.requested = false;
+            // The current line can be from another track.
+            if id.is_some()
+                && !subtitles.selected.iter().any(|(selected, _)| Some(&**selected) == id)
+            {
+                subtitles.line = None;
+            }
+            if subtitles.shows_file() {
+                new_line = subtitles.update_from_file(position);
+            }
+            subtitles.request()
+        };
+        if new_line {
+            self.player.emit(Event::Subtitle);
+        }
+        self.player.select_streams(request);
+    }
+
+    /// The ID of the track that is shown.
+    pub fn subtitles(&self) -> Option<String> {
+        self.player.subtitles().wanted.clone()
+    }
+
+    /// The text to show at this moment. The widget does this by itself, unless it is told not to.
+    pub fn subtitle(&self) -> Option<String> {
+        self.subtitle_until().map(|(text, _)| text)
+    }
+
+    /// The text to show, and how long it stays if nothing else happens.
+    pub(crate) fn subtitle_until(&self) -> Option<(String, Option<Duration>)> {
+        let (position, speed, playing) = {
+            let control = self.player.control();
+            let playing = control.state() == State::Playing;
+            (self.player.position(&control), control.speed, playing)
+        };
+        let subtitles = self.player.subtitles();
+        subtitles.wanted.as_ref()?;
+        let line = subtitles.line.as_ref()?;
+        let Some(end) = line.end else { return Some((line.text.clone(), None)) };
+        let left = end.checked_sub(position).filter(|left| !left.is_zero())?;
+        Some((line.text.clone(), playing.then(|| left.div_f64(speed))))
+    }
+
     /// Reports what happens to the video. Only one subscription per video gets the events.
     pub fn events(&self) -> iced::Subscription<Event> {
         iced::Subscription::run_with(
@@ -370,6 +484,7 @@ impl Video {
 
 impl Drop for Video {
     fn drop(&mut self) {
+        self.subtitle_file = None;
         {
             let mut control = self.player.control();
             control.closed = true;
@@ -430,6 +545,49 @@ impl Player {
         self.events.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn subtitles(&self) -> MutexGuard<'_, Subtitles> {
+        self.subtitles.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn show_line(&self, line: Option<Line>) {
+        let mut subtitles = self.subtitles();
+        if subtitles.shows_file() {
+            return;
+        }
+        subtitles.line = line.filter(|line| !line.text.is_empty());
+        if subtitles.wanted.is_some() {
+            drop(subtitles);
+            self.emit(Event::Subtitle);
+        }
+    }
+
+    /// Shows the right line of a separate file when each video frame arrives, because only the main
+    /// pipeline knows the time.
+    fn follow_frames(self: &Arc<Self>, sink: &gst::Element) {
+        let Some(pad) = sink.static_pad("sink") else { return };
+        let weak = Arc::downgrade(self);
+        pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+            if let Some(player) = weak.upgrade()
+                && player.subtitles().shows_file()
+                && let Some(time) = info.buffer().and_then(|buffer| buffer.pts())
+                && let Some(segment) = pad.sticky_event::<gst::event::Segment>(0)
+                && let Some(segment) = segment.segment().downcast_ref::<gst::ClockTime>()
+                && let Some(position) = segment.to_stream_time(time)
+                && player.subtitles().update_from_file(position.into())
+            {
+                player.emit(Event::Subtitle);
+            }
+            gst::PadProbeReturn::Ok
+        });
+    }
+
+    fn select_streams(&self, ids: Option<Vec<String>>) {
+        if let Some(ids) = ids {
+            let ids = ids.iter().map(String::as_str);
+            self.pipeline.send_event(gst::event::SelectStreams::new(ids));
+        }
+    }
+
     fn emit(&self, event: Event) {
         let mut events = self.events();
         if events.queue.len() == MAX_EVENTS {
@@ -470,6 +628,8 @@ impl Player {
             return;
         }
         let Some(position) = control.next_seek.take() else { return };
+        // Before the seek, because the next line can arrive during it.
+        self.subtitles().line = None;
         let result = self.pipeline.seek(
             control.speed,
             gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
@@ -485,11 +645,31 @@ impl Player {
     }
 
     fn position(&self, control: &Control) -> Duration {
+        // The pipeline would answer with the largest position of all sinks. While it is paused, that
+        // is the end of the current subtitle. But only the pipeline knows it if there is no picture.
+        let query = || {
+            let sink = control.screen.as_ref().map(|screen| &screen.sink);
+            sink.and_then(|sink| sink.query_position::<gst::ClockTime>())
+                .or_else(|| self.pipeline.query_position())
+        };
         control
             .next_seek
             .or(control.seeking)
-            .or_else(|| self.pipeline.query_position::<gst::ClockTime>().map(Duration::from))
+            .or_else(|| query().map(Duration::from))
             .unwrap_or_default()
+    }
+
+    /// `control` does not have to be locked.
+    fn update_tracks(&self, collection: &gst::StreamCollection) {
+        let changed = {
+            let mut subtitles = self.subtitles();
+            let old = subtitles.tracks.clone();
+            subtitles.set_tracks(collection);
+            subtitles.tracks != old
+        };
+        if changed {
+            self.emit(Event::SubtitleTracks);
+        }
     }
 
     fn caps(&self) -> Option<gst::Caps> {
@@ -497,7 +677,7 @@ impl Player {
     }
 
     /// Handles GStreamer's messages, until the video is dropped.
-    fn listen(&self, bus: &gst::Bus) {
+    fn listen(self: &Arc<Self>, bus: &gst::Bus) {
         use gst::MessageView;
 
         for message in bus.iter_timed(gst::ClockTime::NONE) {
@@ -516,6 +696,30 @@ impl Player {
                     control.seeking = None;
                     self.continue_seek(&mut control);
                     self.report_duration(&mut control);
+                }
+                MessageView::StreamCollection(message) => {
+                    let collection = message.stream_collection();
+                    self.subtitles().collection = Some(collection.clone());
+                    // The language and title can arrive later.
+                    let weak = Arc::downgrade(self);
+                    collection.connect_stream_notify(Some("tags"), move |collection, _, _| {
+                        let Some(player) = weak.upgrade() else { return };
+                        let current = player.subtitles().collection.as_ref() == Some(collection);
+                        if current {
+                            player.update_tracks(collection);
+                        }
+                    });
+                    self.update_tracks(&collection);
+                }
+                MessageView::StreamsSelected(message) => {
+                    let selected = message.streams().filter_map(|stream| {
+                        Some((stream.stream_id()?.into(), stream.stream_type()))
+                    });
+                    let mut subtitles = self.subtitles();
+                    subtitles.selected = selected.collect();
+                    let request = subtitles.request();
+                    drop(subtitles);
+                    self.select_streams(request);
                 }
                 MessageView::DurationChanged(_) => self.report_duration(&mut control),
                 MessageView::Buffering(message) if !control.live => {
@@ -562,7 +766,7 @@ impl Player {
     ///
     /// Returns whether [`Self::settle`] has to follow after that frame.
     pub fn place(
-        &self,
+        self: &Arc<Self>,
         display: &Result<Arc<Display>, Error>,
         window: u64,
         handle: &dyn HasWindowHandle,
@@ -612,7 +816,7 @@ impl Player {
     /// Moves the video to another window. GStreamer's sink cannot change its window, so this makes a
     /// new one.
     fn enter(
-        &self,
+        self: &Arc<Self>,
         control: &mut Control,
         display: &Result<Arc<Display>, Error>,
         window: u64,
@@ -626,6 +830,7 @@ impl Player {
         let stage = Stage::new(display, handle)?;
         let sink = stage.sink()?;
         set_size(&sink, area);
+        self.follow_frames(&sink);
 
         if control.screen.is_some() {
             if control.loaded && control.next_seek.is_none() {
@@ -633,6 +838,12 @@ impl Player {
             }
             control.stop();
             let _ = self.pipeline.set_state(gst::State::Null);
+        }
+        {
+            let mut subtitles = self.subtitles();
+            subtitles.line = None;
+            subtitles.selected.clear();
+            subtitles.requested = false;
         }
         self.pipeline.set_property("video-sink", &sink);
         stage.move_to(area.x, area.y);

@@ -15,22 +15,46 @@ const BLUE: Color = Color::from_rgb(0.0, 0.0, 1.0);
 
 pub fn make_videos(folder: &Path) {
     gst::init().unwrap();
-    // 10 seconds of a green picture, with a quiet tone.
-    let pipeline = gst::parse::launch(&format!(
-        "videotestsrc pattern=green num-buffers=300 ! video/x-raw,width=320,height=240,\
-         framerate=30/1 ! vp8enc deadline=1 keyframe-max-dist=30 ! webmmux name=mux ! \
-         filesink location={}/green.webm \
-         audiotestsrc volume=0.01 num-buffers=500 samplesperbuffer=960 ! audio/x-raw,rate=48000 ! \
-         opusenc ! mux.",
-        folder.display()
-    ))
-    .unwrap();
+    let line = |second, text| format!("1\n00:00:0{second},000 --> 00:00:0{second},900\n{text}\n\n");
+    let english = line(1, "<i>Hello</i> & you") + &line(3, "Bye");
+    std::fs::write(folder.join("en.srt"), english).unwrap();
+    std::fs::write(folder.join("de.srt"), line(1, "Hallo") + &line(5, "Tschüss")).unwrap();
+
+    // 10 seconds of a green picture, with a quiet tone. The muxer takes from its inputs in turn, so
+    // the queues must never be full.
+    let queue = "queue max-size-buffers=0 max-size-bytes=0 max-size-time=0";
+    let green = |muxer, file| {
+        format!(
+            "videotestsrc pattern=green num-buffers=300 ! video/x-raw,width=320,height=240,\
+             framerate=30/1 ! vp8enc deadline=1 keyframe-max-dist=30 ! {queue} ! {muxer} name=mux ! \
+             filesink location={}/{file} \
+             audiotestsrc volume=0.01 num-buffers=500 samplesperbuffer=960 ! \
+             audio/x-raw,rate=48000 ! opusenc ! {queue} ! mux. ",
+            folder.display()
+        )
+    };
+    let track = |language| {
+        format!(
+            "filesrc location={}/{language}.srt ! subparse ! \
+             taginject tags=language-code={language} ! {queue} ! mux. ",
+            folder.display()
+        )
+    };
+    make_video(&green("webmmux", "green.webm"));
+    make_video(&(green("matroskamux", "subtitles.mkv") + &track("en") + &track("de")));
+}
+
+fn make_video(pipeline: &str) {
+    let pipeline = gst::parse::launch(pipeline).unwrap();
     pipeline.set_state(gst::State::Playing).unwrap();
     let message = pipeline
         .bus()
         .unwrap()
-        .timed_pop_filtered(gst::ClockTime::NONE, &[gst::MessageType::Eos, gst::MessageType::Error])
-        .unwrap();
+        .timed_pop_filtered(
+            gst::ClockTime::from_seconds(60),
+            &[gst::MessageType::Eos, gst::MessageType::Error],
+        )
+        .expect("the pipeline hangs");
     assert_eq!(message.type_(), gst::MessageType::Eos, "{message:?}");
     pipeline.set_state(gst::State::Null).unwrap();
 }
@@ -61,7 +85,7 @@ pub fn run(name: &str) {
         }),
         "hidden" => app(|app| if app.step == 1 { space().into() } else { app.video() }),
         "controls" => app(App::video),
-        "missing_file" => app(App::video),
+        "missing_file" | "subtitles" | "subtitle_file" | "missing_subtitle_file" => app(App::video),
         "resize" => app(|app| {
             // A different size and place every time, including nothing at all.
             let (width, x, y) = (app.step * 37 % 800, app.step * 13 % 300, app.step * 7 % 200);
@@ -93,8 +117,17 @@ fn colour_box<'a>(colour: Color, size: f32) -> Element<'a, Message> {
 
 fn load() -> Video {
     let folder = std::env::var("CURIOSA_TEST_VIDEOS").unwrap();
-    let file = if name() == "missing_file" { "missing" } else { "green" };
-    let video = Video::new(&format!("file://{folder}/{file}.webm")).unwrap();
+    let uri = |file| format!("file://{folder}/{file}");
+    let video = match name().as_str() {
+        "missing_file" => Video::new(&uri("missing.webm")),
+        "subtitles" => Video::new(&uri("subtitles.mkv")),
+        // Dropping it while it loads must not hang.
+        "create_and_drop" => Video::with_subtitles(&uri("green.webm"), &uri("en.srt")),
+        "subtitle_file" => Video::with_subtitles(&uri("green.webm"), &uri("en.srt")),
+        "missing_subtitle_file" => Video::with_subtitles(&uri("green.webm"), &uri("no.srt")),
+        _ => Video::new(&uri("green.webm")),
+    }
+    .unwrap();
     video.play();
     video
 }
@@ -109,6 +142,10 @@ struct App {
     _dropped: Dropped,
     name: String,
     step: u32,
+    /// The step in which the test paused the video.
+    paused_at: Option<u32>,
+    /// Whether the subtitles could not be loaded.
+    failed: bool,
 }
 
 struct Dropped;
@@ -133,7 +170,14 @@ fn app(view: fn(&App) -> Element<'_, Message>) -> iced::Result {
         std::process::exit(101);
     }));
     iced::application(
-        || App { video: Some(load()), _dropped: Dropped, name: name(), step: 0 },
+        || App {
+            video: Some(load()),
+            _dropped: Dropped,
+            name: name(),
+            step: 0,
+            paused_at: None,
+            failed: false,
+        },
         App::update,
         view,
     )
@@ -171,7 +215,9 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Video(Event::State(State::Playing)) if self.name != "controls" => {
+            Message::Video(Event::State(State::Playing))
+                if self.name != "controls" && !self.name.contains("subtitle") =>
+            {
                 println!("playing");
                 if self.name == "scrolled" {
                     let offset = scrollable::AbsoluteOffset { x: 0.0, y: 50.0 };
@@ -186,10 +232,27 @@ impl App {
                 assert_eq!(self.video.as_ref().unwrap().state(), State::Failed);
                 return iced::exit();
             }
+            Message::Video(event) if self.name.contains("subtitle") => {
+                return self.subtitles(event);
+            }
             Message::Video(event) if self.name == "controls" => return self.controls(event),
             Message::Video(_) => {}
             Message::Step => {
                 self.step += 1;
+                if self.paused_at.is_some_and(|step| self.step == step + 10) {
+                    let video = self.video.as_ref().unwrap();
+                    assert!(video.position() < Duration::from_millis(1500));
+                    assert_eq!(video.subtitle().as_deref(), Some("Hello & you"));
+                    video.play();
+                }
+                // The video plays without them.
+                if self.failed && self.video.as_ref().unwrap().position() > Duration::from_secs(1) {
+                    return iced::exit();
+                }
+                let position = self.video.as_ref().map_or(0.0, |v| v.position().as_secs_f64());
+                if self.name.contains("subtitle") && (2.1..2.9).contains(&position) {
+                    assert_eq!(self.video.as_ref().unwrap().subtitle(), None);
+                }
                 match (self.name.as_str(), self.step) {
                     ("hidden", 1) => println!("hidden"),
                     ("hidden", 2) => println!("shown"),
@@ -200,10 +263,62 @@ impl App {
                         self.video = (self.step % 3 != 0).then(load);
                     }
                     ("create_and_drop", _) => return iced::exit(),
-                    ("missing_file" | "controls", 600) => panic!("too slow"),
+                    (_, 600) => panic!("too slow"),
                     _ => {}
                 }
             }
+        }
+        Task::none()
+    }
+
+    fn subtitles(&mut self, event: Event) -> Task<Message> {
+        let video = self.video.as_ref().unwrap();
+        println!("{event:?} at {:?}: {:?}", video.position(), video.subtitle());
+        let tracks = video.subtitle_tracks();
+        match event {
+            Event::SubtitleTracks
+                if self.name == "subtitles"
+                    // These can arrive one by one.
+                    && tracks.iter().filter_map(|t| t.language.as_deref()).eq(["en", "de"]) =>
+            {
+                assert_eq!(video.subtitle(), None);
+                video.set_subtitles(Some(&tracks[0].id));
+            }
+            Event::SubtitleTracks if self.name == "subtitle_file" && tracks.len() == 1 => {
+                video.set_subtitles(Some(&tracks[0].id));
+            }
+            Event::SubtitlesFailed(error) => {
+                assert_eq!(self.name, "missing_subtitle_file");
+                assert_eq!(error.kind(), ErrorKind::NotFound);
+                self.failed = true;
+            }
+            // The position is not the end of the subtitle, and the subtitle stays.
+            Event::State(State::Paused) if self.name == "subtitles" => {
+                assert!(video.position() < Duration::from_millis(1500), "{:?}", video.position());
+                assert_eq!(video.subtitle().as_deref(), Some("Hello & you"));
+                self.paused_at = Some(self.step);
+            }
+            Event::Subtitle => match video.subtitle().as_deref() {
+                Some("Hello & you") => {
+                    println!("Hello & you");
+                    if self.name == "subtitles" {
+                        video.pause();
+                    }
+                }
+                Some("Bye") if self.name == "subtitle_file" => return iced::exit(),
+                Some("Bye") => video.set_subtitles(Some(&tracks[1].id)),
+                Some("Tschüss") => {
+                    // The other line of this track.
+                    video.seek(Duration::from_millis(900));
+                }
+                Some("Hallo") => {
+                    video.set_subtitles(None);
+                    assert_eq!(video.subtitle(), None);
+                    return iced::exit();
+                }
+                other => panic!("{other:?}"),
+            },
+            _ => {}
         }
         Task::none()
     }
