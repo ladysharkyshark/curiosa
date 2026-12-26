@@ -1,0 +1,69 @@
+{
+  description = "Curiosa: development shell";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = { nixpkgs, rust-overlay, ... }:
+    let
+      system = "x86_64-linux";
+
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ rust-overlay.overlays.default ];
+        # Everything unfree in the shell, by name. Anything else is refused.
+        config.allowUnfreePredicate = pkg: builtins.elem (nixpkgs.lib.getName pkg) [
+          "claude-code"
+        ];
+      };
+
+      rust = pkgs.rust-bin.stable.latest.default.override {
+        extensions = [ "rust-src" "rust-analyzer" ];
+      };
+
+      mkDevShell = extraPackages: pkgs.mkShell {
+        packages = [
+          rust
+          pkgs.pkg-config
+          pkgs.weston # The compositor that the tests run in, without a screen.
+          pkgs.gst_all_1.gstreamer.bin # gst-launch-1.0 and gst-inspect-1.0.
+        ] ++ extraPackages;
+
+        # GStreamer's setup hook also puts the plugins of these where GStreamer looks for them.
+        buildInputs = [
+          pkgs.gst_all_1.gstreamer
+          pkgs.gst_all_1.gst-plugins-base
+          pkgs.gst_all_1.gst-plugins-good # MP4 and HTTP.
+          pkgs.gst_all_1.gst-plugins-bad # waylandsink, HLS and hardware decoding.
+          pkgs.gst_all_1.gst-libav # Software decoding.
+          pkgs.wayland
+          pkgs.libxkbcommon
+        ];
+
+        # Iced loads these while it runs, so the linker does not record where they are.
+        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+          pkgs.vulkan-loader
+          pkgs.wayland
+          pkgs.libxkbcommon
+        ];
+        # Nix programs only find graphics drivers by themselves on NixOS, so point to Mesa's.
+        VK_ADD_DRIVER_FILES = "${pkgs.mesa}/share/vulkan/icd.d";
+        LIBVA_DRIVERS_PATH = "${pkgs.mesa}/lib/dri";
+        LIBGL_DRIVERS_PATH = "${pkgs.mesa}/lib/dri";
+        GBM_BACKENDS_PATH = "${pkgs.mesa}/lib/gbm";
+        __EGL_VENDOR_LIBRARY_DIRS = "${pkgs.mesa}/share/glvnd/egl_vendor.d";
+      };
+    in
+    {
+      devShells.${system} = {
+        default = mkDevShell [ pkgs.claude-code ];
+        # Without the tools that only people need.
+        ci = mkDevShell [ ];
+      };
+    };
+}
