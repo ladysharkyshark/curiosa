@@ -156,7 +156,7 @@ fn network(error: wreq::Error) -> RequestError {
 }
 
 /// Whether the client sets this header itself, or it would get around a limit.
-fn is_ours(name: &str) -> bool {
+pub fn is_ours(name: &str) -> bool {
     let ours = [
         "accept-encoding",
         "connection",

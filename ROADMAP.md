@@ -136,17 +136,17 @@ Found on 2026-12-26, with one or two videos per site, by [`spikes/reach`](spikes
 - So GStreamer can fetch the videos itself, and the core does not have to feed the player. A stream
   needs headers next to its address, in the plugin interface too.
 - Automatic quality works on xHamster, where one HLS playlist lists every quality. PornHub has a
-  separate one for each, so there we may have to join them into one playlist ourselves (not tried).
-  Its HLS seems to have the same empty packets as xHamster's (see below), so its MP4 files come first
-  for now. Seeking in them worked, although its servers ignore ranges for some files at first.
+  separate one for each, so the core joins them into one playlist (`adaptive.rs`). That is tested with
+  a local server, but not yet with the real site.
+- Seeking in PornHub's MP4 files worked, although its servers ignore ranges for some files at first.
 - xHamster changes how it scrambles addresses now and then. The constants come from yt-dlp, and the
   plugin will need updates like yt-dlp does.
 - From some places, PornHub only shows a safe-for-work catalogue, and xHamster wants to verify the
   visitor's age. The app has to recognise both and say so, instead of showing no results.
 - GStreamer 1.28.9 loses key frames of xHamster's H.264 in HLS, with every decoder. The site ends
   segments with empty packets, which `tsdemux` doesn't count, so it believes that data is missing.
-  GStreamer's main branch ignores that in HLS (`ignore-continuity-counter`, for 1.30). Until then,
-  prefer AV1 and then MP4, or backport it.
+  GStreamer's main branch ignores that in HLS (`ignore-continuity-counter`, for 1.30), and until then
+  our flake has a backport of it.
 
 ## 3. Plugins
 
@@ -169,8 +169,7 @@ How it is built:
   old compiled plugins are kept for tests.
 - `cargo run -p curiosa-core --example check -- FOLDER` tries the plugins on the real sites. It
   prints no titles, names or addresses.
-- Still missing: one set of tests that every plugin has to pass,
-  automatic quality on PornHub, and removing `spikes/reach`, which the plugins replace.
+- Still missing: one set of tests that every plugin has to pass, and removing `spikes/reach`, which the plugins replace.
 - The addresses of MP4 files on both sites contain the visitor's IP address. Never log or share them.
 
 ## 4. The Linux app

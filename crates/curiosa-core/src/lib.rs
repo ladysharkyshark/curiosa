@@ -22,6 +22,7 @@
 //! # }
 //! ```
 
+mod adaptive;
 mod comments;
 mod core;
 mod feed;

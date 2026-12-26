@@ -5,8 +5,7 @@ use crate::types::{Codec, Protocol, Quality, Stream};
 
 /// Sorts streams, the one to try first at the front.
 ///
-/// AV1 comes first. Then come files, because GStreamer 1.28 loses key frames of some H.264 in HLS
-/// (see step 2 in the roadmap).
+/// AV1 comes first, then automatic quality, and then files, because everything can seek in them.
 pub fn sort(streams: &mut [Stream]) {
     streams.sort_by_key(|stream| {
         let height = match stream.quality {
@@ -14,7 +13,8 @@ pub fn sort(streams: &mut [Stream]) {
             Quality::Height(height) => height,
         };
         let av1 = stream.codec == Some(Codec::Av1);
-        Reverse((av1, stream.protocol == Protocol::File, height))
+        let adaptive = stream.quality == Quality::Adaptive;
+        Reverse((av1, adaptive, stream.protocol == Protocol::File, height))
     });
 }
 
@@ -128,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn prefers_av1_then_files_then_height() {
+    fn prefers_av1_then_automatic_then_files_then_height() {
         let stream = |protocol, quality, codec| Stream {
             url: String::new(),
             protocol,
@@ -138,9 +138,9 @@ mod tests {
         };
         let expected = vec![
             stream(Protocol::Hls, Quality::Adaptive, Some(Codec::Av1)),
+            stream(Protocol::Hls, Quality::Adaptive, Some(Codec::H264)),
             stream(Protocol::File, Quality::Height(720), Some(Codec::H264)),
             stream(Protocol::File, Quality::Height(480), None),
-            stream(Protocol::Hls, Quality::Adaptive, Some(Codec::H264)),
             stream(Protocol::Hls, Quality::Height(1080), Some(Codec::H264)),
         ];
         let mut streams = expected.clone();

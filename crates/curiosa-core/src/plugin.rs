@@ -5,6 +5,7 @@ use url::Url;
 use wasmtime::component::{Accessor, Component, HasData, Linker};
 use wasmtime::{Config, Engine, ResourceLimiter, Store, UpdateDeadline};
 
+use crate::adaptive;
 use crate::hosts::Hosts;
 use crate::http::{self, Cookies, Fetch};
 use crate::stream;
@@ -250,6 +251,9 @@ impl Plugin {
 
     /// Details and streams of a video, the stream to try first at the front. Call it again when the
     /// streams' addresses expire.
+    ///
+    /// The address of a stream can be a `data:` URI with an HLS playlist. It is there if a site has a
+    /// separate playlist for each quality, so that players can switch between them.
     pub async fn video(&self, id: String) -> Result<Video, CallError> {
         let mut video = call!(self.code, call_get_video, id)?;
         self.check_items(std::slice::from_mut(&mut video.item));
@@ -258,6 +262,7 @@ impl Plugin {
         if let Ok(media) = &mut video.media {
             media.streams.retain(|stream| self.is_allowed(&stream.url));
             media.subtitles.retain(|subtitle| self.is_allowed(&subtitle.url));
+            adaptive::add(&*self.code.fetch, &self.media, &mut media.streams).await;
             stream::sort(&mut media.streams);
             if media.streams.is_empty() {
                 video.media = Err(Error::SiteChanged("no streams on the plugin's hosts".into()));

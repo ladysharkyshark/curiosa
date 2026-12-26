@@ -37,6 +37,9 @@ async fn step<T, E: Debug>(
 /// Asks for the start of a stream the way a player would, not like a browser. Without the address,
 /// because that can contain the visitor's.
 async fn start(stream: &Stream) -> Result<String, String> {
+    if stream.url.starts_with("data:") {
+        return Ok("joined from the others".into());
+    }
     let error = |error: wreq::Error| error.without_uri().to_string();
     // PornHub's servers want any user agent, and xHamster's redirect to others.
     let client = wreq::Client::builder()
