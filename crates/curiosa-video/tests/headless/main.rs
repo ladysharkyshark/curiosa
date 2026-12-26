@@ -6,6 +6,7 @@
 //! `cargo test --test headless -- picture` runs only the tests with `picture` in their name.
 
 mod apps;
+mod idle;
 mod weston;
 
 use std::io::{BufRead, BufReader};
@@ -33,6 +34,7 @@ const TESTS: &[(&str, Test)] = &[
     // Niri moves subsurfaces at other times than Weston.
     ("cropped_in_niri", |videos| cropped(Weston::with_niri(), videos)),
     ("hidden", hidden),
+    ("awake", awake),
     ("controls", |videos| exits("controls", videos)),
     ("subtitles", subtitles),
     ("subtitle_file", |videos| exits("subtitle_file", videos)),
@@ -293,6 +295,19 @@ fn hidden(videos: &Path) {
     expect_colours(&weston, &[((400, 300), MAGENTA)]);
     app.wait_for("shown");
     expect_colours(&weston, &[((400, 300), GREEN)]);
+}
+
+/// The screen stays on while a video plays, but not after it was paused.
+fn awake(videos: &Path) {
+    // Weston 16.0.0 doesn't tell when it is idle.
+    let compositor = Weston::with_niri();
+    let app = App::start("awake", &compositor, videos);
+    app.wait_for("playing");
+    let mut idle = idle::Idle::new(&compositor.socket(), Duration::from_secs(1));
+    // It plays for up to 5 seconds.
+    assert!(!idle.within(Duration::from_secs(3)), "the screen would turn off");
+    app.wait_for("paused");
+    assert!(idle.within(Duration::from_secs(5)), "the screen would stay on");
 }
 
 /// Without a picture, the video is black instead of transparent.

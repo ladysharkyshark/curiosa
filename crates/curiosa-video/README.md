@@ -65,6 +65,7 @@ fn main() -> iced::Result {
 - The background of the app is transparent, so give the parts around the video an opaque one, for
   example with a `container`.
 - If the app sets a `scale_factor` in Iced, give the same number to `VideoView::app_scale`.
+- The screen stays on while a visible video plays, if the compositor supports `zwp_idle_inhibit_v1`.
 - If the app uses Iced's `canvas`, `image` or `svg` features, turn on the features with the same names
   here.
 

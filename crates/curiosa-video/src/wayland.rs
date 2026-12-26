@@ -12,7 +12,7 @@
 //!    its [`Stage`], which GLib only releases after the sink has stopped its threads and destroyed
 //!    its own Wayland objects. It does not matter who else still holds the sink. Tested by
 //!    `the_sink_keeps_the_stage`.
-//! 3. The window is alive when our surface is created. A borrowed handle guarantees that. The window
+//! 3. The window is alive when we use its surface. A borrowed handle guarantees that. The window
 //!    may close later, because Wayland allows a subsurface to outlive its parent, and then no longer
 //!    shows it. Tested by `close_window`.
 #![allow(unsafe_code)]
@@ -34,6 +34,9 @@ use wayland_client::protocol::{
     wl_subsurface::WlSubsurface, wl_surface::WlSurface,
 };
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, delegate_noop};
+use wayland_protocols::wp::idle_inhibit::zv1::client::{
+    zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
+};
 
 use crate::player::{Error, ErrorKind};
 
@@ -75,6 +78,8 @@ pub(crate) struct Display {
     transparent: WlBuffer,
     compositor: WlCompositor,
     subcompositor: WlSubcompositor,
+    /// Not every compositor has it.
+    idle: Option<ZwpIdleInhibitManagerV1>,
     queue: QueueHandle<Events>,
     connection: Connection,
     owner: Box<dyn compositor::Display>,
@@ -103,6 +108,7 @@ impl Display {
             let queue = queue.handle();
             let compositor: WlCompositor = globals.bind(&queue, 4..=4, ())?;
             let subcompositor = globals.bind(&queue, 1..=1, ())?;
+            let idle = globals.bind(&queue, 1..=1, ()).ok();
             let shm: WlShm = globals.bind(&queue, 1..=1, ())?;
 
             // One pixel, which starts as zeroes.
@@ -111,12 +117,59 @@ impl Display {
             let pool = shm.create_pool(file.as_fd(), 4, &queue, ());
             let transparent = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Argb8888, &queue, ());
             pool.destroy();
-            Ok((transparent, compositor, subcompositor, queue))
+            Ok((transparent, compositor, subcompositor, idle, queue))
         };
-        let (transparent, compositor, subcompositor, queue) =
+        let (transparent, compositor, subcompositor, idle, queue) =
             setup().map_err(|error| Error::new(ErrorKind::Display, error.to_string()))?;
 
-        Ok(Self { transparent, compositor, subcompositor, queue, connection, owner })
+        Ok(Self { transparent, compositor, subcompositor, idle, queue, connection, owner })
+    }
+}
+
+/// Lends the surface of a window.
+fn with_surface<T>(
+    display: &Display,
+    window: WindowHandle<'_>,
+    using: impl FnOnce(&WlSurface) -> T,
+) -> Result<T, Error> {
+    let RawWindowHandle::Wayland(handle) = window.as_raw() else {
+        return Err(Error::new(ErrorKind::NotWayland, "the window is not on Wayland"));
+    };
+    let invalid = |_| Error::new(ErrorKind::Display, "the window has an invalid surface");
+    // SAFETY: `window` borrows the window, so its pointer is a valid `wl_surface` during this call.
+    // The proxy made from it is only lent to `using`, and nobody else's code runs there.
+    let surface =
+        unsafe { ObjectId::from_ptr(WlSurface::interface(), handle.surface.as_ptr().cast()) }
+            .map_err(invalid)?;
+    let surface = WlSurface::from_id(&display.connection, surface).map_err(invalid)?;
+    Ok(using(&surface))
+}
+
+/// Keeps the screen on while a window is visible, until it is dropped. The window may close before.
+pub(crate) struct Awake {
+    inhibitor: Option<ZwpIdleInhibitorV1>,
+    display: Arc<Display>,
+}
+
+impl Awake {
+    pub fn new(display: Arc<Display>, window: WindowHandle<'_>) -> Result<Self, Error> {
+        // On the window and not on our surface, because a video covers that, and niri then thinks that
+        // it doesn't matter.
+        let inhibitor = with_surface(&display, window, |window| {
+            let idle = display.idle.as_ref()?;
+            Some(idle.create_inhibitor(window, &display.queue, ()))
+        })?;
+        let _ = display.connection.flush();
+        Ok(Self { inhibitor, display })
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        if let Some(inhibitor) = &self.inhibitor {
+            inhibitor.destroy();
+            let _ = self.display.connection.flush();
+        }
     }
 }
 
@@ -129,21 +182,13 @@ pub(crate) struct Stage {
 
 impl Stage {
     pub fn new(display: Arc<Display>, window: WindowHandle<'_>) -> Result<Arc<Self>, Error> {
-        let RawWindowHandle::Wayland(handle) = window.as_raw() else {
-            return Err(Error::new(ErrorKind::NotWayland, "the window is not on Wayland"));
-        };
-        let invalid = |_| Error::new(ErrorKind::Display, "the window has an invalid surface");
-        // SAFETY: `window` borrows the window, so its pointer is a valid `wl_surface` during this
-        // call. The proxy made from it does not leave this function.
-        let parent =
-            unsafe { ObjectId::from_ptr(WlSurface::interface(), handle.surface.as_ptr().cast()) }
-                .map_err(invalid)?;
-        let parent = WlSurface::from_id(&display.connection, parent).map_err(invalid)?;
-
-        let surface = display.compositor.create_surface(&display.queue, ());
-        let subsurface =
-            display.subcompositor.get_subsurface(&surface, &parent, &display.queue, ());
-        subsurface.place_below(&parent);
+        let (surface, subsurface) = with_surface(&display, window, |parent| {
+            let surface = display.compositor.create_surface(&display.queue, ());
+            let subsurface =
+                display.subcompositor.get_subsurface(&surface, parent, &display.queue, ());
+            subsurface.place_below(parent);
+            (surface, subsurface)
+        })?;
         // It stays in the corner of the window, and only GStreamer's surfaces on it move. If it moved
         // itself, that would wait for the window's next frame, but a new size of the video does not.
         // Niri 26.04 also ignored it until this surface changed too.
@@ -264,6 +309,8 @@ delegate_noop!(Events: WlRegion);
 delegate_noop!(Events: WlShmPool);
 delegate_noop!(Events: WlSubcompositor);
 delegate_noop!(Events: WlSubsurface);
+delegate_noop!(Events: ZwpIdleInhibitManagerV1);
+delegate_noop!(Events: ZwpIdleInhibitorV1);
 
 #[cfg(test)]
 #[path = "../tests/headless/weston.rs"]

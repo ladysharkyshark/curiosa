@@ -152,7 +152,7 @@ pub fn run(name: &str) {
             stuck::register();
             app(App::video)
         }
-        "exit_while_playing" => app(App::video),
+        "exit_while_playing" | "awake" => app(App::video),
         "compositor_dies" => app(App::video),
         "close_window" => close_window(),
         _ => panic!("there is no app {name}"),
@@ -417,6 +417,10 @@ impl App {
                         self.video = None;
                         let seconds = start.elapsed().as_secs_f32();
                         assert!((1.9..4.0).contains(&seconds), "{seconds} s");
+                    }
+                    ("awake", 50) => {
+                        self.video.as_ref().unwrap().pause();
+                        println!("paused");
                     }
                     ("stuck", 20) => return iced::exit(),
                     (_, 600) => panic!("too slow"),

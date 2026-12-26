@@ -14,7 +14,7 @@ use iced::futures::Stream;
 use raw_window_handle::HasWindowHandle;
 
 use crate::subtitles::{File, Line, SubtitleTrack, Subtitles};
-use crate::wayland::{Area, Display, Rect, Stage};
+use crate::wayland::{Area, Awake, Display, Rect, Stage};
 
 /// Something that went wrong with a video.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -275,6 +275,8 @@ struct Screen {
     sink: gst::Element,
     area: Area,
     visible: bool,
+    /// Keeps the screen on while the video plays.
+    awake: Option<Awake>,
 }
 
 #[derive(Default)]
@@ -713,6 +715,11 @@ impl Player {
 
     fn report_state(&self, control: &mut Control) {
         let state = control.state();
+        if !control.keeps_awake()
+            && let Some(screen) = &mut control.screen
+        {
+            screen.awake = None;
+        }
         if control.reported != state {
             control.reported = state;
             self.emit(Event::State(state));
@@ -977,7 +984,7 @@ impl Player {
         self.subtitles().stop();
         self.pipeline.set_property("video-sink", &sink);
         stage.show();
-        control.screen = Some(Screen { window, stage, sink, area, visible: true });
+        control.screen = Some(Screen { window, stage, sink, area, visible: true, awake: None });
         control.failed_window = None;
         self.apply_state(control);
         Ok(())
@@ -988,11 +995,33 @@ impl Player {
         if let Some(screen) = &mut self.control().screen {
             if screen.area.visible.is_empty() {
                 screen.visible = false;
+                screen.awake = None;
                 screen.stage.hide();
                 return;
             }
             set_area(&screen.sink, screen.area, screen.area.visible);
             screen.stage.commit();
+        }
+    }
+
+    /// Keeps the screen on if the video plays in this window. Called for every frame of the window,
+    /// because only then we can use its surface. [`Self::report_state`] stops it.
+    pub fn stay_awake(
+        &self,
+        display: &Result<Arc<Display>, Error>,
+        window: u64,
+        handle: &dyn HasWindowHandle,
+    ) {
+        let mut control = self.control();
+        if !control.keeps_awake() {
+            return;
+        }
+        if let (Some(screen), Ok(display)) = (&mut control.screen, display)
+            && (screen.window, screen.visible, screen.awake.is_none()) == (window, true, true)
+            && let Ok(handle) = handle.window_handle()
+        {
+            // Without it, the video still plays.
+            screen.awake = Awake::new(Arc::clone(display), handle).ok();
         }
     }
 
@@ -1004,12 +1033,18 @@ impl Player {
             && screen.visible
         {
             screen.visible = false;
+            screen.awake = None;
             screen.stage.hide();
         }
     }
 }
 
 impl Control {
+    /// Whether someone watches this. While it loads too, because it goes on by itself.
+    fn keeps_awake(&self) -> bool {
+        self.playing && !matches!(self.state(), State::Ended | State::Failed)
+    }
+
     /// Forgets what was true for a running pipeline.
     fn stop(&mut self) {
         self.loaded = false;

@@ -163,6 +163,7 @@ impl graphics::Compositor for Compositor {
             if player.place(&self.display, surface.id, &*surface.window, area) {
                 unsettled.push(player);
             }
+            player.stay_awake(&self.display, surface.id, &*surface.window);
             surface.videos.push(Arc::downgrade(player));
         }
 
