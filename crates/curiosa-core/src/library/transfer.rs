@@ -1,0 +1,232 @@
+//! Export and import.
+
+use rusqlite::{Connection, OptionalExtension, Params, Row};
+use serde::{Deserialize, Serialize};
+
+use super::{
+    Library, LibraryError, PlaylistId, Result, find_video, put_video, read_video, video_columns,
+};
+use super::{playlists, subscriptions};
+use crate::types::{CreatorItem, VideoItem};
+use crate::{SiteCreator, SiteVideo};
+
+const VERSION: u32 = 1;
+
+/// What an import added.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// Videos in the history that were not there, or were watched before.
+    pub history: u32,
+    /// Creators that were not followed.
+    pub subscriptions: u32,
+    /// Videos that were not in the playlists.
+    pub playlist_videos: u32,
+}
+
+/// The whole file. Reading one ignores fields that it doesn't know.
+#[derive(Serialize, Deserialize)]
+struct Export {
+    /// Says what this is, and changes when old versions cannot read it.
+    curiosa_library: u32,
+    #[serde(default)]
+    history: Vec<ExportedWatched>,
+    #[serde(default)]
+    subscriptions: Vec<ExportedSubscription>,
+    #[serde(default)]
+    playlists: Vec<ExportedPlaylist>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedWatched {
+    video: ExportedVideo,
+    /// In milliseconds, like everything here.
+    at: i64,
+    position: i64,
+    state: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedSubscription {
+    site: String,
+    creator: ExportedCreator,
+    since: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedPlaylist {
+    name: String,
+    #[serde(default)]
+    watch_later: bool,
+    videos: Vec<ExportedVideo>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedVideo {
+    site: String,
+    id: String,
+    title: String,
+    thumbnail: Option<String>,
+    duration: Option<u32>,
+    height: Option<u32>,
+    uploaded: Option<u64>,
+    creator: Option<ExportedCreator>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedCreator {
+    id: String,
+    name: String,
+    avatar: Option<String>,
+}
+
+impl From<CreatorItem> for ExportedCreator {
+    fn from(CreatorItem { id, name, avatar }: CreatorItem) -> Self {
+        Self { id, name, avatar }
+    }
+}
+
+impl From<ExportedCreator> for CreatorItem {
+    fn from(ExportedCreator { id, name, avatar }: ExportedCreator) -> Self {
+        Self { id, name, avatar }
+    }
+}
+
+impl From<SiteVideo> for ExportedVideo {
+    fn from(SiteVideo { site, item }: SiteVideo) -> Self {
+        let VideoItem { id, title, thumbnail, duration, height, uploaded, creator, .. } = item;
+        let creator = creator.map(Into::into);
+        Self { site, id, title, thumbnail, duration, height, uploaded, creator }
+    }
+}
+
+impl From<ExportedVideo> for SiteVideo {
+    fn from(video: ExportedVideo) -> Self {
+        let item = VideoItem {
+            id: video.id,
+            title: video.title,
+            thumbnail: video.thumbnail,
+            preview: None,
+            duration: video.duration,
+            height: video.height,
+            views: None,
+            rating: None,
+            uploaded: video.uploaded,
+            creator: video.creator.map(Into::into),
+        };
+        Self { site: video.site, item }
+    }
+}
+
+impl Library {
+    /// The history, subscriptions and playlists as JSON, without the settings and pictures.
+    pub fn export(&self) -> Result<String> {
+        let mut state = self.lock();
+        // All of it from the same moment.
+        let db = state.db.transaction()?;
+        let sql = concat!(
+            "SELECT at, position, state, ",
+            video_columns!(),
+            " FROM history JOIN videos ON videos.key = video
+              LEFT JOIN creators ON creators.key = videos.creator ORDER BY at, video"
+        );
+        let history = collect(&db, sql, [], |row| {
+            Ok(ExportedWatched {
+                video: read_video(row)?.0.into(),
+                at: row.get("at")?,
+                position: row.get("position")?,
+                state: row.get("state")?,
+            })
+        })?;
+        let sql = "SELECT site, id, name, avatar, since FROM subscriptions
+                   JOIN creators ON creators.key = creator ORDER BY since, creator";
+        let subscriptions = collect(&db, sql, [], |row| {
+            let SiteCreator { site, item } = subscriptions::read_creator(row)?;
+            Ok(ExportedSubscription { site, creator: item.into(), since: row.get("since")? })
+        })?;
+        let playlists = collect(&db, "SELECT key, name FROM playlists ORDER BY key", [], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let sql = concat!(
+            "SELECT ",
+            video_columns!(),
+            " FROM playlist_videos JOIN videos ON videos.key = video
+              LEFT JOIN creators ON creators.key = videos.creator
+              WHERE playlist = ?1 ORDER BY position"
+        );
+        let playlists = playlists.into_iter().map(|(key, name)| {
+            let videos = collect(&db, sql, [key], |row| Ok(read_video(row)?.0.into()))?;
+            let watch_later = key == PlaylistId::WATCH_LATER.0;
+            Ok(ExportedPlaylist { name, watch_later, videos })
+        });
+        let playlists = playlists.collect::<Result<_>>()?;
+        let export = Export { curiosa_library: VERSION, history, subscriptions, playlists };
+        // Only fails for types that JSON cannot have.
+        serde_json::to_string_pretty(&export).map_err(LibraryError::NotAnExport)
+    }
+
+    /// Adds everything from [`export`](Self::export) to what is there. Playlists with the same name
+    /// become one, and the history keeps what was watched last.
+    pub fn import(&self, export: &str) -> Result<Imported> {
+        // First only this, because a newer version can look different.
+        #[derive(Deserialize)]
+        struct Version {
+            curiosa_library: u32,
+        }
+        let version: Version = serde_json::from_str(export).map_err(LibraryError::NotAnExport)?;
+        if version.curiosa_library > VERSION {
+            return Err(LibraryError::Newer);
+        }
+        let export: Export = serde_json::from_str(export).map_err(LibraryError::NotAnExport)?;
+
+        self.write(|change, now| {
+            let mut imported = Imported::default();
+            for ExportedWatched { video, at, position, state } in export.history {
+                let video = keep_known(change, &video.into())?;
+                let sql = "INSERT INTO history (video, at, position, state) VALUES (?1, ?2, ?3, ?4)
+                           ON CONFLICT (video) DO UPDATE SET
+                               at = excluded.at, position = excluded.position, state = excluded.state
+                           WHERE excluded.at > at";
+                let values = [video, at.clamp(0, now), position.max(0), state.clamp(0, 2)];
+                imported.history += change.prepare_cached(sql)?.execute(values)? as u32;
+            }
+            for ExportedSubscription { site, creator, since } in export.subscriptions {
+                let creator = SiteCreator { site, item: creator.into() };
+                let new = subscriptions::add(change, &creator, since.clamp(0, now))?;
+                imported.subscriptions += u32::from(new);
+            }
+            for ExportedPlaylist { name, watch_later, videos } in export.playlists {
+                let sql = "SELECT key FROM playlists WHERE name = ?1 AND key != 1 LIMIT 1";
+                let same = change.query_row(sql, [&name], |row| Ok(PlaylistId(row.get(0)?)));
+                let playlist = match same.optional()? {
+                    _ if watch_later => PlaylistId::WATCH_LATER,
+                    Some(playlist) => playlist,
+                    None => playlists::create(change, &name)?,
+                };
+                for video in videos {
+                    let video = keep_known(change, &video.into())?;
+                    imported.playlist_videos +=
+                        u32::from(playlists::add(change, playlist, video)?);
+                }
+            }
+            Ok(imported)
+        })
+    }
+}
+
+/// The key of a video, which is only added if it is not there. What is there can be newer.
+fn keep_known(change: &Connection, video: &SiteVideo) -> Result<i64> {
+    match find_video(change, &video.site, &video.item.id)? {
+        Some(key) => Ok(key),
+        None => put_video(change, video),
+    }
+}
+
+fn collect<T>(
+    db: &Connection,
+    sql: &str,
+    parameters: impl Params,
+    read: impl FnMut(&Row) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
+    let mut query = db.prepare_cached(sql)?;
+    Ok(query.query_map(parameters, read)?.collect::<rusqlite::Result<_>>()?)
+}

@@ -1,26 +1,53 @@
-//! Everything in Curiosa that is not user interface. So far, that is running the plugins that add
-//! sites, and the HTTP client that they use.
+//! Everything in Curiosa that is not user interface, for all apps: the sites and their plugins, and
+//! what someone keeps on this device.
 //!
 //! ```no_run
+//! use std::path::Path;
+//!
+//! use curiosa_core::{Core, Library, What};
+//!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-//! let core = curiosa_core::Core::load(&["/usr/lib/curiosa/plugins"]).await?;
-//! for site in core.sites() {
-//!     let page = site.home(None).await?;
-//!     println!("{}: {} videos", site.info().name, page.items.len());
+//! let library = Library::open(Path::new("/home/me/.local/share/curiosa/library.db"))?;
+//! let core = Core::load(&["/usr/lib/curiosa/plugins"], library).await?;
+//! let mut feed = core.feed(What::Home);
+//! for request in feed.more() {
+//!     let site = request.site.clone();
+//!     let page = core.page(feed.what(), request).await;
+//!     feed.loaded(&site, page.map_err(Into::into), true);
+//! }
+//! for video in feed.videos() {
+//!     println!("{}: {}", core.site_name(&video.site), video.item.title);
 //! }
 //! # Ok(())
 //! # }
 //! ```
 
+mod comments;
 mod core;
+mod feed;
 mod hosts;
 mod http;
+mod library;
 mod plugin;
+mod search;
+mod site;
 mod stream;
+#[cfg(test)]
+mod testing;
+pub mod words;
 
-pub use core::{Core, StartError};
+pub use comments::{Comments, Thread};
+pub use core::{Checked, Core, StartError};
+pub use feed::{Feed, FeedState, PageRequest, What};
 pub use http::{Browser, Cookies, Fetch, Request, Response};
+pub use library::{
+    Cursor, Imported, Library, LibraryError, NewVideo, Page, Playlist, PlaylistId, PlaylistVideo,
+    Progress, Settings, Subscription, Watched,
+};
 pub use plugin::{CallError, LoadError, Plugin, Runtime};
+pub use search::{Criterion, Search};
+pub use site::{Answer, Site, SiteCreator, SiteVideo};
+pub use stream::{QualityChoice, best_stream, quality_menu};
 
 /// The data that plugins return.
 pub mod types {

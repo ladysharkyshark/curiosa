@@ -125,9 +125,13 @@ pub fn filters(query: &Query, now: Timestamp) -> String {
             _ => "",
         };
     }
-    for chosen in query.filters.iter().filter(|chosen| chosen.filter == "quality") {
-        filters += &format!("&quality={}", encode(&chosen.choice));
-    }
+    filters += match query.min_height {
+        None => "",
+        Some(..=720) => "&quality=720p",
+        Some(..=1080) => "&quality=1080p",
+        // The site has nothing in between.
+        Some(_) => "&quality=2160p",
+    };
     filters
 }
 
@@ -188,7 +192,8 @@ mod tests {
             min_duration: Some(600),
             max_duration: Some(601),
             uploaded_after: Some(1_800_000_000 - 7 * 86_400),
-            filters: vec![ChosenFilter { filter: "quality".into(), choice: "1080p".into() }],
+            min_height: Some(1080),
+            filters: vec![],
         };
         let expected = "&sort=best&min-duration=10&max-duration=11&date=weekly&quality=1080p";
         assert_eq!(filters(&query, 1_800_000_000), expected);

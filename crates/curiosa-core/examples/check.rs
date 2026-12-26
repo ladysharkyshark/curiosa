@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use curiosa_core::types::{Features, Protocol, Query, Sort, Stream, VideoPage};
-use curiosa_core::{Core, Plugin};
+use curiosa_core::{Core, Library, Site};
 use futures_util::StreamExt;
 
 async fn step<T, E: Debug>(
@@ -87,7 +87,7 @@ fn page(page: &VideoPage) -> String {
     )
 }
 
-async fn check(site: Arc<Plugin>, text: &str) {
+async fn check(site: Arc<dyn Site>, text: &str) {
     println!("{}", site.info().name);
     let query = |text: &str, sort| Query {
         text: text.into(),
@@ -95,6 +95,7 @@ async fn check(site: Arc<Plugin>, text: &str) {
         min_duration: None,
         max_duration: None,
         uploaded_after: None,
+        min_height: None,
         filters: vec![],
     };
     let home = step("home", site.home(None), page).await;
@@ -164,7 +165,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = args.next().ok_or("which folder has the plugins?")?;
     let text = args.collect::<Vec<_>>().join(" ");
     let text = if text.is_empty() { "massage" } else { &text };
-    let core = Core::load(&[folder]).await?;
+    let core = Core::load(&[folder], Library::in_memory()?).await?;
     for (file, error) in core.failed() {
         println!("{}: {error}", file.display());
     }

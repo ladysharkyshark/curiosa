@@ -29,7 +29,8 @@ impl Plugin for XHamster {
                 | Features::COMMENTS
                 | Features::MIN_DURATION
                 | Features::MAX_DURATION
-                | Features::UPLOADED_AFTER,
+                | Features::UPLOADED_AFTER
+                | Features::MIN_HEIGHT,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -37,17 +38,7 @@ impl Plugin for XHamster {
                 Sort::TopRated,
                 Sort::Longest,
             ],
-            filters: vec![Filter {
-                id: "quality".into(),
-                name: "Quality".into(),
-                options: [
-                    ("720p", "720p or better"),
-                    ("1080p", "1080p or better"),
-                    ("2160p", "4K"),
-                ]
-                .map(|(id, name)| FilterOption { id: id.into(), name: name.into() })
-                .into(),
-            }],
+            filters: vec![],
         }
     }
 

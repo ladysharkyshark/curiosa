@@ -70,6 +70,9 @@ pub enum CallError {
     /// Most likely, the site did not answer in time.
     #[error("the plugin took too long")]
     TimedOut,
+    /// There is no plugin for this site, or it is turned off.
+    #[error("there is no plugin for this site")]
+    NoPlugin,
 }
 
 impl From<wasmtime::Error> for CallError {

@@ -239,6 +239,7 @@ mod tests {
             min_duration: Some(600),
             max_duration: Some(601),
             uploaded_after: Some(1_800_000_000 - 7 * 86_400),
+            min_height: None,
             filters: vec![],
         };
         let query = search_query(&query, 1_800_000_000);

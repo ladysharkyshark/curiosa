@@ -25,7 +25,7 @@ interface types {
         filters: list<filter>,
     }
 
-    flags features { home, search, creators, comments, min-duration, max-duration, uploaded-after }
+    flags features { home, search, creators, comments, min-duration, max-duration, uploaded-after, min-height }
     enum sort { relevance, newest, most-viewed, top-rated, longest }
 
     /// A filter that only this site has. The app shows it as a list to pick from.
@@ -40,6 +40,8 @@ interface types {
         min-duration: option<u32>,
         max-duration: option<u32>,
         uploaded-after: option<timestamp>,
+        /// Such as 1080.
+        min-height: option<u32>,
         filters: list<chosen-filter>,
     }
 

@@ -1,0 +1,196 @@
+use std::time::Duration;
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use super::{
+    Cursor, Library, Page, Result, find_creator, millis, put_creator, put_video, read_video,
+    timestamp, video_columns,
+};
+use crate::types::{CreatorItem, Timestamp, VideoItem};
+use crate::{SiteCreator, SiteVideo};
+
+const OLD: i64 = 0;
+const NEW: i64 = 1;
+
+/// A creator that someone follows. The site doesn't know about it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Subscription {
+    /// Who.
+    pub creator: SiteCreator,
+    /// How many videos are new.
+    pub new: u32,
+    /// When we last looked for new videos, if we have.
+    pub checked: Option<Timestamp>,
+}
+
+/// A video that appeared after someone subscribed to its creator.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewVideo {
+    /// The video.
+    pub video: SiteVideo,
+    /// Whether it wasn't opened or marked as seen.
+    pub new: bool,
+    /// Whether the site no longer has it.
+    pub gone: bool,
+}
+
+impl Library {
+    /// Follows a creator. Only videos that appear after the first check count as new.
+    pub fn subscribe(&self, creator: &SiteCreator) -> Result<()> {
+        self.write(|change, now| add(change, creator, now).map(drop))
+    }
+
+    /// Stops following a creator.
+    pub fn unsubscribe(&self, site: &str, creator: &str) -> Result<()> {
+        self.delete(|change| {
+            let sql = "DELETE FROM subscriptions
+                       WHERE creator = (SELECT key FROM creators WHERE site = ?1 AND id = ?2)";
+            change.execute(sql, [site, creator])?;
+            Ok(())
+        })
+    }
+
+    /// Whether someone follows this creator.
+    pub fn is_subscribed(&self, site: &str, creator: &str) -> Result<bool> {
+        let sql = "SELECT 1 FROM subscriptions JOIN creators ON creators.key = creator
+                   WHERE site = ?1 AND id = ?2";
+        Ok(self.lock().db.prepare_cached(sql)?.exists([site, creator])?)
+    }
+
+    /// Everyone that someone follows, by name.
+    pub fn subscriptions(&self) -> Result<Vec<Subscription>> {
+        let sql = "SELECT site, id, name, avatar, checked,
+                       (SELECT count(*) FROM subscription_videos
+                        WHERE creator = creators.key AND state = 1) AS new
+                   FROM subscriptions JOIN creators ON creators.key = creator
+                   ORDER BY lowercase(name), creators.key";
+        let state = self.lock();
+        let mut query = state.db.prepare_cached(sql)?;
+        let rows = query.query_map([], |row| {
+            let checked = row.get::<_, Option<i64>>("checked")?.map(timestamp);
+            Ok(Subscription { creator: read_creator(row)?, new: row.get("new")?, checked })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The creators that were not checked for this long, the longest first.
+    pub(crate) fn unchecked(&self, age: Duration) -> Result<Vec<SiteCreator>> {
+        let sql = "SELECT site, id, name, avatar FROM subscriptions
+                   JOIN creators ON creators.key = creator
+                   WHERE checked IS NULL OR checked <= ?1 OR checked > ?2 ORDER BY checked";
+        let state = self.lock();
+        let now = (state.clock)();
+        let mut query = state.db.prepare_cached(sql)?;
+        // The clock can have been wrong.
+        let rows = query.query_map([now.saturating_sub(millis(age)), now], read_creator)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Takes the first page of a creator's videos, which are sorted by age, and returns how many are
+    /// new.
+    pub(crate) fn checked(&self, creator: &SiteCreator, videos: &[VideoItem]) -> Result<u32> {
+        self.write(|change, now| {
+            let Some(key) = find_creator(change, &creator.site, &creator.item.id)? else {
+                return Ok(0);
+            };
+            let sql = "SELECT checked FROM subscriptions WHERE creator = ?1";
+            let checked: Option<Option<i64>> =
+                change.prepare_cached(sql)?.query_row([key], |row| row.get(0)).optional()?;
+            // Someone unsubscribed in the meantime.
+            let Some(checked) = checked else { return Ok(0) };
+
+            let sql = "SELECT 1 FROM subscription_videos JOIN videos ON videos.key = video
+                       WHERE subscription_videos.creator = ?1 AND site = ?2 AND id = ?3";
+            let mut query = change.prepare_cached(sql)?;
+            let known = videos.iter().map(|item| query.exists(params![key, creator.site, item.id]));
+            let known = known.collect::<rusqlite::Result<Vec<_>>>()?;
+            // What comes after the last one that we know is older. It moves to this page when another
+            // is deleted.
+            let end = match checked {
+                None => 0,
+                Some(_) => known.iter().rposition(|known| *known).unwrap_or(videos.len()),
+            };
+            let mut new = 0;
+            for (index, (item, known)) in videos.iter().zip(known).enumerate() {
+                if known {
+                    continue;
+                }
+                let state = if index < end { NEW } else { OLD };
+                new += u32::from(state == NEW);
+                let video = SiteVideo { site: creator.site.clone(), item: item.clone() };
+                let video = put_video(change, &video)?;
+                let sql = "INSERT INTO subscription_videos (creator, video, rank, state)
+                           VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING";
+                let values = [key, video, now - index as i64, state];
+                change.prepare_cached(sql)?.execute(values)?;
+            }
+            let sql = "UPDATE subscriptions SET checked = ?2 WHERE creator = ?1";
+            change.prepare_cached(sql)?.execute([key, now])?;
+            Ok(new)
+        })
+    }
+
+    /// The videos that appeared since someone subscribed, the last one first. Of one creator, with
+    /// their site and ID, or of all.
+    pub fn new_videos(
+        &self,
+        creator: Option<(&str, &str)>,
+        cursor: Option<Cursor>,
+    ) -> Result<Page<NewVideo>> {
+        // Two creators can have the same video.
+        let sql = concat!(
+            "SELECT found.rank, found.video, found.state = 1 AS new, ",
+            video_columns!(),
+            " FROM (SELECT video, max(rank) AS rank, min(state) AS state FROM subscription_videos
+                    WHERE state > 0 AND (?4 IS NULL OR creator =
+                        (SELECT key FROM creators WHERE site = ?4 AND id = ?5))
+                    GROUP BY video) AS found
+              JOIN videos ON videos.key = found.video
+              LEFT JOIN creators ON creators.key = videos.creator
+              WHERE (found.rank, found.video) < (?1, ?2)
+              ORDER BY found.rank DESC, found.video DESC LIMIT ?3"
+        );
+        let (site, id) = creator.unzip();
+        self.page(sql, cursor, &[&site, &id], |row| {
+            let (video, gone) = read_video(row)?;
+            Ok(NewVideo { video, new: row.get("new")?, gone })
+        })
+    }
+
+    /// Marks a video as seen, without opening it.
+    pub fn mark_seen(&self, site: &str, id: &str) -> Result<()> {
+        self.write(|change, _| see(change, site, id))
+    }
+
+    /// Marks all videos as seen. Of one creator, with their site and ID, or of all.
+    pub fn mark_all_seen(&self, creator: Option<(&str, &str)>) -> Result<()> {
+        self.write(|change, _| {
+            let sql = "UPDATE subscription_videos SET state = 2 WHERE state = 1 AND (?1 IS NULL
+                       OR creator = (SELECT key FROM creators WHERE site = ?1 AND id = ?2))";
+            let (site, id) = creator.unzip();
+            change.execute(sql, params![site, id])?;
+            Ok(())
+        })
+    }
+}
+
+/// Marks a video as seen.
+pub fn see(change: &Connection, site: &str, id: &str) -> Result<()> {
+    let sql = "UPDATE subscription_videos SET state = 2 WHERE state = 1
+               AND video = (SELECT key FROM videos WHERE site = ?1 AND id = ?2)";
+    change.prepare_cached(sql)?.execute([site, id])?;
+    Ok(())
+}
+
+/// Returns whether it is a new subscription.
+pub fn add(change: &Connection, creator: &SiteCreator, since: i64) -> Result<bool> {
+    let creator = put_creator(change, &creator.site, &creator.item)?;
+    let sql = "INSERT INTO subscriptions (creator, since) VALUES (?1, ?2) ON CONFLICT DO NOTHING";
+    Ok(change.prepare_cached(sql)?.execute([creator, since])? > 0)
+}
+
+pub fn read_creator(row: &Row) -> rusqlite::Result<SiteCreator> {
+    let item =
+        CreatorItem { id: row.get("id")?, name: row.get("name")?, avatar: row.get("avatar")? };
+    Ok(SiteCreator { site: row.get("site")?, item })
+}

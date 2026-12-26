@@ -1,0 +1,414 @@
+use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
+
+use super::*;
+use crate::testing::item;
+
+const HOUR: i64 = 3_600_000;
+
+/// A library, and its clock in milliseconds.
+fn library() -> (Library, Arc<AtomicI64>) {
+    let library = Library::in_memory().unwrap();
+    let time = Arc::new(AtomicI64::new(1_800_000_000_000));
+    let clock = time.clone();
+    library.lock().clock = Box::new(move || clock.load(Relaxed));
+    (library, time)
+}
+
+fn video(id: &str) -> SiteVideo {
+    SiteVideo { site: "a".into(), item: item(id) }
+}
+
+fn creator(id: &str) -> CreatorItem {
+    CreatorItem { id: id.into(), name: format!("Creator {id}"), avatar: None }
+}
+
+fn site_creator(id: &str) -> SiteCreator {
+    SiteCreator { site: "a".into(), item: creator(id) }
+}
+
+fn seconds(seconds: u64) -> Duration {
+    Duration::from_secs(seconds)
+}
+
+fn history(library: &Library, words: &str) -> Vec<String> {
+    let page = library.history(words, None).unwrap();
+    page.rows.into_iter().map(|row| row.video.item.id).collect()
+}
+
+fn playlist(library: &Library, id: PlaylistId) -> Vec<String> {
+    let page = library.playlist(id, None).unwrap();
+    page.rows.into_iter().map(|row| row.video.item.id).collect()
+}
+
+fn new_videos(library: &Library, creator: Option<(&str, &str)>) -> Vec<(String, bool)> {
+    let page = library.new_videos(creator, None).unwrap();
+    page.rows.into_iter().map(|row| (row.video.item.id, row.new)).collect()
+}
+
+fn count(library: &Library, table: &str) -> i64 {
+    let sql = format!("SELECT count(*) FROM {table}");
+    library.lock().db.query_row(&sql, [], |row| row.get(0)).unwrap()
+}
+
+#[test]
+fn carries_on_where_it_was() {
+    let (library, time) = library();
+    let watch = |id: &str, position| {
+        time.fetch_add(HOUR, Relaxed);
+        library.open_video(&video(id)).unwrap();
+        library.watched_to("a", id, seconds(position), Some(seconds(600))).unwrap();
+    };
+    watch("looked at", 5);
+    watch("middle", 300);
+    watch("later", 200);
+    watch("end", 580);
+    assert_eq!(library.open_video(&video("looked at")).unwrap(), None);
+    assert_eq!(library.open_video(&video("end")).unwrap(), None);
+    assert!(library.progress("a", "end").unwrap().unwrap().finished);
+
+    let unfinished = library.unfinished(None).unwrap();
+    let ids: Vec<_> = unfinished.rows.iter().map(|row| row.video.item.id.as_str()).collect();
+    assert_eq!(ids, ["later", "middle"]);
+    // The site did not say it.
+    assert_eq!(unfinished.rows[0].video.item.duration, Some(600));
+    assert_eq!(library.open_video(&video("middle")).unwrap(), Some(seconds(300)));
+    assert_eq!(library.unfinished(None).unwrap().rows[0].video.item.id, "middle");
+}
+
+#[test]
+fn a_long_video_ends_shortly_before_its_end() {
+    let (library, _) = library();
+    library.open_video(&video("1")).unwrap();
+    let finished = |position| {
+        library.watched_to("a", "1", seconds(position), Some(seconds(7200))).unwrap();
+        library.progress("a", "1").unwrap().unwrap().finished
+    };
+    assert!(!finished(7000));
+    assert!(finished(7150));
+}
+
+#[test]
+fn history_in_pages() {
+    let (library, time) = library();
+    for number in 0..120 {
+        // Some at the same time.
+        time.fetch_add(number % 2, Relaxed);
+        library.open_video(&video(&number.to_string())).unwrap();
+    }
+    let (mut ids, mut cursor, mut pages) = (Vec::new(), None, 0);
+    loop {
+        let page = library.history("", cursor).unwrap();
+        ids.extend(page.rows.into_iter().map(|row| row.video.item.id));
+        pages += 1;
+        // Deleting what was already shown must not skip others.
+        library.forget("a", ids.last().unwrap()).unwrap();
+        cursor = page.next;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    let expected: Vec<_> = (0..120).rev().map(|number| number.to_string()).collect();
+    assert_eq!((ids, pages), (expected, 3));
+}
+
+#[test]
+fn searches_the_history() {
+    let (library, _) = library();
+    let mut one = video("1");
+    one.item.title = "ÄRGER im Büro 100%".into();
+    one.item.creator = Some(creator("x"));
+    library.open_video(&one).unwrap();
+    library.open_video(&video("2")).unwrap();
+    assert_eq!(history(&library, "ärger BÜRO"), ["1"]);
+    assert_eq!(history(&library, "creator büro"), ["1"]);
+    assert_eq!(history(&library, "%"), ["1"]);
+    assert_eq!(history(&library, "büro video"), Vec::<String>::new());
+    assert_eq!(history(&library, "  ").len(), 2);
+}
+
+#[test]
+fn deleting_the_history_leaves_nothing() {
+    let (library, _) = library();
+    let mut one = video("1");
+    one.item.creator = Some(creator("x"));
+    library.open_video(&one).unwrap();
+    library.save_picture("a", "1", b"picture").unwrap();
+    library.open_video(&video("2")).unwrap();
+    library.add_to_playlist(PlaylistId::WATCH_LATER, &video("2")).unwrap();
+    library.clear_history().unwrap();
+    assert_eq!(count(&library, "history"), 0);
+    assert_eq!((count(&library, "pictures"), count(&library, "creators")), (0, 0));
+    // The playlist still needs this one.
+    assert_eq!(count(&library, "videos"), 1);
+    // It still plays, but someone doesn't want it to come back.
+    library.watched_to("a", "2", seconds(100), None).unwrap();
+    assert_eq!(count(&library, "history"), 0);
+}
+
+#[test]
+fn deleted_text_is_not_in_the_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("new/library.db");
+    let library = Library::open(&file).unwrap();
+    let mut secret = video("1");
+    secret.item.title = "a very secret title".into();
+    library.open_video(&secret).unwrap();
+    let found = || {
+        let files = std::fs::read_dir(file.parent().unwrap()).unwrap();
+        let mut files = files.map(|file| std::fs::read(file.unwrap().path()).unwrap());
+        files.any(|bytes| bytes.windows(11).any(|part| part == b"very secret"))
+    };
+    assert!(found());
+    library.clear_history().unwrap();
+    assert!(!found());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_user_can_read_the_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("library.db");
+    let library = Library::open(&file).unwrap();
+    library.open_video(&video("1")).unwrap();
+    let files: Vec<_> = std::fs::read_dir(folder.path()).unwrap().map(Result::unwrap).collect();
+    assert!(files.len() > 1, "the log is a file of its own");
+    for file in files {
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600, "{file:?}");
+    }
+}
+
+#[test]
+fn incognito_keeps_nothing() {
+    let (library, _) = library();
+    library.open_video(&video("before")).unwrap();
+    library.watched_to("a", "before", seconds(100), Some(seconds(600))).unwrap();
+    library.subscribe(&site_creator("x")).unwrap();
+    let before = library.export().unwrap();
+    let tables = ["videos", "creators", "pictures", "subscription_videos", "settings"];
+    let counts = || tables.map(|table| count(&library, table));
+    let counts_before = counts();
+
+    library.set_incognito(true).unwrap();
+    // It still carries on, but doesn't move.
+    assert_eq!(library.open_video(&video("before")).unwrap(), Some(seconds(100)));
+    library.watched_to("a", "before", seconds(200), Some(seconds(600))).unwrap();
+    library.open_video(&video("new")).unwrap();
+    library.save_picture("a", "before", b"picture").unwrap();
+    library.change_settings(|settings| settings.volume = 0.5).unwrap();
+    assert_eq!(library.settings().volume, 0.5);
+    let later = PlaylistId::WATCH_LATER;
+    let refused = [
+        library.subscribe(&site_creator("y")),
+        library.checked(&site_creator("x"), &[item("1")]).map(drop),
+        library.mark_seen("a", "1"),
+        library.mark_all_seen(None),
+        library.create_playlist("p").map(drop),
+        library.rename_playlist(later, "p"),
+        library.add_to_playlist(later, &video("1")),
+        library.move_in_playlist(later, "a", "1", 0),
+        library.import(&before).map(drop),
+    ];
+    for result in refused {
+        assert!(matches!(result, Err(LibraryError::Incognito)), "{result:?}");
+    }
+    assert_eq!(library.export().unwrap(), before);
+    assert_eq!(counts(), counts_before);
+
+    // Deleting leaves no trace, so it works.
+    library.forget("a", "before").unwrap();
+    assert!(history(&library, "").is_empty());
+    library.set_incognito(false).unwrap();
+    assert_eq!(library.settings().volume, 1.0);
+}
+
+#[test]
+fn the_history_can_be_paused() {
+    let (library, _) = library();
+    library.open_video(&video("1")).unwrap();
+    library.change_settings(|settings| settings.history_paused = true).unwrap();
+    library.open_video(&video("2")).unwrap();
+    library.watched_to("a", "1", seconds(100), None).unwrap();
+    assert_eq!(history(&library, ""), ["1"]);
+    assert_eq!(library.progress("a", "1").unwrap().unwrap().position, Duration::ZERO);
+    library.add_to_playlist(PlaylistId::WATCH_LATER, &video("2")).unwrap();
+}
+
+#[test]
+fn playlists_keep_their_order() {
+    let (library, _) = library();
+    let id = library.create_playlist("Mine").unwrap();
+    for number in ["1", "2", "3", "2"] {
+        let mut video = video(number);
+        video.item.duration = Some(60);
+        library.add_to_playlist(id, &video).unwrap();
+    }
+    assert_eq!(playlist(&library, id), ["1", "2", "3"]);
+    library.move_in_playlist(id, "a", "3", 0).unwrap();
+    assert_eq!(playlist(&library, id), ["3", "1", "2"]);
+    library.move_in_playlist(id, "a", "3", 99).unwrap();
+    library.move_in_playlist(id, "a", "missing", 0).unwrap();
+    assert_eq!(playlist(&library, id), ["1", "2", "3"]);
+    library.remove_from_playlist(id, "a", "2").unwrap();
+    library.add_to_playlist(id, &video("4")).unwrap();
+    assert_eq!(playlist(&library, id), ["1", "3", "4"]);
+    assert_eq!(library.playlists_with("a", "4").unwrap(), [id]);
+
+    library.rename_playlist(id, "Ours").unwrap();
+    let playlists = library.playlists().unwrap();
+    assert_eq!(playlists[0].id, PlaylistId::WATCH_LATER);
+    assert_eq!((playlists[0].videos, &playlists[0].first), (0, &None));
+    assert_eq!((playlists[1].name.as_str(), playlists[1].videos), ("Ours", 3));
+    assert_eq!(playlists[1].length, seconds(120));
+    assert_eq!(playlists[1].first.as_ref().unwrap().item.id, "1");
+
+    library.delete_playlist(id).unwrap();
+    assert_eq!(count(&library, "videos"), 0);
+    let gone = library.add_to_playlist(id, &video("1"));
+    assert!(matches!(gone, Err(LibraryError::NoPlaylist)));
+    let later = PlaylistId::WATCH_LATER;
+    assert!(matches!(library.delete_playlist(later), Err(LibraryError::BuiltIn)));
+    assert!(matches!(library.rename_playlist(later, "x"), Err(LibraryError::BuiltIn)));
+}
+
+#[test]
+fn long_playlists_have_pages() {
+    let (library, _) = library();
+    let id = PlaylistId::WATCH_LATER;
+    for number in 0..60 {
+        library.add_to_playlist(id, &video(&number.to_string())).unwrap();
+    }
+    let first = library.playlist(id, None).unwrap();
+    let second = library.playlist(id, first.next).unwrap();
+    assert_eq!((first.rows.len(), second.rows.len(), second.next), (50, 10, None));
+    assert_eq!(second.rows[0].video.item.id, "50");
+}
+
+#[test]
+fn only_later_videos_are_new() {
+    let (library, time) = library();
+    let x = site_creator("x");
+    library.subscribe(&x).unwrap();
+    let check = |ids: &[&str]| {
+        time.fetch_add(HOUR, Relaxed);
+        let videos: Vec<_> = ids.iter().map(|id| item(id)).collect();
+        library.checked(&x, &videos).unwrap()
+    };
+    assert_eq!(check(&["3", "2", "1"]), 0);
+    assert!(new_videos(&library, None).is_empty());
+    assert_eq!(check(&["5", "4", "3", "2"]), 2);
+    // 5 was deleted, so older ones move up.
+    assert_eq!(check(&["4", "3", "2", "1", "0"]), 0);
+    assert_eq!(check(&["6", "4", "3", "2", "1"]), 1);
+    let new = |ids: [(&str, bool); 3]| ids.map(|(id, new)| (id.to_owned(), new)).to_vec();
+    assert_eq!(new_videos(&library, None), new([("6", true), ("5", true), ("4", true)]));
+    // More than fits on a page.
+    assert_eq!(check(&["9", "8", "7"]), 3);
+
+    library.open_video(&video("6")).unwrap();
+    library.mark_seen("a", "9").unwrap();
+    assert_eq!(library.subscriptions().unwrap()[0].new, 4);
+    library.mark_all_seen(Some(("a", "someone else"))).unwrap();
+    assert_eq!(library.subscriptions().unwrap()[0].new, 4);
+    library.mark_all_seen(Some(("a", "x"))).unwrap();
+    assert_eq!(library.subscriptions().unwrap()[0].new, 0);
+    assert_eq!(new_videos(&library, Some(("a", "x"))).len(), 6);
+    assert!(new_videos(&library, Some(("a", "y"))).is_empty());
+
+    library.unsubscribe("a", "x").unwrap();
+    assert!(!library.is_subscribed("a", "x").unwrap());
+    assert_eq!((count(&library, "videos"), count(&library, "creators")), (1, 0));
+    assert_eq!(library.checked(&x, &[item("1")]).unwrap(), 0);
+}
+
+#[test]
+fn two_creators_can_have_the_same_video() {
+    let (library, time) = library();
+    for creator in ["x", "y"] {
+        library.subscribe(&site_creator(creator)).unwrap();
+        library.checked(&site_creator(creator), &[item("old")]).unwrap();
+    }
+    for creator in ["x", "y"] {
+        time.fetch_add(HOUR, Relaxed);
+        library.checked(&site_creator(creator), &[item("both"), item("old")]).unwrap();
+    }
+    assert_eq!(new_videos(&library, None), [("both".to_owned(), true)]);
+    library.mark_seen("a", "both").unwrap();
+    assert_eq!(new_videos(&library, None), [("both".to_owned(), false)]);
+}
+
+#[test]
+fn import_merges() {
+    let (old, time) = library();
+    old.open_video(&video("both")).unwrap();
+    old.watched_to("a", "both", seconds(50), None).unwrap();
+    old.open_video(&video("only old")).unwrap();
+    old.subscribe(&site_creator("x")).unwrap();
+    let mine = old.create_playlist("Mine").unwrap();
+    old.add_to_playlist(mine, &video("1")).unwrap();
+    old.add_to_playlist(mine, &video("2")).unwrap();
+    old.add_to_playlist(PlaylistId::WATCH_LATER, &video("3")).unwrap();
+    let export = old.export().unwrap();
+
+    let (new, new_time) = library();
+    // The same into an empty one.
+    new_time.store(time.load(Relaxed) + HOUR, Relaxed);
+    let all = Imported { history: 2, subscriptions: 1, playlist_videos: 3 };
+    assert_eq!(new.import(&export).unwrap(), all);
+    assert_eq!(new.export().unwrap(), export);
+    // Again, nothing changes.
+    assert_eq!(new.import(&export).unwrap(), Imported::default());
+    assert_eq!(new.export().unwrap(), export);
+
+    // What is newer here stays.
+    let mut renamed = video("both");
+    renamed.item.title = "New title".into();
+    new.open_video(&renamed).unwrap();
+    new.watched_to("a", "both", seconds(99), None).unwrap();
+    let mine = new.playlists().unwrap()[1].id;
+    new.remove_from_playlist(mine, "a", "1").unwrap();
+    let one = Imported { playlist_videos: 1, ..Imported::default() };
+    assert_eq!(new.import(&export).unwrap(), one);
+    assert_eq!(playlist(&new, mine), ["2", "1"]);
+    assert_eq!(new.progress("a", "both").unwrap().unwrap().position, seconds(99));
+    assert_eq!(new.history("title", None).unwrap().rows[0].video.item.title, "New title");
+}
+
+#[test]
+fn refuses_other_files() {
+    let (library, _) = library();
+    for wrong in ["", "[]", "{}", r#"{"curiosa_library":1,"history":[{}]}"#] {
+        assert!(matches!(library.import(wrong), Err(LibraryError::NotAnExport(_))), "{wrong}");
+    }
+    let newer = library.import(r#"{"curiosa_library":2,"history":"other"}"#);
+    assert!(matches!(newer, Err(LibraryError::Newer)));
+}
+
+#[test]
+fn stays_after_a_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("library.db");
+    let library = Library::open(&file).unwrap();
+    library.open_video(&video("1")).unwrap();
+    library.change_settings(|settings| settings.max_height = Some(720)).unwrap();
+    drop(library);
+    let library = Library::open(&file).unwrap();
+    assert_eq!(history(&library, ""), ["1"]);
+    assert_eq!(library.settings().max_height, Some(720));
+
+    library.lock().db.pragma_update(None, "user_version", 99).unwrap();
+    drop(library);
+    assert!(matches!(Library::open(&file), Err(LibraryError::Newer)));
+}
+
+#[test]
+fn updates_what_the_site_says() {
+    let (library, _) = library();
+    library.open_video(&video("1")).unwrap();
+    library.looked_up("a", "1", Err(&CallError::TimedOut)).unwrap();
+    assert!(!library.history("", None).unwrap().rows[0].gone);
+    library.looked_up("a", "1", Err(&SiteError::NotFound.into())).unwrap();
+    library.looked_up("a", "2", Err(&SiteError::NotFound.into())).unwrap();
+    assert!(library.history("", None).unwrap().rows[0].gone);
+    assert_eq!(count(&library, "videos"), 1);
+}

@@ -1,0 +1,130 @@
+use std::time::Duration;
+
+use crate::types::{Features, Info, Query, Sort, Timestamp, VideoItem};
+
+/// What someone searches for, on all sites.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Search {
+    /// The words.
+    pub words: String,
+    /// `None` leaves it to the sites, like [`Sort::Relevance`].
+    pub sort: Option<Sort>,
+    /// At least this long, in seconds.
+    pub min_duration: Option<u32>,
+    /// At most this long, in seconds.
+    pub max_duration: Option<u32>,
+    /// Uploaded in the last days, weeks and so on. Sites only know it roughly.
+    pub uploaded_within: Option<Duration>,
+    /// At least this quality, such as 1080.
+    pub min_height: Option<u32>,
+}
+
+/// A part of a [`Search`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Criterion {
+    /// The order of the results.
+    Sort,
+    /// How long they are.
+    Duration,
+    /// When they were uploaded.
+    Uploaded,
+    /// How good the picture is.
+    Height,
+}
+
+impl Search {
+    /// Only words.
+    pub fn new(words: impl Into<String>) -> Self {
+        Self { words: words.into(), ..Self::default() }
+    }
+
+    /// What a site cannot do for this search, so that an app can say it. Its results can then have
+    /// videos that someone did not ask for, or another order.
+    pub fn missing(&self, site: &Info) -> Vec<Criterion> {
+        let has = |feature| site.features.contains(feature);
+        let sort =
+            self.sort.is_none_or(|sort| sort == Sort::Relevance || site.sorts.contains(&sort));
+        let duration = (self.min_duration.is_none() || has(Features::MIN_DURATION))
+            && (self.max_duration.is_none() || has(Features::MAX_DURATION));
+        let uploaded = self.uploaded_within.is_none() || has(Features::UPLOADED_AFTER);
+        let height = self.min_height.is_none() || has(Features::MIN_HEIGHT);
+        let criteria = [
+            (sort, Criterion::Sort),
+            (duration, Criterion::Duration),
+            (uploaded, Criterion::Uploaded),
+            (height, Criterion::Height),
+        ];
+        criteria.into_iter().filter(|(fine, _)| !fine).map(|(_, criterion)| criterion).collect()
+    }
+
+    /// The part of it that a site can do.
+    pub(crate) fn query(&self, site: &Info, now: Timestamp) -> Query {
+        let has = |feature| site.features.contains(feature);
+        let after = |within: Duration| now.saturating_sub(within.as_secs());
+        Query {
+            text: self.words.clone(),
+            sort: self.sort.filter(|sort| site.sorts.contains(sort)),
+            min_duration: self.min_duration.filter(|_| has(Features::MIN_DURATION)),
+            max_duration: self.max_duration.filter(|_| has(Features::MAX_DURATION)),
+            uploaded_after: self
+                .uploaded_within
+                .filter(|_| has(Features::UPLOADED_AFTER))
+                .map(after),
+            min_height: self.min_height.filter(|_| has(Features::MIN_HEIGHT)),
+            filters: vec![],
+        }
+    }
+
+    /// Whether a result can stay. Sites only have some steps for the length, and some don't have any,
+    /// but most say how long a video is.
+    pub(crate) fn fits(&self, item: &VideoItem) -> bool {
+        item.duration.is_none_or(|duration| {
+            self.min_duration.is_none_or(|min| duration >= min)
+                && self.max_duration.is_none_or(|max| duration <= max)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(features: Features, sorts: Vec<Sort>) -> Info {
+        Info {
+            id: "a".into(),
+            name: "A".into(),
+            site_hosts: vec![],
+            media_hosts: vec![],
+            features,
+            sorts,
+            filters: vec![],
+        }
+    }
+
+    #[test]
+    fn asks_a_site_only_for_what_it_can_do() {
+        let search = Search {
+            words: "a".into(),
+            sort: Some(Sort::Newest),
+            min_duration: Some(600),
+            max_duration: None,
+            uploaded_within: Some(Duration::from_secs(100)),
+            min_height: Some(1080),
+        };
+        let all = Features::MIN_DURATION | Features::UPLOADED_AFTER | Features::MIN_HEIGHT;
+        let good = info(all, vec![Sort::Newest]);
+        assert_eq!(search.missing(&good), []);
+        let query = search.query(&good, 1000);
+        assert_eq!((query.sort, query.min_duration), (Some(Sort::Newest), Some(600)));
+        assert_eq!((query.uploaded_after, query.min_height), (Some(900), Some(1080)));
+
+        let bad = info(Features::SEARCH, vec![]);
+        let missing =
+            [Criterion::Sort, Criterion::Duration, Criterion::Uploaded, Criterion::Height];
+        assert_eq!(search.missing(&bad), missing);
+        assert_eq!(Search::new("a").missing(&bad), []);
+        let query = search.query(&bad, 1000);
+        assert_eq!((query.sort, query.min_duration), (None, None));
+        assert_eq!((query.uploaded_after, query.min_height), (None, None));
+    }
+}

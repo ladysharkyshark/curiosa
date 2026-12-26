@@ -1,0 +1,163 @@
+use std::time::Duration;
+
+use rusqlite::{OptionalExtension, ToSql, params};
+
+use super::{
+    Cursor, Library, Page, Result, duration, find_video, millis, put_video, read_video, timestamp,
+    video_columns,
+};
+use crate::SiteVideo;
+use crate::types::Timestamp;
+
+/// Someone who only had a look doesn't want to carry on there.
+const START: Duration = Duration::from_secs(10);
+/// The end is often only credits. This much of it, but at most `MAX_END`.
+const END: f64 = 0.05;
+const MAX_END: Duration = Duration::from_secs(60);
+
+const BARELY: i64 = 0;
+const UNFINISHED: i64 = 1;
+const FINISHED: i64 = 2;
+
+/// A video in the history.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Watched {
+    /// What was watched.
+    pub video: SiteVideo,
+    /// When it was opened last.
+    pub at: Timestamp,
+    /// How far.
+    pub progress: Progress,
+    /// Whether the site no longer has it.
+    pub gone: bool,
+}
+
+/// How far a video was watched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// Where it was closed.
+    pub position: Duration,
+    /// Whether that was at the end.
+    pub finished: bool,
+}
+
+impl Library {
+    /// Adds a video that someone opens to the history, and returns where to carry on, if they were in
+    /// the middle of it. It is no longer new in the subscriptions.
+    ///
+    /// Incognito, or if the history is paused, this only returns where to carry on.
+    pub fn open_video(&self, video: &SiteVideo) -> Result<Option<Duration>> {
+        let paused = self.settings().history_paused;
+        let progress = self.progress(&video.site, &video.item.id)?;
+        self.unless_incognito(|change, now| {
+            if !paused {
+                let key = put_video(change, video)?;
+                let sql = "INSERT INTO history (video, at) VALUES (?1, ?2)
+                           ON CONFLICT (video) DO UPDATE SET at = excluded.at";
+                change.prepare_cached(sql)?.execute([key, now])?;
+            }
+            super::subscriptions::see(change, &video.site, &video.item.id)
+        })?;
+        let position = progress.filter(|progress| !progress.finished);
+        Ok(position.map(|progress| progress.position).filter(|position| *position >= START))
+    }
+
+    /// Remembers where a video is. Call it every few seconds, and when the video closes.
+    ///
+    /// Does nothing if the video is not in the history, so it stays deleted if someone deletes the
+    /// history while it plays.
+    pub fn watched_to(
+        &self,
+        site: &str,
+        id: &str,
+        position: Duration,
+        length: Option<Duration>,
+    ) -> Result<()> {
+        if self.settings().history_paused {
+            return Ok(());
+        }
+        let near_end = length.is_some_and(|length| {
+            !length.is_zero() && length.saturating_sub(position) <= length.mul_f64(END).min(MAX_END)
+        });
+        let state = match () {
+            () if near_end => FINISHED,
+            () if position >= START => UNFINISHED,
+            () => BARELY,
+        };
+        self.unless_incognito(|change, _| {
+            let Some(video) = find_video(change, site, id)? else { return Ok(()) };
+            let sql = "UPDATE history SET position = ?2, state = ?3 WHERE video = ?1";
+            change.prepare_cached(sql)?.execute([video, millis(position), state])?;
+            // Not every site says it in lists.
+            let sql = "UPDATE videos SET duration = ?2 WHERE key = ?1 AND duration IS NULL";
+            let length = length.and_then(|length| u32::try_from(length.as_secs()).ok());
+            change.prepare_cached(sql)?.execute(params![video, length])?;
+            Ok(())
+        })
+    }
+
+    /// How far a video was watched, if it is in the history.
+    pub fn progress(&self, site: &str, id: &str) -> Result<Option<Progress>> {
+        let sql = "SELECT position, state FROM history JOIN videos ON videos.key = video
+                   WHERE site = ?1 AND id = ?2";
+        let state = self.lock();
+        let mut query = state.db.prepare_cached(sql)?;
+        Ok(query.query_row([site, id], read_progress).optional()?)
+    }
+
+    /// The videos that someone opened, the last one first. With words, only the ones that have all of
+    /// them in the title or the creator's name.
+    pub fn history(&self, words: &str, cursor: Option<Cursor>) -> Result<Page<Watched>> {
+        let words = words.to_lowercase();
+        let words = serde_json::Value::from_iter(words.split_whitespace()).to_string();
+        let filter = "NOT EXISTS (SELECT 1 FROM json_each(?4) WHERE
+                      instr(lowercase(title || ' ' || coalesce(name, '')), value) = 0)";
+        self.watched(filter, &[&words], cursor)
+    }
+
+    /// The videos to carry on with, the last one first.
+    pub fn unfinished(&self, cursor: Option<Cursor>) -> Result<Page<Watched>> {
+        self.watched("state = 1 AND NOT gone", &[], cursor)
+    }
+
+    /// The part of the history that a condition in SQL chooses.
+    fn watched(
+        &self,
+        filter: &str,
+        parameters: &[&dyn ToSql],
+        cursor: Option<Cursor>,
+    ) -> Result<Page<Watched>> {
+        let sql = format!(
+            "SELECT at, video, position, state, {} FROM history
+             JOIN videos ON videos.key = video LEFT JOIN creators ON creators.key = videos.creator
+             WHERE (at, video) < (?1, ?2) AND {filter}
+             ORDER BY at DESC, video DESC LIMIT ?3",
+            video_columns!()
+        );
+        self.page(&sql, cursor, parameters, |row| {
+            let (video, gone) = read_video(row)?;
+            let at = timestamp(row.get("at")?);
+            Ok(Watched { video, at, progress: read_progress(row)?, gone })
+        })
+    }
+
+    /// Deletes one video from the history.
+    pub fn forget(&self, site: &str, id: &str) -> Result<()> {
+        self.delete(|change| {
+            let sql = "DELETE FROM history
+                       WHERE video = (SELECT key FROM videos WHERE site = ?1 AND id = ?2)";
+            change.execute(sql, [site, id])?;
+            Ok(())
+        })
+    }
+
+    /// Deletes the whole history.
+    pub fn clear_history(&self) -> Result<()> {
+        self.delete(|change| Ok(change.execute_batch("DELETE FROM history")?))
+    }
+}
+
+fn read_progress(row: &rusqlite::Row) -> rusqlite::Result<Progress> {
+    let finished = row.get::<_, i64>("state")? == FINISHED;
+    Ok(Progress { position: duration(row.get("position")?), finished })
+}

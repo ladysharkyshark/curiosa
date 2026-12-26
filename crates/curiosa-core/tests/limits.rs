@@ -8,7 +8,9 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use curiosa_core::types::{Block, Error, Header, Link, Query, RequestError, VideoPage};
-use curiosa_core::{CallError, Core, Fetch, LoadError, Plugin, Request, Response, Runtime};
+use curiosa_core::{
+    CallError, Core, Fetch, Library, LoadError, Plugin, Request, Response, Runtime,
+};
 
 /// Answers without network, and counts.
 #[derive(Default)]
@@ -71,6 +73,7 @@ async fn search(plugin: &Plugin, text: &str) -> Result<VideoPage, CallError> {
         min_duration: None,
         max_duration: None,
         uploaded_after: None,
+        min_height: None,
         filters: vec![],
     };
     plugin.search(query, Some("next".into())).await
@@ -198,8 +201,12 @@ async fn one_broken_file_does_not_stop_the_rest() {
     std::fs::write(first.path().join("test.wasm"), &*WASM).unwrap();
     std::fs::write(first.path().join("readme.txt"), "").unwrap();
     std::fs::write(second.path().join("newer.wasm"), &*WASM).unwrap();
-    let core =
-        Core::load(&[first.path(), second.path(), "/does/not/exist".as_ref()]).await.unwrap();
+    let core = Core::load(
+        &[first.path(), second.path(), "/does/not/exist".as_ref()],
+        Library::in_memory().unwrap(),
+    )
+    .await
+    .unwrap();
     assert_eq!(core.sites().len(), 1);
     assert_eq!(core.site("test").unwrap().info().name, "Test");
     assert_eq!(core.failed().len(), 1);
