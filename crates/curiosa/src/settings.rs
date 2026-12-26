@@ -8,6 +8,7 @@ use iced::widget::{button, column, container, operation, pick_list, row, space, 
 use iced::{Border, Center, Fill, Task, Theme, border, padding};
 use rfd::AsyncFileDialog;
 
+use crate::accounts::{self, Accounts};
 use crate::{Element, downloads, lock, look, preview, watch};
 
 /// Narrower pages have everything below each other.
@@ -71,6 +72,7 @@ pub enum Message {
 pub enum Tab {
     #[default]
     Sites,
+    Accounts,
     Privacy,
     Keys,
 }
@@ -105,7 +107,12 @@ impl Settings {
             watch::log_problem(library.change_settings(change));
         };
         match message {
-            Message::Tab(tab) => self.tab = tab,
+            Message::Tab(tab) => {
+                self.tab = tab;
+                if tab == Tab::Accounts {
+                    return Task::done(crate::Message::Accounts(accounts::Message::Shown));
+                }
+            }
             Message::Site(site, on) => change(&|settings| {
                 settings.sites_off.retain(|off| *off != site);
                 if !on {
@@ -190,9 +197,10 @@ impl Settings {
         Task::none()
     }
 
-    pub fn view<'a>(&'a self, width: f32, core: &'a Core) -> Element<'a> {
+    pub fn view<'a>(&'a self, width: f32, core: &'a Core, accounts: &'a Accounts) -> Element<'a> {
         let tabs = [
             (Tab::Sites, "Sites"),
+            (Tab::Accounts, "Accounts"),
             (Tab::Privacy, "Privacy and backup"),
             (Tab::Keys, "Playback and keys"),
         ];
@@ -224,6 +232,7 @@ impl Settings {
         let content = match self.tab {
             Tab::Sites => sites(core),
             Tab::Privacy => self.privacy(width, core.library()),
+            Tab::Accounts => accounts.view(core),
             Tab::Keys => playback(width, core),
         };
         column![look::heading("Settings", 30.0), row(tabs).spacing(28), incognito, content]

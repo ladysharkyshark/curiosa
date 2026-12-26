@@ -2,6 +2,7 @@
 
 #![allow(missing_docs, reason = "only the program itself and its tests use this")]
 
+mod accounts;
 mod card;
 mod controls;
 mod discussion;
@@ -34,6 +35,7 @@ use iced::widget::{
 };
 use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, theme, window};
 
+use accounts::Accounts;
 use card::Names;
 use downloads::Downloads;
 use history::History;
@@ -103,6 +105,7 @@ struct App {
     pages: Vec<Page>,
     next_id: u64,
     pictures: Pictures,
+    accounts: Accounts,
     sound: Sound,
     fullscreen: bool,
     /// Shows the search above a video, where it is hidden otherwise.
@@ -230,6 +233,8 @@ enum Message {
     /// Something about the downloads changed.
     DownloadsChanged,
     Settings(settings::Message),
+    Accounts(accounts::Message),
+    Favourites,
     Lock(lock::Message),
     /// Whether the window is in use.
     Focused(bool),
@@ -263,6 +268,7 @@ impl App {
             pages: vec![],
             next_id: 0,
             pictures: Pictures::default(),
+            accounts: Accounts::default(),
             sound: Sound { volume: settings.volume, muted: settings.muted },
             fullscreen: false,
             searching: false,
@@ -632,6 +638,12 @@ impl App {
                     return task;
                 }
             }
+            Message::Accounts(message) => {
+                let (task, changed) = self.accounts.update(message, &self.core);
+                self.count_new();
+                return if changed { Task::batch([task, self.start_again()]) } else { task };
+            }
+            Message::Favourites => return self.list(What::Favourites),
             Message::Lock(message) => return self.update_lock(message),
             Message::Focused(focused) => {
                 let task = if focused { self.check_away() } else { Task::none() };
@@ -747,6 +759,19 @@ impl App {
             return self.next();
         }
         task
+    }
+
+    /// Loads the start page again behind the settings, and forgets the other pages, because the sites
+    /// show something else after logging in or out.
+    fn start_again(&mut self) -> Task<Message> {
+        let settings = self.pages.pop_if(|page| matches!(page, Page::Settings(_)));
+        // Someone already looks at something else, and that has just been loaded.
+        let Some(settings) = settings else { return Task::none() };
+        self.typed.clear();
+        self.pages.clear();
+        let home = self.list(What::Home);
+        self.pages.push(settings);
+        home
     }
 
     fn list_with(&mut self, id: u64) -> Option<&mut List> {
@@ -959,11 +984,13 @@ impl App {
                 }
                 Some(Page::Subscriptions(page)) => page.view(width, names, pictures),
                 Some(Page::Playlists(page)) => {
-                    page.view(width, !self.core.library().incognito(), names, pictures)
+                    let keeps = !self.core.library().incognito();
+                    let mut favourites = self.core.feed(What::Favourites);
+                    page.view(width, keeps, !favourites.more().is_empty(), names, pictures)
                 }
                 Some(Page::History(page)) => page.view(names, pictures),
                 Some(Page::Downloads(page)) => page.view(names, pictures),
-                Some(Page::Settings(page)) => page.view(width, &self.core),
+                Some(Page::Settings(page)) => page.view(width, &self.core, &self.accounts),
                 None => text("").into(),
             };
             let page = scrollable(container(page).padding([0.0, padding]).width(Fill))

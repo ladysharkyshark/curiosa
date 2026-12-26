@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use curiosa_core::{Core, DownloadState, Library, Site};
+use curiosa_core::{Cookie, Core, DownloadState, Engine, Library, Site};
 use weston::Weston;
 
 type Rgb = [u8; 3];
@@ -26,6 +26,18 @@ fn main() {
         let library = Library::open(&folder.join("library.db")).unwrap();
         let site = |id, name| Arc::new(fake::Fake::new(id, name, &folder)) as Arc<dyn Site>;
         let core = Core::with_sites(vec![site("alpha", "Alpha"), site("beta", "Beta")], library);
+        // There is no browser to copy a login from.
+        let cookie = Cookie {
+            name: "login".into(),
+            value: "secret".into(),
+            domain: "alpha.test".into(),
+            host_only: true,
+            path: "/".into(),
+            expires: None,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        runtime.block_on(core.log_in("alpha", vec![cookie], Engine::Firefox)).unwrap();
+        drop(runtime);
         curiosa::run(core, "").unwrap();
         return;
     }
@@ -40,6 +52,7 @@ fn main() {
     test.look_at_library();
     test.download(folder.path());
     test.change_settings();
+    test.use_account();
     test.lock();
     test.be_incognito();
     test.close();
@@ -56,7 +69,8 @@ fn check_library(folder: &Path) {
     assert!(history[0].video.item.id.starts_with("kiss-"));
     // Twice 10 seconds forward.
     assert!(history[0].progress.position >= Duration::from_secs(20), "{:?}", history[0].progress);
-    assert_eq!(library.subscriptions().unwrap().len(), 1);
+    // One from a video, which can be from Alpha too, and two from the account there.
+    assert!((2..=3).contains(&library.subscriptions().unwrap().len()));
     assert_eq!(library.playlists().unwrap()[0].videos, 1);
 }
 
@@ -293,7 +307,7 @@ impl Test {
 
     fn change_settings(&mut self) {
         self.open(772, "settings, sites");
-        self.click(360, 114);
+        self.click(440, 114);
         std::thread::sleep(Duration::from_millis(500));
         self.expect("settings, privacy", |_| true);
         self.run("wtype", &["?"]);
@@ -301,8 +315,23 @@ impl Test {
         self.expect("settings, keys", |_| true);
     }
 
+    fn use_account(&mut self) {
+        self.open(182, "playlists with the favourites");
+        self.click(380, 180);
+        // Only Alpha has an account.
+        self.expect("favourites", |p| has(p, is_blue) && !has(p, is_red));
+        self.open(772, "settings again");
+        self.click(312, 110);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect("accounts", |_| true);
+        // Copies the subscriptions.
+        self.click(1090, 210);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("copied subscriptions", |_| true);
+    }
+
     fn lock(&mut self) {
-        self.click(360, 114);
+        self.click(440, 114);
         std::thread::sleep(Duration::from_millis(300));
         self.click(697, 196);
         std::thread::sleep(Duration::from_millis(300));

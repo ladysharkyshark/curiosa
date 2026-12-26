@@ -189,11 +189,12 @@ impl Playlists {
         }
     }
 
-    /// `keeps` says whether the library takes anything new.
+    /// `keeps` says whether the library takes anything new, and `favourites` whether a site has some.
     pub fn view<'a>(
         &'a self,
         width: f32,
         keeps: bool,
+        favourites: bool,
         names: &'a Names,
         pictures: &'a Pictures,
     ) -> Element<'a> {
@@ -253,6 +254,21 @@ impl Playlists {
                 None => view.into(),
             }
         });
+        // They are on the sites.
+        let favourites = favourites.then(|| {
+            let about = column![
+                text("Favourites").size(17).font(look::BOLD),
+                text("From your accounts on the sites"),
+            ];
+            let about = container(about).height(54).align_y(Center);
+            button(about)
+                .padding([6, 12])
+                .width(if two_columns { Fill } else { 300.into() })
+                .style(look::secondary)
+                .on_press(crate::Message::Favourites)
+                .into()
+        });
+        let cards = cards.chain(favourites);
         let videos = self.videos_view(keeps, names, pictures);
         let content: Element<'_> = if two_columns {
             row![column(cards).spacing(6).width(300), videos].spacing(28).into()

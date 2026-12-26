@@ -2,13 +2,15 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use curiosa_core::types::{
-    Block, Comment, CommentPage, Creator, CreatorItem, Error, Features, Header, Info, Link, Media,
-    Protocol, Quality, Query, RequestError, Stream, Video, VideoItem, VideoPage,
+    Account, Block, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features,
+    Header, Info, Link, Media, Protocol, Quality, Query, RequestError, Stream, Video, VideoItem,
+    VideoPage,
 };
-use curiosa_core::{Answer, CallError, Response, Site};
+use curiosa_core::{Answer, CallError, Cookies, Response, Site};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
@@ -26,7 +28,7 @@ impl Fake {
         let info = Info {
             id: id.into(),
             name: name.into(),
-            site_hosts: vec![],
+            site_hosts: vec![format!("{id}.test")],
             media_hosts: vec![],
             login_values: vec![],
             features: Features::HOME
@@ -36,7 +38,10 @@ impl Fake {
                 | Features::MIN_DURATION
                 | Features::MAX_DURATION
                 | Features::UPLOADED_AFTER
-                | Features::MIN_HEIGHT,
+                | Features::MIN_HEIGHT
+                | Features::ACCOUNT
+                | Features::FAVOURITES
+                | Features::SUBSCRIPTIONS,
             sorts: vec![],
             filters: vec![],
         };
@@ -163,6 +168,25 @@ impl Site for Fake {
             subscribers: Some(212_345),
         };
         after(site, Ok(creator))
+    }
+
+    fn logged_in(&self, _: Cookies) -> Option<Arc<dyn Site>> {
+        Some(Arc::new(Self { info: self.info.clone(), folder: self.folder.clone() }))
+    }
+
+    fn account(&self) -> Answer<'_, Account> {
+        after(&self.info.id, Ok(Account { name: "reader".into(), premium: true }))
+    }
+
+    fn favourites(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        self.page("favourites", cursor)
+    }
+
+    fn subscriptions(&self, _: Option<String>) -> Answer<'_, CreatorPage> {
+        let item =
+            |id: &str, name: &str| CreatorItem { id: id.into(), name: name.into(), avatar: None };
+        let items = vec![item("someone", "Someone"), item("somebody", "Somebody")];
+        after(&self.info.id, Ok(CreatorPage { items, next: None }))
     }
 
     fn comments(&self, _: String, cursor: Option<String>) -> Answer<'_, CommentPage> {

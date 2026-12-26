@@ -195,7 +195,11 @@ impl List {
             if core.sites().is_empty() {
                 text("There are no plugins, so there are no sites to show.").into()
             } else {
-                text("All sites are turned off in the settings.").into()
+                let why = match self.what() {
+                    What::Favourites => "Log in to a site in the settings to see your favourites.",
+                    _ => "All sites are turned off in the settings.",
+                };
+                text(why).into()
             }
         } else if any(|state| matches!(state, FeedState::Loading)) {
             let loading =
@@ -217,7 +221,9 @@ impl List {
         };
         let top: Option<Element<'_>> = match self.what() {
             What::Home => self.carry_on(width, pictures),
-            What::Favourites => None,
+            What::Favourites => Some(
+                container(look::heading("Favourites", 30.0)).padding(iced::padding::top(18)).into(),
+            ),
             What::Search(search) => {
                 let missing: Vec<_> = self
                     .feed

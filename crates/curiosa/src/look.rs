@@ -147,7 +147,7 @@ pub fn action<'a>(which: Icon, words: impl text::IntoFragment<'a>) -> Button<'a>
 }
 
 /// Words on a coloured area, for [`primary`] and [`secondary`].
-pub fn filled<'a>(words: &'a str, font: Font) -> Button<'a> {
+pub fn filled<'a>(words: impl text::IntoFragment<'a>, font: Font) -> Button<'a> {
     button(container(text(words).font(font)).center_y(Fill)).height(HEIGHT).padding([0, 16])
 }
 
