@@ -26,7 +26,7 @@ unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET PIPEWIRE_REMOTE DBUS_SE
 # It also has a library of its own, so that it adds nothing to the real history.
 export XDG_DATA_HOME=$folder/data
 export XDG_RUNTIME_DIR=$folder PULSE_SERVER=unix:/nonexistent
-export GST_PLUGIN_FEATURE_RANK=pulsesink:NONE,pipewiresink:NONE,alsasink:NONE,openalsink:NONE,jackaudiosink:NONE
+export GST_PLUGIN_FEATURE_RANK=pulsesink:NONE,pipewiresink:NONE,alsasink:NONE,openalsink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE
 # The compositor draws on the CPU, and cannot use buffers from a real GPU.
 export LIBGL_ALWAYS_SOFTWARE=1 VK_LOADER_DRIVERS_SELECT='*lvp*' LIBVA_DRIVER_NAME=none
 

@@ -87,7 +87,7 @@ impl Test {
             // No sound, also where there are speakers.
             .env(
                 "GST_PLUGIN_FEATURE_RANK",
-                "pulsesink:NONE,pipewiresink:NONE,alsasink:NONE,openalsink:NONE,jackaudiosink:NONE",
+                "pulsesink:NONE,pipewiresink:NONE,alsasink:NONE,openalsink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE",
             )
             .stdin(Stdio::null())
             .spawn()
