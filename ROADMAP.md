@@ -1,0 +1,166 @@
+# Curiosa roadmap
+
+A native app that browses, plays and downloads porn from several sites in one place.
+Linux first, Android later. No servers of our own. Sites are added by plugins.
+
+## Decisions
+
+| Topic | Choice |
+|---|---|
+| Linux UI | Iced (Wayland first) |
+| Video on Linux | GStreamer, zero-copy, in its own crate |
+| Android (later) | Kotlin, Compose and Media3 over the Rust core, laid out like Obelus |
+| Plugins | WebAssembly components with a WIT interface, run by wasmtime |
+| HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |
+| Plugin repos | Plain git repos: an index, manifests, `.wasm` files, hashes, signatures |
+| First sites | PornHub and xHamster |
+| Accounts | Optional and view-only, by importing cookies from a browser |
+| Telemetry | None of ours. Reporting views to a site is off by default |
+| Licence | Apache-2.0 |
+
+## Crates
+
+| Crate | Job | Must not know about |
+|---|---|---|
+| `curiosa-video` | Iced widget and player on GStreamer | Sites, plugins, our app |
+| `curiosa-plugin` | The WIT files and a small SDK for plugin authors | The app |
+| `curiosa-core` | HTTP, plugin host, downloads, repos, and the database with everything on top of it: search, history, subscriptions, playlists | Iced, GStreamer, any media library |
+| `curiosa` | The Linux app | |
+| `plugins/*` | One per site, compiled to WASM | Everything but `curiosa-plugin` |
+
+Below, `video`, `plugin-api`, `core` and `app` are short for these.
+
+## The core's API
+
+Android will call the same core, so it is shaped for that from the start:
+
+- Lists come in pages of small rows, never whole libraries.
+- Only networking is async, and every long call can be cancelled by an explicit call of ours.
+- Errors are typed. One bad video, page or plugin gives an error for that item, never a crash. Panics
+  are caught per item as a last resort, so release builds must unwind.
+- Players stay separate per platform. Shared decisions, such as which quality to pick, are in the core.
+
+## Tests
+
+Set up with the first crate. CI runs everything except the live tests, and nothing is merged or
+released while it fails.
+
+| What could change | What catches it |
+|---|---|
+| The public API of `video` and `plugin-api` | `cargo-semver-checks`, against the last release |
+| The plugin interface | Already-compiled plugins from every supported version are kept, and must still load and run |
+| The core's behaviour | One contract test suite that every plugin has to pass |
+| Our parsing of a site | Tests on saved pages, with personal data removed |
+| The site itself | Live tests: search, open a video, resolve a stream. They have to pass before a release |
+| Android support in the core | CI builds `core` for Android from its first week |
+| Iced, GStreamer or wasmtime | Versions are locked, and updates go through the same tests |
+
+The parsers of untrusted data in the core (plugin manifests, repo indexes, HLS playlists) are fuzzed.
+
+Live tests don't block every push, because a site can be down or refuse CI servers. They run on a
+home connection. Every fixed bug gets a test that fails without the fix.
+
+## Unsafe code
+
+- Only `video` may have handwritten `unsafe`. `core` and `app` deny it. Code generated for the plugin
+  interface and UniFFI contains some, so it gets a narrow exception in a module of its own.
+- Each block has a `SAFETY` comment that says what must hold and what guarantees it. Clippy's
+  `undocumented_unsafe_blocks` and rustc's `unsafe_op_in_unsafe_fn` are errors.
+- The module's docs list its invariants, each with the name of its test or the reason it has none.
+  Examples: the window outlives our surface, the surface outlives the pipeline's use of it, and
+  everything is destroyed in that order.
+- Types enforce invariants where they can, with tests that misuse doesn't compile.
+- The rest is tested in a headless compositor: creating, resizing and closing in every order,
+  repeatedly, with AddressSanitizer on. Miri can't run the calls into C, so it only covers plain Rust.
+- Tests can't prove zero-copy without a real GPU, so that check runs on the laptop before a release.
+
+## 1. Zero-copy video (hardest, so first)
+
+The `video` crate and a tiny demo app that plays a file or URL.
+
+How it works: the decoder leaves frames in GPU memory (DMA-BUF). GStreamer's `waylandsink` hands
+them to the compositor on a Wayland surface that we place beneath the Iced window. The window is
+transparent where the video goes, so Iced draws the controls on top.
+
+1. Play a file with hardware decoding and `waylandsink`, in GStreamer's own window.
+2. Get the window's Wayland handles from Iced (`window::run`), and create our surface beneath it.
+3. Give that surface to `waylandsink`, with the controls drawn above the video.
+4. Keep it aligned while resizing, scrolling, going fullscreen and changing display scale.
+5. Put it behind a safe API: load, play, pause, seek, volume, speed, quality, position, errors.
+
+Done when:
+- 1080p and 4K H.264, and AV1, play on the Framework 16 with controls on top. HDR and subtitles are
+  tried too, and what doesn't work is written down.
+- GStreamer negotiates `memory:DMABuf`, and the Wayland log shows no shared-memory video frames.
+- Resizing and closing the window never crash or leave a stray surface.
+- All `unsafe` is in one small module and follows the rules under "Unsafe code".
+- The tests above run in CI, including a playback test in a headless compositor.
+
+Risks:
+- The video may lag behind the window while resizing or scrolling.
+- The video is a plain rectangle: no rounded corners or fades, and nothing inside Iced can be under it.
+- The compositor may not accept the decoder's format, which would add a GPU conversion.
+
+If GStreamer fails on the files that matter, we compare it with libmpv before going further.
+
+Fallback: copy NV12 frames through RAM into an Iced shader. It is also the likely choice for hover
+previews and X11, but is only built if we need it.
+
+## 2. Reach both sites
+
+Small and throwaway, but it could change the plan. Can run alongside step 1.
+
+- Fetch a search page and a video page from each site with `wreq`.
+- Find out whether PornHub's JS challenge still appears, and save one if so.
+- Resolve a stream, and find out whether the video servers accept GStreamer's own HTTP client.
+
+Done when: one video from each site plays in the step 1 demo.
+
+If the video servers want a browser too, the core downloads the data and feeds the player.
+
+## 3. Plugins
+
+- Write the WIT interface: search, home, video details, streams, creators, comments.
+- Build the host: allowed domains, time and memory limits, no files or sockets.
+- Write both plugins, with the plugin and site tests described under "Tests".
+
+Done when: both sites work through the same interface, with no site-specific code in `core`.
+
+## 4. The Linux app
+
+- Combined home and search, video page, creators, comments.
+- Player: quality, speed, keyboard shortcuts, resume where you left off.
+- Local subscriptions, history, playlists, and import and export.
+- Incognito mode and an app lock.
+
+Done when: it can replace the two websites for everyday watching, without an account.
+
+## 5. Downloads
+
+- MP4 and HLS, joined without re-encoding, with a queue, resume and renewed links.
+- Title, performers, tags and source URL written into the file, possibly with Lewdex's `tagpatch`.
+
+Done when: an interrupted download finishes after a restart, and the file plays and seeks elsewhere.
+
+## 6. Plugin repos and accounts
+
+- Add and remove repos, with a default one. Install, update and roll back plugins.
+- Signatures: the author's key is pinned on first install.
+- Cookie import, then subscriptions, favourites and premium videos from the account.
+
+Done when: a third-party plugin installs from a git URL, and a bad signature is refused.
+
+**This is version 1.**
+
+## 7. Android
+
+- First, check that wasmtime runs well on a phone. Its interpreter is the fallback.
+- Same core through UniFFI. Media3 does the video with the phone's hardware decoder.
+- Hidden previews in the recent apps list.
+- Media3's audio focus, restarts and which apps may connect get time of their own.
+- Few emulator tests. R8 and an automatic test of updating from the last release from the start.
+- The signing key and a strong password are kept only in CI secrets and an offline backup.
+
+## Not planned
+
+Getting around region blocks or age checks, liking and commenting, a CLI, and any hosted service.
