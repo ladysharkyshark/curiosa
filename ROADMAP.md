@@ -129,6 +129,8 @@ Found on 2026-12-26, with one or two videos per site, by [`spikes/reach`](spikes
 
 - So GStreamer can fetch the videos itself, and the core does not have to feed the player. A stream
   needs headers next to its address, in the plugin interface too.
+- Automatic quality works on xHamster, where one HLS playlist lists every quality. PornHub has a
+  separate one for each, so there we may have to join them into one playlist ourselves (not tried).
 - xHamster changes how it scrambles addresses now and then. The constants come from yt-dlp, and the
   plugin will need updates like yt-dlp does.
 - From some places, PornHub only shows a safe-for-work catalogue, and xHamster wants to verify the
@@ -149,7 +151,8 @@ Done when: both sites work through the same interface, with no site-specific cod
 ## 4. The Linux app
 
 - Combined home and search, video page, creators, comments.
-- Player: quality, speed, keyboard shortcuts, resume where you left off.
+- Player: automatic quality that follows the connection, or a fixed one. Speed, keyboard shortcuts,
+  resume where you left off.
 - Local subscriptions, history, playlists, and import and export.
 - Incognito mode and an app lock.
 
