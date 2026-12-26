@@ -3,13 +3,14 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    crane.url = "github:ipetkov/crane/v0.24.0";
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
 
-  outputs = { nixpkgs, rust-overlay, ... }:
+  outputs = { nixpkgs, crane, rust-overlay, ... }:
     let
       system = "x86_64-linux";
 
@@ -95,43 +96,60 @@
         env = environment // wasmLinker;
       };
 
-      rustPlatform = pkgs.makeRustPlatform { cargo = rust; rustc = rust; };
+      # Builds the dependencies apart from our own code, so that they are only compiled again when
+      # Cargo.lock, a Cargo.toml or this flake changes.
+      craneLib = (crane.mkLib pkgs).overrideToolchain rust;
       source = {
         version = "0.0.0";
         src = nixpkgs.lib.fileset.toSource {
           root = ./.;
           fileset = nixpkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./plugins ];
         };
-        cargoLock.lockFile = ./Cargo.lock;
+        strictDeps = true;
         # CI runs the tests.
         doCheck = false;
+        # Crane would run `cargo check` on the dependencies before it builds them. Nothing uses that.
+        cargoCheckCommand = "true";
       };
 
-      plugins = rustPlatform.buildRustPackage (source // {
+      plugins = craneLib.buildPackage (source // {
         pname = "curiosa-plugins";
         env = wasmLinker;
-        buildPhase = ''
-          cargo build --profile plugin --target wasm32-unknown-unknown --offline \
-            -p plugin-pornhub -p plugin-xhamster
-        '';
-        installPhase = ''
+        CARGO_PROFILE = "plugin";
+        cargoExtraArgs =
+          "--locked --target wasm32-unknown-unknown -p plugin-pornhub -p plugin-xhamster";
+        installPhaseCommand = ''
           mkdir $out
           cp target/wasm32-unknown-unknown/plugin/{pornhub,xhamster}.wasm $out
         '';
       });
 
-      curiosa = rustPlatform.buildRustPackage (source // {
+      app = source // {
         pname = "curiosa";
-        cargoBuildFlags = [ "-p" "curiosa" ];
+        cargoExtraArgs = "--locked -p curiosa";
         nativeBuildInputs = [
           pkgs.cmake # Builds BoringSSL, for `wreq`, and Git patches it.
           pkgs.git
-          pkgs.makeWrapper
           pkgs.pkg-config
-          rustPlatform.bindgenHook
+          pkgs.rustPlatform.bindgenHook
         ];
-        dontUseCmakeConfigure = true;
-        buildInputs = gstreamer ++ [ pkgs.wayland pkgs.libxkbcommon pkgs.sqlite pkgs.zstd ];
+        # Not the plugins of GStreamer, or every patch to them compiles the dependencies again.
+        buildInputs = [
+          pkgs.gst_all_1.gstreamer
+          pkgs.gst_all_1.gst-plugins-base
+          pkgs.wayland
+          pkgs.libxkbcommon
+          pkgs.sqlite
+          pkgs.zstd
+        ];
+        # Otherwise each step has its own seed, and bindgen and BoringSSL are compiled again.
+        NIX_OUTPATH_USED_AS_RANDOM_SEED = "curiosaapp";
+      };
+
+      curiosa = craneLib.buildPackage (app // {
+        # From `app`, because what follows contains the plugins, and changes with them.
+        cargoArtifacts = craneLib.buildDepsOnly app;
+        nativeBuildInputs = app.nativeBuildInputs ++ [ pkgs.makeWrapper ];
         postInstall = ''
           wrapProgram $out/bin/curiosa ${pkgs.lib.escapeShellArgs wrapperArguments}
         '';
