@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "crates/curiosa-core/tests/plugin"]
 
 [workspace.lints.rust]
 missing_docs = "warn"
@@ -9,3 +9,12 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
+
+# For plugins. They are downloaded, so they should be small.
+[profile.plugin]
+inherits = "release"
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

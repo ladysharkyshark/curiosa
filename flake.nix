@@ -24,6 +24,7 @@
 
       rust = pkgs.rust-bin.stable.latest.default.override {
         extensions = [ "rust-src" "rust-analyzer" ];
+        targets = [ "wasm32-unknown-unknown" ]; # For the plugins.
       };
 
       # Only `waylandsink` with its library, because all of gst-plugins-bad takes long to build.
@@ -72,6 +73,10 @@
           pkgs.wayland
           pkgs.libxkbcommon
         ];
+
+        # Makes plugins components. It comes with Rust, but not in PATH.
+        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER =
+          "${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld";
 
         # Iced loads these while it runs, so the linker does not record where they are.
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [

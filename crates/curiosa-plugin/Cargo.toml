@@ -1,0 +1,16 @@
+[package]
+name = "curiosa-plugin"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "For writing plugins that add a site to Curiosa"
+repository = "https://github.com/ladysharkyshark/curiosa"
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1"
+wit-bindgen = "0.64.1"

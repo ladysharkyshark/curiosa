@@ -1,0 +1,17 @@
+[package]
+name = "test-plugin"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+
+[lints]
+workspace = true
+
+[dependencies]
+curiosa-plugin = { path = "../../../curiosa-plugin" }
+futures-util = { version = "0.3", default-features = false }

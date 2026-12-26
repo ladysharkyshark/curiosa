@@ -1,0 +1,488 @@
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use url::Url;
+use wasmtime::component::{Accessor, Component, HasData, Linker};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, UpdateDeadline};
+
+use crate::hosts::Hosts;
+use crate::http::{self, Cookies, Fetch};
+use crate::stream;
+use crate::types::{
+    CommentPage, Creator, CreatorItem, Error, Features, Header, Info, Link, Method, Query,
+    RequestError, Video, VideoItem, VideoPage,
+};
+
+#[allow(missing_docs, unsafe_code, clippy::undocumented_unsafe_blocks)]
+pub mod bindings {
+    wasmtime::component::bindgen!({
+        path: "../curiosa-plugin/wit",
+        world: "plugin",
+        // So that all of them can be interrupted.
+        exports: { default: async },
+        additional_derives: [PartialEq],
+    });
+}
+use bindings::curiosa::plugin as wit;
+
+/// How often we look whether a plugin computes for too long.
+const TICK: Duration = Duration::from_millis(10);
+/// 5 seconds, only counting the plugin's own work.
+const MAX_TICKS: u32 = 500;
+/// With all of its requests.
+const MAX_CALL: Duration = Duration::from_secs(30);
+const MAX_REQUESTS: u32 = 50;
+const MAX_MEMORY: usize = 128 << 20;
+const MAX_TABLE: usize = 100_000;
+
+/// Why a plugin could not be loaded.
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    /// It is not a plugin, or for another version of the app.
+    #[error("not a plugin for this version of the app: {0}")]
+    Incompatible(String),
+    /// The file could not be read.
+    #[error("could not read the file: {0}")]
+    File(std::io::Error),
+    /// It crashed or got stuck when asked what it is.
+    #[error(transparent)]
+    Info(#[from] CallError),
+    /// Not `www.example.com` or `*.example.com`.
+    #[error("the plugin wants access to {0:?}, which is not a host")]
+    Host(String),
+}
+
+/// Why a plugin gave no result.
+#[derive(Debug, thiserror::Error)]
+pub enum CallError {
+    /// The plugin's own answer.
+    #[error("{0}")]
+    Site(#[from] Error),
+    /// A bug in the plugin.
+    #[error("the plugin crashed: {0}")]
+    Crashed(String),
+    /// It kept computing.
+    #[error("the plugin took too much computing time")]
+    TooMuchWork,
+    /// It wanted more than it may have.
+    #[error("the plugin ran out of memory")]
+    TooMuchMemory,
+    /// Most likely, the site did not answer in time.
+    #[error("the plugin took too long")]
+    TimedOut,
+}
+
+impl From<wasmtime::Error> for CallError {
+    fn from(error: wasmtime::Error) -> Self {
+        match error.downcast_ref::<Limit>() {
+            Some(Limit::Work) => Self::TooMuchWork,
+            Some(Limit::Memory) => Self::TooMuchMemory,
+            None => Self::Crashed(error.root_cause().to_string()),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+enum Limit {
+    #[error("too much work")]
+    Work,
+    #[error("too much memory")]
+    Memory,
+}
+
+/// Loads plugins. One is enough for all of them.
+pub struct Runtime {
+    engine: Engine,
+    linker: Linker<State>,
+    clock: Arc<Clock>,
+}
+
+impl Runtime {
+    /// Fails if this processor is not supported.
+    pub fn new() -> wasmtime::Result<Self> {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        let engine = Engine::new(&config)?;
+        let mut linker = Linker::new(&engine);
+        bindings::Plugin::add_to_linker::<_, State>(&mut linker, |state| state)?;
+        let clock = Clock::start(engine.clone())?;
+        Ok(Self { engine, linker, clock })
+    }
+
+    /// Loads a plugin, which sends its requests with `fetch`.
+    pub async fn load(&self, wasm: Vec<u8>, fetch: Arc<dyn Fetch>) -> Result<Plugin, LoadError> {
+        let incompatible = |error: wasmtime::Error| LoadError::Incompatible(format!("{error:#}"));
+        // Compiling takes a moment.
+        let engine = self.engine.clone();
+        let component = tokio::task::spawn_blocking(move || Component::new(&engine, wasm));
+        let component = component.await.unwrap_or_else(|error| Err(wasmtime::Error::new(error)));
+        let component = component.map_err(incompatible)?;
+        let component = self.linker.instantiate_pre(&component).map_err(incompatible)?;
+        let component = bindings::PluginPre::new(component).map_err(incompatible)?;
+        let clock = self.clock.clone();
+        let mut code = Code { component, fetch, clock, hosts: Arc::default(), name: "new".into() };
+
+        // Without any hosts, it has no network yet.
+        let info = code.info().await?;
+        code.hosts = Arc::new(Hosts::new(&info.site_hosts).map_err(LoadError::Host)?);
+        code.name = info.id.as_str().into();
+        let media = info.media_hosts.iter().chain(&info.site_hosts);
+        let media = Hosts::new(media).map_err(LoadError::Host)?;
+        Ok(Plugin { code, media, info })
+    }
+}
+
+/// A site.
+///
+/// Every call runs in an instance of its own, so a crash does not affect other calls. To cancel a
+/// call, drop its future. Calls need a Tokio runtime.
+pub struct Plugin {
+    code: Code,
+    /// Where pictures and streams may come from.
+    media: Hosts,
+    info: Info,
+}
+
+/// What it takes to run a plugin.
+struct Code {
+    component: bindings::PluginPre<State>,
+    fetch: Arc<dyn Fetch>,
+    clock: Arc<Clock>,
+    hosts: Arc<Hosts>,
+    /// For the log.
+    name: Arc<str>,
+}
+
+/// Runs one of the plugin's async functions, in a new instance.
+macro_rules! call {
+    ($code:expr, $function:ident $(, $argument:expr)*) => {{
+        let code = &$code;
+        let call = async {
+            let _running = code.clock.run();
+            let mut store = code.store();
+            let instance = code.component.instantiate_async(&mut store).await?;
+            let site = instance.curiosa_plugin_site();
+            let call = async |accessor: &Accessor<State>| {
+                site.$function(accessor, $($argument),*).await
+            };
+            store.run_concurrent(call).await?
+        };
+        let result: wasmtime::Result<Result<_, Error>> =
+            tokio::time::timeout(MAX_CALL, call).await.map_err(|_| CallError::TimedOut)?;
+        result?
+    }};
+}
+
+impl Code {
+    fn store(&self) -> Store<State> {
+        let state = State {
+            fetch: self.fetch.clone(),
+            cookies: Cookies::default(),
+            hosts: self.hosts.clone(),
+            name: self.name.clone(),
+            requests: 0,
+            ticks: 0,
+        };
+        let mut store = Store::new(self.component.engine(), state);
+        store.limiter(|state| state);
+        store.set_epoch_deadline(1);
+        // Only called when the plugin itself runs during a tick, not while it waits for the site.
+        store.epoch_deadline_callback(|mut store| {
+            let state = store.data_mut();
+            state.ticks += 1;
+            if state.ticks > MAX_TICKS {
+                return Err(Limit::Work.into());
+            }
+            // Lets other tasks run, and is where a dropped future stops.
+            Ok(UpdateDeadline::Yield(1))
+        });
+        store
+    }
+
+    async fn info(&self) -> Result<Info, CallError> {
+        let _running = self.clock.run();
+        let mut store = self.store();
+        let instance = self.component.instantiate_async(&mut store).await?;
+        Ok(instance.curiosa_plugin_site().call_get_info(&mut store).await?)
+    }
+
+    async fn parse_url(&self, url: &str) -> Result<Option<Link>, CallError> {
+        let _running = self.clock.run();
+        let mut store = self.store();
+        let instance = self.component.instantiate_async(&mut store).await?;
+        Ok(instance.curiosa_plugin_site().call_parse_url(&mut store, url).await?)
+    }
+}
+
+impl Plugin {
+    /// What the site is called, where it is, and what it can do.
+    pub fn info(&self) -> &Info {
+        &self.info
+    }
+
+    /// Recognises an address that someone pasted.
+    pub async fn parse_url(&self, url: &str) -> Result<Option<Link>, CallError> {
+        self.code.parse_url(url).await
+    }
+
+    /// What the site shows first. `cursor` is the `next` of the page before.
+    pub async fn home(&self, cursor: Option<String>) -> Result<VideoPage, CallError> {
+        self.needs(Features::HOME)?;
+        let mut page = call!(self.code, call_home, cursor)?;
+        self.check_items(&mut page.items);
+        Ok(page)
+    }
+
+    /// Searches the whole site.
+    pub async fn search(
+        &self,
+        query: Query,
+        cursor: Option<String>,
+    ) -> Result<VideoPage, CallError> {
+        self.needs(Features::SEARCH)?;
+        let mut page = call!(self.code, call_search, query, cursor)?;
+        self.check_items(&mut page.items);
+        Ok(page)
+    }
+
+    /// Details and streams of a video, the stream to try first at the front. Call it again when the
+    /// streams' addresses expire.
+    pub async fn video(&self, id: String) -> Result<Video, CallError> {
+        let mut video = call!(self.code, call_get_video, id)?;
+        self.check_items(std::slice::from_mut(&mut video.item));
+        self.check_items(&mut video.related);
+        video.performers.iter_mut().for_each(|creator| self.check_creator(creator));
+        if let Ok(media) = &mut video.media {
+            media.streams.retain(|stream| self.is_allowed(&stream.url));
+            media.subtitles.retain(|subtitle| self.is_allowed(&subtitle.url));
+            stream::sort(&mut media.streams);
+            if media.streams.is_empty() {
+                video.media = Err(Error::SiteChanged("no streams on the plugin's hosts".into()));
+            }
+        }
+        Ok(video)
+    }
+
+    /// Details of a creator.
+    pub async fn creator(&self, id: String) -> Result<Creator, CallError> {
+        self.needs(Features::CREATORS)?;
+        let mut creator = call!(self.code, call_get_creator, id)?;
+        self.check_creator(&mut creator.item);
+        Ok(creator)
+    }
+
+    /// A creator's videos, newest first.
+    pub async fn creator_videos(
+        &self,
+        id: String,
+        cursor: Option<String>,
+    ) -> Result<VideoPage, CallError> {
+        self.needs(Features::CREATORS)?;
+        let mut page = call!(self.code, call_creator_videos, id, cursor)?;
+        self.check_items(&mut page.items);
+        Ok(page)
+    }
+
+    /// Comments on a video.
+    pub async fn comments(
+        &self,
+        video: String,
+        cursor: Option<String>,
+    ) -> Result<CommentPage, CallError> {
+        self.needs(Features::COMMENTS)?;
+        Ok(call!(self.code, call_comments, video, cursor)?)
+    }
+
+    /// Downloads a thumbnail or avatar.
+    pub async fn image(&self, url: &str) -> Result<Vec<u8>, RequestError> {
+        let accept = "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5";
+        let request = http::Request {
+            method: Method::Get,
+            url: self.media.check(url)?,
+            headers: vec![Header { name: "accept".into(), value: accept.into() }],
+            body: vec![],
+            cookies: Cookies::default(),
+        };
+        let send = http::send(&*self.code.fetch, &self.media, request);
+        let (_, response) =
+            tokio::time::timeout(MAX_CALL, send).await.map_err(|_| RequestError::TimedOut)??;
+        match response.status {
+            200..=299 => Ok(response.body),
+            status => Err(RequestError::Status(status)),
+        }
+    }
+
+    fn needs(&self, feature: Features) -> Result<(), CallError> {
+        let has = self.info.features.contains(feature);
+        if has { Ok(()) } else { Err(Error::Unsupported.into()) }
+    }
+
+    /// The app opens these addresses, so a plugin could use them to send data to anyone.
+    fn is_allowed(&self, url: &str) -> bool {
+        let allowed = Url::parse(url).is_ok_and(|url| self.media.allow(&url));
+        if !allowed {
+            // The path can say what someone watches.
+            let host = Url::parse(url).ok().and_then(|url| url.host_str().map(str::to_owned));
+            log::warn!(
+                "{}: left out an address on {}, which the plugin does not declare",
+                self.info.id,
+                host.as_deref().unwrap_or("no host")
+            );
+        }
+        allowed
+    }
+
+    fn check(&self, url: &mut Option<String>) {
+        url.take_if(|url| !self.is_allowed(url));
+    }
+
+    fn check_items(&self, items: &mut [VideoItem]) {
+        for item in items {
+            self.check(&mut item.thumbnail);
+            self.check(&mut item.preview);
+            if let Some(creator) = &mut item.creator {
+                self.check_creator(creator);
+            }
+        }
+    }
+
+    fn check_creator(&self, creator: &mut CreatorItem) {
+        self.check(&mut creator.avatar);
+    }
+}
+
+/// What belongs to one call.
+struct State {
+    fetch: Arc<dyn Fetch>,
+    cookies: Cookies,
+    hosts: Arc<Hosts>,
+    name: Arc<str>,
+    requests: u32,
+    ticks: u32,
+}
+
+impl HasData for State {
+    type Data<'a> = &'a mut Self;
+}
+
+impl ResourceLimiter for State {
+    fn memory_growing(
+        &mut self,
+        _: usize,
+        desired: usize,
+        _: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        if desired > MAX_MEMORY { Err(Limit::Memory.into()) } else { Ok(true) }
+    }
+
+    fn table_growing(
+        &mut self,
+        _: usize,
+        desired: usize,
+        _: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        if desired > MAX_TABLE { Err(Limit::Memory.into()) } else { Ok(true) }
+    }
+}
+
+impl wit::types::Host for State {}
+impl wit::http::Host for State {}
+
+impl<T: Send> wit::http::HostWithStore<T> for State {
+    async fn send(
+        accessor: &Accessor<T, Self>,
+        request: wit::http::Request,
+    ) -> Result<wit::http::Response, RequestError> {
+        let (fetch, hosts, cookies, count) = accessor.with(|mut access| {
+            let state = access.get();
+            state.requests += 1;
+            (state.fetch.clone(), state.hosts.clone(), state.cookies.clone(), state.requests)
+        });
+        if count > MAX_REQUESTS {
+            return Err(RequestError::NotAllowed("more requests".into()));
+        }
+        let wit::http::Request { method, url, headers, body } = request;
+        let request = http::Request { method, url: hosts.check(&url)?, headers, body, cookies };
+        let (url, response) = http::send(&*fetch, &hosts, request).await?;
+        let http::Response { status, headers, body } = response;
+        Ok(wit::http::Response { url: url.into(), status, headers, body })
+    }
+}
+
+impl wit::host::Host for State {
+    fn log(&mut self, level: wit::host::Level, message: String) {
+        let level = match level {
+            wit::host::Level::Debug => log::Level::Debug,
+            wit::host::Level::Info => log::Level::Info,
+            wit::host::Level::Warn => log::Level::Warn,
+            wit::host::Level::Error => log::Level::Error,
+        };
+        log::log!(level, "{}: {message}", self.name);
+    }
+
+    fn now(&mut self) -> u64 {
+        SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
+    }
+}
+
+/// Interrupts plugins that compute for too long. Sleeps while none of them runs.
+struct Clock(Arc<Ticks>);
+
+#[derive(Default)]
+struct Ticks {
+    state: Mutex<TicksState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct TicksState {
+    running: usize,
+    stop: bool,
+}
+
+impl Ticks {
+    fn lock(&self) -> MutexGuard<'_, TicksState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Clock {
+    fn start(engine: Engine) -> std::io::Result<Arc<Self>> {
+        let ticks = Arc::<Ticks>::default();
+        let clock = Self(ticks.clone());
+        std::thread::Builder::new().name("plugin clock".into()).spawn(move || {
+            loop {
+                let idle = |state: &mut TicksState| state.running == 0 && !state.stop;
+                let state = ticks.changed.wait_while(ticks.lock(), idle);
+                if state.unwrap_or_else(PoisonError::into_inner).stop {
+                    break;
+                }
+                std::thread::sleep(TICK);
+                engine.increment_epoch();
+            }
+        })?;
+        Ok(Arc::new(clock))
+    }
+
+    /// Ticks until the result is dropped.
+    fn run(&self) -> Running<'_> {
+        self.0.lock().running += 1;
+        self.0.changed.notify_one();
+        Running(&self.0)
+    }
+}
+
+impl Drop for Clock {
+    fn drop(&mut self) {
+        self.0.lock().stop = true;
+        self.0.changed.notify_one();
+    }
+}
+
+struct Running<'a>(&'a Ticks);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.lock().running -= 1;
+    }
+}
