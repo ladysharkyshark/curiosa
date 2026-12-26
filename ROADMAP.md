@@ -124,7 +124,8 @@ Done when: one video from each site plays in the step 1 demo.
 
 If the video servers want a browser too, the core downloads the data and feeds the player.
 
-Found on 2026-12-26, with one or two videos per site, by [`spikes/reach`](spikes/reach):
+Found on 2026-12-26, with one or two videos per site, by a test program that the
+plugins have replaced since:
 
 | | PornHub | xHamster |
 |---|---|---|
@@ -169,7 +170,8 @@ How it is built:
   old compiled plugins are kept for tests.
 - `cargo run -p curiosa-core --example check -- FOLDER` tries the plugins on the real sites. It
   prints no titles, names or addresses.
-- Still missing: one set of tests that every plugin has to pass, and removing `spikes/reach`, which the plugins replace.
+- Every plugin in `plugins` has to pass `crates/curiosa-core/tests/contract.rs`, with saved pages that
+  its `tests/site.json` lists.
 - The addresses of MP4 files on both sites contain the visitor's IP address. Never log or share them.
 
 ## 4. The Linux app

@@ -1,0 +1,48 @@
+{
+ "video": {
+  "id": "3f2d894336c6a",
+  "url": "https://www.pornhub.com/view_video.php?viewkey=3f2d894336c6a"
+ },
+ "creator": {
+  "id": "model/sample-model-1",
+  "url": "https://www.pornhub.com/model/sample-model-1"
+ },
+ "pages": [
+  {
+   "url": "https://www.pornhub.com/view_video.php?viewkey=",
+   "file": "video.html"
+  },
+  {
+   "url": "https://www.pornhub.com/video/get_media?",
+   "file": "files.json"
+  },
+  {
+   "url": "https://www.pornhub.com/video/search?",
+   "file": "search.html"
+  },
+  {
+   "url": "https://www.pornhub.com/gay/video/search?",
+   "file": "search.html"
+  },
+  {
+   "url": "https://www.pornhub.com/video?",
+   "file": "home.html"
+  },
+  {
+   "url": "https://www.pornhub.com/gay/video?",
+   "file": "home.html"
+  },
+  {
+   "url": "https://www.pornhub.com/comment/show?",
+   "file": "comments.html"
+  },
+  {
+   "url": "https://www.pornhub.com/model/sample-model-1/videos?",
+   "file": "model-videos.html"
+  },
+  {
+   "url": "https://www.pornhub.com/model/sample-model-1",
+   "file": "model.html"
+  }
+ ]
+}

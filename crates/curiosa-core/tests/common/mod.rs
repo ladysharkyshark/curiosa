@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
-/// Compiles a plugin of this workspace.
-pub fn build(package: &str) -> Vec<u8> {
+/// Compiles a plugin of this workspace, whose library has the name `lib`.
+pub fn build(package: &str, lib: &str) -> Vec<u8> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     // A folder of its own, because the usual one can be locked.
     let target = root.join("target/plugins");
@@ -14,6 +14,6 @@ pub fn build(package: &str) -> Vec<u8> {
         .status()
         .unwrap();
     assert!(status.success(), "could not build {package}");
-    let file = package.replace('-', "_") + ".wasm";
+    let file = lib.replace('-', "_") + ".wasm";
     std::fs::read(target.join("wasm32-unknown-unknown/plugin").join(file)).unwrap()
 }

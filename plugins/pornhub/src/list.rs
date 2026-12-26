@@ -62,8 +62,10 @@ pub fn creator_id(url: &str) -> Option<String> {
     let path = url.strip_prefix(SITE).unwrap_or(url).strip_prefix('/')?;
     let mut parts = path.split(['?', '#']).next()?.split('/');
     let (kind, name) = (parts.next()?, parts.next()?);
+    // `..` would lead to another page, and `%2e` is a dot too.
+    let only_dots = name.to_ascii_lowercase().replace("%2e", ".").trim_matches('.').is_empty();
     let fine = ["model", "pornstar", "channels", "users"].contains(&kind)
-        && !name.is_empty()
+        && !only_dots
         && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.%".contains(&byte));
     fine.then(|| format!("{kind}/{name}"))
 }

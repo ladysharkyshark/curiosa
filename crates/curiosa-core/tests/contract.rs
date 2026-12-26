@@ -1,0 +1,521 @@
+//! What every plugin in `plugins` has to do right, on saved pages of its site.
+//!
+//! A plugin's `tests/site.json` names a video and a creator that the saved pages have, and says which
+//! file answers which addresses: the first one whose `url` is the start of the address. Everything
+//! else is a 404.
+
+mod common;
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use curiosa_core::types::{
+    ChosenFilter, CreatorItem, Error, Features, Link, Query, RequestError, Sort, VideoItem,
+    VideoPage,
+};
+use curiosa_core::{CallError, Fetch, Plugin, Request, Response, Runtime};
+use futures_util::future::join_all;
+use serde_json::Value;
+use tokio::sync::{Mutex, MutexGuard};
+use url::Url;
+
+/// How the site behaves.
+#[derive(Clone, Copy, Debug, Default)]
+enum Mood {
+    #[default]
+    Fine,
+    Offline,
+    Status(u16),
+    /// Every page has only this.
+    Says(&'static str),
+    /// Pages end after so many thousandths.
+    Cut(usize),
+    /// Every digit is a long row of them.
+    HugeNumbers,
+    /// Without these characters.
+    Without(char),
+}
+
+struct Page {
+    url: String,
+    body: String,
+}
+
+struct Saved {
+    pages: Vec<Page>,
+    mood: std::sync::Mutex<Mood>,
+    requests: std::sync::Mutex<Vec<Url>>,
+}
+
+impl Fetch for Saved {
+    fn fetch(
+        &self,
+        request: Request,
+    ) -> Pin<Box<dyn Future<Output = Result<Response, RequestError>> + Send + '_>> {
+        let page = self.pages.iter().find(|page| request.url.as_str().starts_with(&page.url));
+        self.requests.lock().unwrap().push(request.url);
+        let page = page.map(|page| page.body.as_str());
+        let (status, body) = match (*self.mood.lock().unwrap(), page) {
+            (Mood::Offline, _) => {
+                return Box::pin(async { Err(RequestError::Network("offline".into())) });
+            }
+            (Mood::Status(status), _) => (status, String::new()),
+            (Mood::Says(text), _) => (200, text.into()),
+            (_, None) => (404, String::new()),
+            (Mood::Fine, Some(page)) => (200, page.into()),
+            (Mood::Cut(part), Some(page)) => {
+                (200, page[..page.floor_char_boundary(page.len() * part / 1000)].into())
+            }
+            (Mood::HugeNumbers, Some(page)) => {
+                let digits = |c: char| if c.is_ascii_digit() { "99999999" } else { "" };
+                (200, page.chars().flat_map(|c| [c.to_string(), digits(c).into()]).collect())
+            }
+            (Mood::Without(char), Some(page)) => (200, page.replace(char, "")),
+        };
+        let body = body.into_bytes().into();
+        Box::pin(async move { Ok(Response { status, body, ..Response::default() }) })
+    }
+}
+
+/// The functions that return lists of videos.
+#[derive(Clone, Copy, Debug)]
+enum List {
+    Home,
+    Search,
+    Creator,
+}
+
+struct Site {
+    folder: String,
+    plugin: Plugin,
+    saved: Arc<Saved>,
+    video: (String, String),
+    creator: (String, String),
+}
+
+impl Site {
+    fn set(&self, mood: Mood) {
+        *self.saved.mood.lock().unwrap() = mood;
+        self.requests();
+    }
+
+    /// The addresses since the last time.
+    fn requests(&self) -> Vec<Url> {
+        std::mem::take(&mut self.saved.requests.lock().unwrap())
+    }
+
+    fn has(&self, feature: Features) -> bool {
+        self.plugin.info().features.contains(feature)
+    }
+
+    fn lists(&self) -> impl Iterator<Item = List> {
+        let lists = [
+            (List::Home, Features::HOME),
+            (List::Search, Features::SEARCH),
+            (List::Creator, Features::CREATORS),
+        ];
+        lists.into_iter().filter(|(_, feature)| self.has(*feature)).map(|(list, _)| list)
+    }
+
+    async fn list(&self, list: List, cursor: Option<String>) -> Result<VideoPage, CallError> {
+        match list {
+            List::Home => self.plugin.home(cursor).await,
+            List::Search => self.plugin.search(query("a"), cursor).await,
+            List::Creator => self.plugin.creator_videos(self.creator.0.clone(), cursor).await,
+        }
+    }
+
+    /// Calls everything that the plugin says it can do.
+    async fn call_everything(&self) -> Vec<(&'static str, Result<(), CallError>)> {
+        let (plugin, video, creator) = (&self.plugin, &self.video.0, &self.creator.0);
+        let mut results = vec![("video", plugin.video(video.clone()).await.map(drop))];
+        for list in self.lists() {
+            let name = match list {
+                List::Home => "home",
+                List::Search => "search",
+                List::Creator => "creator_videos",
+            };
+            results.push((name, self.list(list, None).await.map(drop)));
+        }
+        if self.has(Features::CREATORS) {
+            results.push(("creator", plugin.creator(creator.clone()).await.map(drop)));
+        }
+        if self.has(Features::COMMENTS) {
+            results.push(("comments", plugin.comments(video.clone(), None).await.map(drop)));
+        }
+        results
+    }
+}
+
+/// One for each plugin. The tests share them and take turns, because compiling takes longest.
+async fn sites() -> MutexGuard<'static, Vec<Site>> {
+    static SITES: Mutex<Vec<Site>> = Mutex::const_new(Vec::new());
+    let mut sites = SITES.lock().await;
+    if sites.is_empty() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+        let folders = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+        let folders = folders.filter(|folder| folder.join("Cargo.toml").exists());
+        let runtime = Runtime::new().unwrap();
+        *sites = join_all(folders.map(|folder| load(&runtime, folder))).await;
+    }
+    assert!(!sites.is_empty());
+    // A failed test can leave something behind.
+    sites.iter().for_each(|site| site.set(Mood::Fine));
+    sites
+}
+
+async fn load(runtime: &Runtime, folder: PathBuf) -> Site {
+    let name = folder.file_name().unwrap().to_str().unwrap().to_owned();
+    let wasm = common::build(&format!("plugin-{name}"), &name);
+    let read = |name: &str| {
+        let file = folder.join("tests").join(name);
+        std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{file:?}: {error}"))
+    };
+    let site: Value = serde_json::from_str(&read("site.json")).unwrap();
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let pair = |value: &Value| (text(&value["id"]), text(&value["url"]));
+    let page = |page: &Value| Page {
+        url: text(&page["url"]),
+        body: text(&page["before"]) + &read(&text(&page["file"])) + &text(&page["after"]),
+    };
+    let saved = Arc::new(Saved {
+        pages: site["pages"].as_array().unwrap().iter().map(page).collect(),
+        mood: Default::default(),
+        requests: Default::default(),
+    });
+    let plugin = runtime.load(wasm, saved.clone()).await.unwrap();
+    let (video, creator) = (pair(&site["video"]), pair(&site["creator"]));
+    Site { folder: name, plugin, saved, video, creator }
+}
+
+fn query(text: &str) -> Query {
+    Query {
+        text: text.into(),
+        sort: None,
+        min_duration: None,
+        max_duration: None,
+        uploaded_after: None,
+        min_height: None,
+        filters: vec![],
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
+}
+
+/// What a plugin's bug looks like.
+fn is_bug(error: &CallError) -> bool {
+    !matches!(error, CallError::Site(_))
+}
+
+fn check_text(text: &str) {
+    assert!(!text.trim().is_empty());
+    for escaped in ["&amp;", "&quot;", "&#", "&lt;"] {
+        assert!(!text.contains(escaped), "{text}");
+    }
+}
+
+fn check_creator(creator: &CreatorItem) {
+    assert!(!creator.id.is_empty());
+    check_text(&creator.name);
+}
+
+fn check_item(item: &VideoItem) {
+    assert!(!item.id.is_empty());
+    check_text(&item.title);
+    // The core removes pictures from hosts that the plugin doesn't declare.
+    assert!(item.thumbnail.is_some(), "no picture for {}", item.id);
+    assert!(item.rating.is_none_or(|rating| rating <= 100));
+    assert!(item.uploaded.is_none_or(|uploaded| uploaded <= now()));
+    item.creator.iter().for_each(check_creator);
+}
+
+fn check_page(page: &VideoPage) {
+    assert!(!page.items.is_empty());
+    page.items.iter().for_each(check_item);
+    let ids: HashSet<_> = page.items.iter().map(|item| &item.id).collect();
+    assert_eq!(ids.len(), page.items.len(), "a video is there twice");
+}
+
+#[tokio::test]
+async fn describes_itself() {
+    for site in sites().await.iter() {
+        let info = site.plugin.info();
+        assert_eq!(site.folder, info.id);
+        assert!(info.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'));
+        check_text(&info.name);
+        for host in info.site_hosts.iter().chain(&info.media_hosts) {
+            let name = host.strip_prefix("*.").unwrap_or(host);
+            assert!(name.contains('.') && !name.contains('*'), "{host} is too much");
+        }
+        let sorts: HashSet<_> = info.sorts.iter().map(|sort| format!("{sort:?}")).collect();
+        assert_eq!(sorts.len(), info.sorts.len());
+        let filters: HashSet<_> = info.filters.iter().map(|filter| &filter.id).collect();
+        assert_eq!(filters.len(), info.filters.len());
+        assert!(info.filters.iter().all(|filter| !filter.options.is_empty()));
+        assert!(site.requests().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn lists_videos() {
+    for site in sites().await.iter() {
+        let mut items = Vec::new();
+        for list in site.lists() {
+            let first = site.list(list, None).await.unwrap();
+            check_page(&first);
+            let asked = site.requests();
+            if let Some(cursor) = first.next {
+                let second = site.list(list, Some(cursor.clone())).await.unwrap();
+                check_page(&second);
+                let same = site.requests().iter().any(|url| asked.contains(url));
+                assert!(!same && second.next != Some(cursor), "the first page of {list:?} again");
+            }
+            items.extend(first.items);
+        }
+        // What is in the lists can be opened.
+        for item in items {
+            let _ = site.plugin.video(item.id.clone()).await;
+            assert!(!site.requests().is_empty(), "refuses the video {}", item.id);
+            if let (Some(creator), true) = (item.creator, site.has(Features::CREATORS)) {
+                let _ = site.plugin.creator(creator.id.clone()).await;
+                assert!(!site.requests().is_empty(), "refuses the creator {}", creator.id);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn shows_a_video() {
+    for site in sites().await.iter() {
+        let (id, _) = &site.video;
+        let video = site.plugin.video(id.clone()).await.unwrap();
+        assert_eq!(video.item.id, *id);
+        check_item(&video.item);
+        video.related.iter().for_each(check_item);
+        video.performers.iter().for_each(check_creator);
+        video.tags.iter().for_each(|tag| check_text(tag));
+        let link = site.plugin.parse_url(&video.url).await.unwrap();
+        assert!(matches!(link, Some(Link::Video(link)) if link == *id), "{}", video.url);
+        let streams = video.media.unwrap().streams;
+        assert!(!streams.is_empty());
+        let urls: HashSet<_> = streams.iter().map(|stream| &stream.url).collect();
+        assert_eq!(urls.len(), streams.len(), "a stream is there twice");
+    }
+}
+
+#[tokio::test]
+async fn shows_a_creator_and_comments() {
+    for site in sites().await.iter() {
+        if site.has(Features::CREATORS) {
+            let (id, _) = &site.creator;
+            let creator = site.plugin.creator(id.clone()).await.unwrap();
+            assert_eq!(creator.item.id, *id);
+            check_creator(&creator.item);
+            creator.description.iter().for_each(|text| check_text(text));
+            let link = site.plugin.parse_url(&creator.url).await.unwrap();
+            assert!(matches!(link, Some(Link::Creator(link)) if link == *id), "{}", creator.url);
+        }
+        if site.has(Features::COMMENTS) {
+            let comments = site.plugin.comments(site.video.0.clone(), None).await.unwrap().items;
+            assert!(!comments.is_empty());
+            comments.iter().for_each(|comment| check_text(&comment.text));
+            let ids: HashSet<_> = comments.iter().map(|comment| &comment.id).collect();
+            assert_eq!(ids.len(), comments.len(), "a comment is there twice");
+            let known = |parent: &String| ids.contains(parent);
+            assert!(comments.iter().filter_map(|c| c.parent.as_ref()).all(known));
+        }
+    }
+}
+
+#[tokio::test]
+async fn recognises_only_its_own_addresses() {
+    for site in sites().await.iter() {
+        let ((video, video_url), (creator, creator_url)) = (&site.video, &site.creator);
+        let link = site.plugin.parse_url(video_url).await.unwrap();
+        assert!(matches!(link, Some(Link::Video(id)) if id == *video));
+        if site.has(Features::CREATORS) {
+            let link = site.plugin.parse_url(creator_url).await.unwrap();
+            assert!(matches!(link, Some(Link::Creator(id)) if id == *creator));
+        }
+
+        let mut others: Vec<String> =
+            ["", "nonsense", "https://", "https:///", "🦀", "https://🦀/🦀", "javascript:1"]
+                .map(Into::into)
+                .into();
+        for url in [video_url, creator_url] {
+            let (host, path) = url.strip_prefix("https://").unwrap().split_once('/').unwrap();
+            let domain = host.strip_prefix("www.").unwrap_or(host);
+            others.push(format!("https://evil.test/{path}"));
+            others.push(format!("https://evil{domain}/{path}"));
+            others.push(format!("https://{host}.evil.test/{path}"));
+            others.push(format!("https://evil.test/{host}/{path}"));
+        }
+        for url in others {
+            assert!(site.plugin.parse_url(&url).await.unwrap().is_none(), "{url}");
+        }
+        assert!(site.requests().is_empty());
+    }
+}
+
+/// Nothing from outside may end up in an address where it means something else.
+#[tokio::test]
+async fn refuses_broken_ids_and_cursors() {
+    let refused = |result: Result<(), CallError>| {
+        matches!(result, Err(CallError::Site(Error::NotFound | Error::Unsupported)))
+    };
+    for site in sites().await.iter() {
+        let (plugin, video, creator) = (&site.plugin, &site.video.0, &site.creator.0);
+        for id in [video, creator] {
+            let start = id.rsplit_once('/').map_or(String::new(), |(start, _)| format!("{start}/"));
+            let broken = ["", " ", "..", ".", "%2e%2E", "a?b=c", "a&b=c", "a#b", "a/../b", "🦀"];
+            let broken = broken.iter().map(|end| format!("{start}{end}"));
+            for id in broken.chain([format!("{id}/../a"), format!("/{id}"), format!("{id}?a")]) {
+                assert!(refused(plugin.video(id.clone()).await.map(drop)), "the video {id}");
+                if site.has(Features::COMMENTS) {
+                    let comments = plugin.comments(id.clone(), None).await;
+                    assert!(refused(comments.map(drop)), "comments on {id}");
+                }
+                if site.has(Features::CREATORS) {
+                    let creator = plugin.creator(id.clone()).await;
+                    assert!(refused(creator.map(drop)), "the creator {id}");
+                    let videos = plugin.creator_videos(id.clone(), None).await;
+                    assert!(refused(videos.map(drop)), "videos of {id}");
+                }
+            }
+        }
+        for cursor in ["", "x", "-1", "99999999999999999999", "1&a=b", "1/../2", "🦀"] {
+            for list in site.lists() {
+                let page = site.list(list, Some(cursor.into())).await;
+                assert!(refused(page.map(drop)), "{list:?} from {cursor:?}");
+            }
+        }
+        assert!(site.requests().is_empty());
+        // Some sites have all comments on one page.
+        if site.has(Features::COMMENTS) {
+            let page = plugin.comments(video.clone(), Some("x".into())).await;
+            assert!(!page.is_err_and(|error| is_bug(&error)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn searches_for_the_words() {
+    for site in sites().await.iter().filter(|site| site.has(Features::SEARCH)) {
+        for words in
+            ["two words", "a&b=c#d?e", "100% +1", "ü 🦀 \"x\"", "a/b", &"long ".repeat(200)]
+        {
+            let words = words.trim();
+            site.plugin.search(query(words), None).await.unwrap();
+            for url in site.requests() {
+                let in_query = url.query_pairs().any(|(_, value)| value == words);
+                // A path has no `+` for spaces, so only `%20` counts there.
+                let path = url.path().replace('+', "%2B");
+                let in_path = path.split('/').any(|part| {
+                    let part = format!("a={part}");
+                    url::form_urlencoded::parse(part.as_bytes()).any(|(_, part)| part == words)
+                });
+                assert!(in_query || in_path, "{words} is not in {url}");
+            }
+        }
+        site.plugin.search(query(""), None).await.map(drop).unwrap_or_else(|error| {
+            assert!(!is_bug(&error), "{error}");
+        });
+    }
+}
+
+/// Everything that a plugin says it can filter or sort by has to reach the site.
+#[tokio::test]
+async fn uses_every_filter() {
+    for site in sites().await.iter().filter(|site| site.has(Features::SEARCH)) {
+        let info = site.plugin.info();
+        let plain = query("a");
+        let mut queries = vec![("nothing".to_owned(), plain.clone())];
+        for sort in info.sorts.iter().filter(|sort| **sort != Sort::Relevance) {
+            queries.push((format!("{sort:?}"), Query { sort: Some(*sort), ..plain.clone() }));
+        }
+        let week = now() - 6 * 24 * 60 * 60;
+        for (feature, query) in [
+            (Features::MIN_DURATION, Query { min_duration: Some(600), ..plain.clone() }),
+            (Features::MAX_DURATION, Query { max_duration: Some(600), ..plain.clone() }),
+            (Features::UPLOADED_AFTER, Query { uploaded_after: Some(week), ..plain.clone() }),
+            (Features::MIN_HEIGHT, Query { min_height: Some(1080), ..plain.clone() }),
+        ] {
+            if site.has(feature) {
+                queries.push((format!("{feature:?}"), query));
+            }
+        }
+        for filter in &info.filters {
+            for option in &filter.options {
+                let chosen = ChosenFilter { filter: filter.id.clone(), choice: option.id.clone() };
+                let query = Query { filters: vec![chosen], ..plain.clone() };
+                queries.push((format!("{} {}", filter.id, option.id), query));
+            }
+        }
+        let mut seen: Vec<(String, Vec<Url>)> = Vec::new();
+        for (name, query) in queries {
+            site.requests();
+            site.plugin.search(query, None).await.unwrap();
+            let mut requests = site.requests();
+            requests.sort();
+            if let Some((other, _)) = seen.iter().find(|(_, other)| *other == requests) {
+                panic!("{}: {name} asks for the same as {other}", info.id);
+            }
+            seen.push((name, requests));
+        }
+    }
+}
+
+/// An empty list would look as if there was nothing.
+#[tokio::test]
+async fn says_when_the_site_does_not_work() {
+    let moods = [
+        Mood::Offline,
+        Mood::Status(403),
+        Mood::Status(429),
+        Mood::Status(500),
+        Mood::Says(""),
+        Mood::Says("{}"),
+        Mood::Says("<!DOCTYPE html><title>Just a moment...</title>"),
+    ];
+    for site in sites().await.iter() {
+        for mood in moods {
+            site.set(mood);
+            for (name, result) in site.call_everything().await {
+                let id = &site.plugin.info().id;
+                let error = result.expect_err(&format!("{id}: {name} is fine with {mood:?}"));
+                assert!(!is_bug(&error), "{id}: {name} with {mood:?}: {error}");
+            }
+        }
+        site.set(Mood::Status(404));
+        for (name, result) in site.call_everything().await {
+            if ["video", "creator"].contains(&name) {
+                let missing = matches!(result, Err(CallError::Site(Error::NotFound)));
+                assert!(missing, "{name}: {result:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn never_crashes_on_strange_pages() {
+    let strange = [Mood::HugeNumbers, Mood::Says("null"), Mood::Says("[[["), Mood::Says("🦀")];
+    let without = ['"', '>', '<', '/', ':', ' '].map(Mood::Without);
+    let cut = (0..1000).step_by(25).map(Mood::Cut);
+    let moods: Vec<_> = strange.into_iter().chain(without).chain(cut).collect();
+    for site in sites().await.iter() {
+        for mood in &moods {
+            site.set(*mood);
+            for (name, result) in site.call_everything().await {
+                let id = &site.plugin.info().id;
+                if let Err(error) = result {
+                    assert!(!is_bug(&error), "{id}: {name} with {mood:?}: {error}");
+                }
+            }
+        }
+    }
+}

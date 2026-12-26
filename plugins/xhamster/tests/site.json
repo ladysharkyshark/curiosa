@@ -1,0 +1,38 @@
+{
+ "video": {
+  "id": "sample-video-title-1-xhAbC1d",
+  "url": "https://xhamster.com/videos/sample-video-title-1-xhAbC1d"
+ },
+ "creator": {
+  "id": "creators/sample-creator-1",
+  "url": "https://xhamster.com/creators/sample-creator-1"
+ },
+ "pages": [
+  {
+   "url": "https://xhamster.com/api/front/comment-threads/roots?",
+   "file": "roots.json"
+  },
+  {
+   "url": "https://xhamster.com/api/front/comment-threads/replies",
+   "file": "replies.json"
+  },
+  {
+   "url": "https://xhamster.com/videos/sample-video-title",
+   "file": "video.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/creators/sample-creator-1",
+   "file": "creator.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/",
+   "file": "search.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  }
+ ]
+}

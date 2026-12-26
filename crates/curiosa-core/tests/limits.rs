@@ -59,7 +59,7 @@ impl Fetch for Fake {
 }
 
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| Runtime::new().unwrap());
-static WASM: LazyLock<Vec<u8>> = LazyLock::new(|| common::build("test-plugin"));
+static WASM: LazyLock<Vec<u8>> = LazyLock::new(|| common::build("test-plugin", "test-plugin"));
 
 async fn load() -> (Plugin, Arc<Fake>) {
     let fake = Arc::<Fake>::default();

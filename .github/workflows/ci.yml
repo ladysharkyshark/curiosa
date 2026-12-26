@@ -61,7 +61,6 @@ jobs:
           key: test-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: test-
       - run: cargo test --workspace --locked
-      - run: cargo build --profile plugin --target wasm32-unknown-unknown -p plugin-pornhub -p plugin-xhamster --locked
 
   # Nothing runs there yet, but the core has to stay usable for the app.
   android:
