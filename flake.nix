@@ -77,7 +77,8 @@
           pkgs.libxkbcommon
         ];
         # Nix programs only find graphics drivers by themselves on NixOS, so point to Mesa's.
-        VK_ADD_DRIVER_FILES = "${pkgs.mesa}/share/vulkan/icd.d";
+        # Only those: another version from the system can crash.
+        VK_DRIVER_FILES = "${pkgs.mesa}/share/vulkan/icd.d";
         # GStreamer's HTTP client loads its TLS support from here.
         GIO_EXTRA_MODULES = "${pkgs.glib-networking}/lib/gio/modules";
         LIBVA_DRIVERS_PATH = "${pkgs.mesa}/lib/dri";

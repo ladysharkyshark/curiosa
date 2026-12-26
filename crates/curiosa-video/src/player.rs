@@ -147,6 +147,7 @@ pub struct Video {
 pub(crate) struct Player {
     id: u64,
     pipeline: gst::Element,
+    volume: gst::Element,
     control: Mutex<Control>,
     /// Separate from `control`, because GStreamer's threads change it, and `control` is locked while
     /// waiting for them. If both are needed, `control` is locked first.
@@ -222,7 +223,7 @@ impl Video {
             .build()
             .map_err(|_| Error::new(ErrorKind::MissingPlugin, "GStreamer has no playbin3"))?;
         // Leaves out what would copy frames out of GPU memory: deinterlacing and colour balance.
-        pipeline.set_property_from_str("flags", "video+audio+text+soft-volume+buffering");
+        pipeline.set_property_from_str("flags", "video+audio+text+buffering");
         // Drawing subtitles would do that too, but not if there is a sink for the text.
         let text = gstreamer_app::AppSink::builder()
             .caps(&gst::Caps::builder("text/x-raw").build())
@@ -232,14 +233,17 @@ impl Video {
             .async_(false)
             .build();
         pipeline.set_property("text-sink", &text);
-        // Keeps the pitch of voices at other speeds.
-        if let Ok(tempo) = gst::ElementFactory::make("scaletempo").build() {
-            pipeline.set_property("audio-filter", tempo);
-        }
+        // `playbin3` would change the volume in the sound server, whose own value can replace it when
+        // the sound starts.
+        let volume = gst::ElementFactory::make("volume")
+            .build()
+            .map_err(|_| Error::new(ErrorKind::MissingPlugin, "GStreamer has no volume plugin"))?;
+        pipeline.set_property("audio-filter", audio_filter(&volume));
 
         let player = Arc::new(Player {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             pipeline,
+            volume,
             control: Mutex::new(Control {
                 screen: None,
                 failed_window: None,
@@ -355,24 +359,26 @@ impl Video {
     }
 
     /// Sets the volume, from 0.0 to 1.0. Half of it also sounds about half as loud.
+    ///
+    /// This is on top of the volume that the system has for the app.
     pub fn set_volume(&self, volume: f64) {
         let volume = if volume.is_nan() { 0.0 } else { volume.clamp(0.0, 1.0) };
-        self.player.pipeline.set_property("volume", volume.powi(3));
+        self.player.volume.set_property("volume", volume.powi(3));
     }
 
     /// The volume, from 0.0 to 1.0.
     pub fn volume(&self) -> f64 {
-        self.player.pipeline.property::<f64>("volume").cbrt()
+        self.player.volume.property::<f64>("volume").cbrt()
     }
 
     /// Turns the sound off or on, without changing the volume.
     pub fn set_muted(&self, muted: bool) {
-        self.player.pipeline.set_property("mute", muted);
+        self.player.volume.set_property("mute", muted);
     }
 
     /// Whether the sound is off.
     pub fn muted(&self) -> bool {
-        self.player.pipeline.property("mute")
+        self.player.volume.property("mute")
     }
 
     /// Limits the quality of streams that offer several, in bits per second. `None` chooses by the
@@ -883,6 +889,22 @@ impl Control {
         self.ended = false;
         self.seeking = None;
     }
+}
+
+/// Changes the volume, and if possible keeps the pitch of voices at other speeds.
+fn audio_filter(volume: &gst::Element) -> gst::Element {
+    let tempo = || {
+        let tempo = gst::ElementFactory::make("scaletempo").build()?;
+        let bin = gst::Bin::new();
+        bin.add_many([&tempo, volume])?;
+        tempo.link(volume)?;
+        for (element, name) in [(&tempo, "sink"), (volume, "src")] {
+            let pad = element.static_pad(name).expect("audio filters have this pad");
+            bin.add_pad(&gst::GhostPad::with_target(&pad)?)?;
+        }
+        Ok::<_, gst::glib::BoolError>(bin.upcast())
+    };
+    tempo().unwrap_or_else(|_| volume.clone())
 }
 
 fn set_size(sink: &gst::Element, area: Area) {
