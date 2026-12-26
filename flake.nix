@@ -57,6 +57,8 @@
           pkgs.weston # The compositor that the tests run in, without a screen.
           pkgs.niri # Another one, which treats subsurfaces differently.
           pkgs.gst_all_1.gstreamer.bin # gst-launch-1.0 and gst-inspect-1.0.
+          pkgs.cmake # Builds BoringSSL, for `wreq`.
+          pkgs.rustPlatform.bindgenHook # The same.
         ] ++ extraPackages;
 
         # GStreamer's setup hook also puts the plugins of these where GStreamer looks for them.
