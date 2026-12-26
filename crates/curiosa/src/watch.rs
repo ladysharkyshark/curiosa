@@ -1,30 +1,32 @@
 //! The page of a video, with the player.
 
-use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use curiosa_core::types::{self, Stream, VideoItem};
 use curiosa_core::{
-    CallError, Core, Library, LibraryError, QualityChoice, SiteVideo, best_stream, quality_menu,
+    CallError, Core, Library, LibraryError, Playlist, PlaylistId, SiteCreator, SiteVideo,
+    best_stream,
 };
-use curiosa_video::{Event, State, SubtitleTrack, Video, video};
-use iced::widget::{
-    button, center, column, container, mouse_area, opaque, pick_list, row, slider, space, stack,
-    text,
-};
-use iced::{Center, Color, Fill, Subscription, Task, mouse, task};
+use curiosa_video::{Event, State, Video};
+use iced::widget::{column, container, row, space, text, text_input};
+use iced::{Center, Fill, Subscription, Task, padding, task};
 
 use crate::card::{self, Names};
+use crate::discussion::Discussion;
+use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, words};
+use crate::{Element, PADDING, words};
 
-/// How long the controls stay after the mouse moved.
-const CONTROLS: Duration = Duration::from_millis(2500);
 /// How far the video moves before the library remembers it. Closing the page does that too.
 const SAVE: Duration = Duration::from_secs(5);
-const SPEEDS: [Speed; 7] =
-    [Speed(0.5), Speed(0.75), Speed(1.0), Speed(1.25), Speed(1.5), Speed(1.75), Speed(2.0)];
+/// How long it says that it carried on.
+const CARRIED: Duration = Duration::from_secs(8);
+pub const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+/// Narrower pages have everything below each other.
+const TWO_COLUMNS: f32 = 760.0;
+/// The bar with a small video, for when the page is scrolled down.
+pub const BAR: f32 = 84.0;
 
 /// The volume, which stays the same from one video to the next.
 #[derive(Debug, Clone, Copy)]
@@ -38,16 +40,31 @@ pub enum Message {
     Video(Event),
     Tick,
     MouseMoved,
-    MenuOpen(bool),
+    /// Opens or closes the menu with quality, speed and subtitles.
+    ToggleMenu,
     TogglePlay,
+    StartOver,
     Seek(f64),
     /// Goes this many seconds forward, or back.
     Skip(f64),
     Volume(f64),
     ToggleMute,
-    Speed(Speed),
-    Quality(QualityChoice),
-    Subtitles(Subtitles),
+    Speed(f64),
+    /// One step slower or faster.
+    ChangeSpeed(isize),
+    /// The index of a stream.
+    Quality(usize),
+    /// The ID of a track.
+    Subtitles(Option<String>),
+    ToggleSubtitles,
+    ToggleSubscribed,
+    /// Opens or closes the list of playlists.
+    TogglePlaylists,
+    /// Adds the video to a playlist, or takes it out.
+    Put(PlaylistId, bool),
+    PlaylistName(String),
+    CreatePlaylist,
+    MoreComments,
 }
 
 pub struct Watch {
@@ -55,34 +72,49 @@ pub struct Watch {
     pub scroll: f32,
     library: Library,
     site: String,
-    site_name: String,
+    pub site_name: String,
     /// The video's ID, which the library uses too.
     video: String,
     /// Known before the details, if the video was in a list.
-    item: Option<VideoItem>,
-    details: Details,
+    pub item: Option<VideoItem>,
+    pub details: Details,
     related: Vec<Arc<SiteVideo>>,
-    player: Option<Player>,
+    pub player: Option<Player>,
     /// Where to start, and later where the video is.
-    position: Duration,
+    pub position: Duration,
     /// What the library has.
     saved: Duration,
     /// Why nothing plays.
-    problem: Option<String>,
-    moved: Instant,
-    menu_open: bool,
+    pub problem: Option<String>,
+    pub moved: Instant,
+    pub menu_open: bool,
+    /// Where it was the last time, until some seconds after that.
+    pub carried: Option<Duration>,
+    /// Whether someone follows the creator.
+    subscribed: bool,
+    playlists: Option<Playlists>,
+    pub discussion: Discussion,
 }
 
-enum Details {
+/// The list to choose playlists for the video from.
+struct Playlists {
+    all: Vec<Playlist>,
+    /// The ones that have the video.
+    chosen: Vec<PlaylistId>,
+    /// Of a new one.
+    name: String,
+}
+
+pub enum Details {
     /// Loading stops when this is dropped.
     Loading(#[allow(dead_code, reason = "it is only dropped")] task::Handle),
     Ready(Arc<types::Video>),
     Failed(Arc<CallError>),
 }
 
-struct Player {
-    video: Video,
-    stream: usize,
+pub struct Player {
+    pub video: Video,
+    pub stream: usize,
     /// Whether there was a picture.
     worked: bool,
 }
@@ -112,6 +144,10 @@ impl Watch {
             problem: None,
             moved: Instant::now(),
             menu_open: false,
+            carried: None,
+            subscribed: false,
+            playlists: None,
+            discussion: Discussion::default(),
         };
         (watch, task)
     }
@@ -134,13 +170,18 @@ impl Watch {
     }
 
     /// Takes the result of loading the details, and starts the video.
-    pub fn loaded(&mut self, result: Result<Arc<types::Video>, Arc<CallError>>, sound: Sound) {
+    pub fn loaded(
+        &mut self,
+        result: Result<Arc<types::Video>, Arc<CallError>>,
+        sound: Sound,
+        core: &Core,
+    ) -> Task<crate::Message> {
         let details = match result {
             Ok(details) => details,
             Err(error) => {
                 log::info!("{}: {}", self.site, words::error(&self.site_name, &error));
                 self.details = Details::Failed(error);
-                return;
+                return Task::none();
             }
         };
         match &details.media {
@@ -163,18 +204,50 @@ impl Watch {
         self.item = Some(details.item.clone());
         let mut stream = 0;
         if let Ok(media) = &details.media {
-            let mut item = details.item.clone();
-            item.id.clone_from(&self.video);
+            let item = VideoItem { id: self.video.clone(), ..details.item.clone() };
             match self.library.open_video(&SiteVideo { site: self.site.clone(), item }) {
                 // After going back to this page, it already has a position.
-                Ok(Some(position)) if self.position.is_zero() => self.position = position,
+                Ok(Some(position)) if self.position.is_zero() => {
+                    self.position = position;
+                    self.carried = Some(position);
+                }
                 Ok(_) => {}
                 Err(error) => log::warn!("{error}"),
             }
             stream = best_stream(&media.streams, self.library.settings().max_height);
         }
         self.details = Details::Ready(details);
+        self.look_up();
         self.play(stream, sound);
+        if self.discussion.is_new() {
+            return self.discussion.more(self.id, &self.site, &self.video, core);
+        }
+        Task::none()
+    }
+
+    /// Asks the library about the creator and the playlists.
+    fn look_up(&mut self) {
+        let subscribed = self
+            .creator()
+            .map(|creator| self.library.is_subscribed(&creator.site, &creator.item.id));
+        self.subscribed = log_problem(subscribed.transpose()).flatten().unwrap_or(false);
+        if let Some(playlists) = &mut self.playlists {
+            let all = log_problem(self.library.playlists()).unwrap_or_default();
+            let chosen = log_problem(self.library.playlists_with(&self.site, &self.video));
+            playlists.all = all;
+            playlists.chosen = chosen.unwrap_or_default();
+        }
+    }
+
+    fn creator(&self) -> Option<SiteCreator> {
+        let item = self.item.as_ref()?.creator.clone()?;
+        Some(SiteCreator { site: self.site.clone(), item })
+    }
+
+    /// With the ID that this page has, because the site's answer can have another one.
+    fn as_item(&self) -> Option<SiteVideo> {
+        let item = VideoItem { id: self.video.clone(), ..self.item.clone()? };
+        Some(SiteVideo { site: self.site.clone(), item })
     }
 
     /// Remembers in the library where the video is.
@@ -185,7 +258,7 @@ impl Watch {
         self.saved = self.position;
     }
 
-    fn streams(&self) -> &[Stream] {
+    pub fn streams(&self) -> &[Stream] {
         match &self.details {
             Details::Ready(details) => details.media.as_ref().map_or(&[], |media| &media.streams),
             _ => &[],
@@ -228,7 +301,64 @@ impl Watch {
         self.player = Some(Player { video, stream: index, worked: false });
     }
 
-    pub fn update(&mut self, message: Message, sound: &mut Sound) {
+    pub fn update(
+        &mut self,
+        message: Message,
+        sound: &mut Sound,
+        core: &Core,
+    ) -> Task<crate::Message> {
+        match message {
+            Message::ToggleSubscribed => {
+                let Some(creator) = self.creator() else { return Task::none() };
+                log_problem(if self.subscribed {
+                    self.library.unsubscribe(&creator.site, &creator.item.id)
+                } else {
+                    self.library.subscribe(&creator)
+                });
+                self.look_up();
+            }
+            Message::TogglePlaylists => {
+                self.playlists = match self.playlists {
+                    Some(_) => None,
+                    None => Some(Playlists { all: vec![], chosen: vec![], name: String::new() }),
+                };
+                self.look_up();
+            }
+            Message::Put(playlist, put) => {
+                let Some(video) = self.as_item() else { return Task::none() };
+                log_problem(if put {
+                    self.library.add_to_playlist(playlist, &video)
+                } else {
+                    self.library.remove_from_playlist(playlist, &self.site, &self.video)
+                });
+                self.look_up();
+            }
+            Message::PlaylistName(name) => {
+                if let Some(playlists) = &mut self.playlists {
+                    playlists.name = name;
+                }
+            }
+            Message::CreatePlaylist => {
+                let Some(video) = self.as_item() else { return Task::none() };
+                let Some(playlists) = &mut self.playlists else { return Task::none() };
+                let name = std::mem::take(&mut playlists.name);
+                if !name.trim().is_empty() {
+                    let created = self.library.create_playlist(name.trim());
+                    let added = created.and_then(|id| self.library.add_to_playlist(id, &video));
+                    log_problem(added);
+                }
+                self.look_up();
+            }
+            Message::MoreComments => {
+                return self.discussion.more(self.id, &self.site, &self.video, core);
+            }
+            message => self.control(message, sound),
+        }
+        Task::none()
+    }
+
+    /// What the player does.
+    fn control(&mut self, message: Message, sound: &mut Sound) {
         let Some(player) = &mut self.player else { return };
         let video = &player.video;
         match message {
@@ -253,6 +383,8 @@ impl Watch {
                 // Before there is a picture, it can still be 0 instead of where it starts.
                 if player.worked {
                     self.position = video.position();
+                    self.carried =
+                        self.carried.filter(|carried| self.position < *carried + CARRIED);
                     if self.position.abs_diff(self.saved) >= SAVE {
                         let size = video.size();
                         log::info!("{}: at {} s, {size:?}", self.site, self.position.as_secs());
@@ -261,10 +393,11 @@ impl Watch {
                 }
             }
             Message::MouseMoved => self.moved = Instant::now(),
-            Message::MenuOpen(open) => {
-                self.menu_open = open;
+            Message::ToggleMenu => {
+                self.menu_open = !self.menu_open;
                 self.moved = Instant::now();
             }
+            Message::StartOver => self.seek(0.0),
             Message::TogglePlay => {
                 self.moved = Instant::now();
                 match video.state() {
@@ -285,21 +418,37 @@ impl Watch {
                 video.set_muted(sound.muted);
                 self.moved = Instant::now();
             }
-            Message::Speed(Speed(speed)) => {
+            Message::Speed(speed) => {
                 video.set_speed(speed);
-                self.menu_open = false;
+                self.moved = Instant::now();
             }
-            Message::Quality(choice) => self.play(choice.stream, *sound),
-            Message::Subtitles(subtitles) => {
-                video.set_subtitles(subtitles.id.as_deref());
-                self.menu_open = false;
+            Message::ChangeSpeed(step) => {
+                let now = SPEEDS.iter().position(|speed| *speed >= video.speed());
+                let next = now.unwrap_or(0).saturating_add_signed(step).min(SPEEDS.len() - 1);
+                video.set_speed(SPEEDS[next]);
+                self.moved = Instant::now();
             }
+            Message::Quality(stream) => self.play(stream, *sound),
+            Message::Subtitles(track) => video.set_subtitles(track.as_deref()),
+            Message::ToggleSubtitles => {
+                let first = video.subtitle_tracks().into_iter().next().map(|track| track.id);
+                video.set_subtitles(first.filter(|_| video.subtitles().is_none()).as_deref());
+                self.moved = Instant::now();
+            }
+            // These don't need a player.
+            Message::ToggleSubscribed
+            | Message::TogglePlaylists
+            | Message::Put(..)
+            | Message::PlaylistName(_)
+            | Message::CreatePlaylist
+            | Message::MoreComments => {}
         }
     }
 
     fn seek(&mut self, seconds: f64) {
         let Some(player) = &self.player else { return };
         let end = player.video.duration().unwrap_or(Duration::MAX);
+        self.carried = None;
         self.position = Duration::try_from_secs_f64(seconds).unwrap_or_default().min(end);
         player.video.seek(self.position);
         self.moved = Instant::now();
@@ -313,8 +462,14 @@ impl Watch {
         ])
     }
 
-    fn title(&self) -> &str {
+    pub fn title(&self) -> &str {
         self.item.as_ref().map_or("", |item| &item.title)
+    }
+
+    /// How high the video is on a page with this size. There has to be space for the title and the
+    /// buttons below it.
+    pub fn video_height(width: f32, height: f32) -> f32 {
+        (width * 9.0 / 16.0).min(height - 190.0).max(200.0)
     }
 
     pub fn view<'a>(
@@ -324,182 +479,113 @@ impl Watch {
         names: &'a Names,
         pictures: &'a Pictures,
     ) -> Element<'a> {
-        // Leaves some space, so that one sees that there is more below.
-        let height = (width * 9.0 / 16.0).min(height * 0.8).max(200.0);
-        let mut content = column![
-            container(self.player(false)).height(height),
-            text(self.title()).size(22),
-            text(
-                self.item
-                    .as_ref()
-                    .map(|item| words::facts(&self.site_name, item))
-                    .unwrap_or_default()
-            )
-            .style(text::secondary),
-        ]
-        .spacing(12);
-        let Details::Ready(details) = &self.details else { return content.into() };
+        let height = Self::video_height(width, height);
+        let player: Element<'_> = if self.shows_bar(height) {
+            // The bar has the video then, and it can only be in one place.
+            space().into()
+        } else {
+            self.player(false)
+        };
+        let player = container(player).width(Fill).height(height);
 
-        let small = |words: &'a str, message| {
-            button(text(words).size(13))
-                .padding([3, 8])
-                .style(button::secondary)
-                .on_press(message)
-                .into()
+        let Details::Ready(details) = &self.details else {
+            let about = column![self.heading()].padding([18.0, PADDING]);
+            return column![player, about].into();
+        };
+        let width = width - 2.0 * PADDING;
+        let two_columns = width >= TWO_COLUMNS;
+        let right = if two_columns { (width * 0.36).round() } else { width };
+        let left = if two_columns { width - right - 32.0 } else { width };
+        let related = (!self.related.is_empty()).then(|| {
+            let title = text("Related").size(22).font(look::BOLD).line_height(1.1);
+            column![title, card::grid(&self.related, left, names, pictures)]
+                .spacing(12)
+                .padding(padding::top(24))
+        });
+        let about = column![self.heading(), self.about(details), related].width(left);
+        let discussion = container(self.discussion.view(&self.site_name)).width(right);
+        let below: Element<'_> = if two_columns {
+            row![about, discussion].spacing(32).into()
+        } else {
+            column![about, discussion].spacing(24).into()
+        };
+        column![player, container(below).padding([18.0, PADDING])].into()
+    }
+
+    fn heading(&self) -> Element<'_> {
+        text(self.title()).size(28).font(look::BOLD).line_height(1.1).into()
+    }
+
+    /// Everything below the title, but above other videos.
+    fn about<'a>(&'a self, details: &'a types::Video) -> Element<'a> {
+        let watch = crate::Message::Watch;
+        let person = |who: &'a types::CreatorItem, font| {
+            let (site, id, name) = (self.site.clone(), who.id.clone(), who.name.clone());
+            iced::widget::button(container(text(&who.name).font(font)).center_y(Fill))
+                .height(look::HEIGHT)
+                .padding(0)
+                .style(look::plain)
+                .on_press(crate::Message::Creator(site, id, name))
         };
         // The uploader is often one of the performers.
-        let uploader = details.item.creator.iter();
+        let creator = details.item.creator.as_ref();
         let others = details.performers.iter();
-        let others =
-            others.filter(|who| details.item.creator.as_ref().is_none_or(|c| c.id != who.id));
-        let mut people = uploader.chain(others).peekable();
-        if people.peek().is_some() {
-            let people = people.map(|who| {
-                let (site, id, name) = (self.site.clone(), who.id.clone(), who.name.clone());
-                small(&who.name, crate::Message::Creator(site, id, name))
-            });
-            content = content.push(row(people).spacing(6).wrap().vertical_spacing(6));
-        }
-        if !details.tags.is_empty() {
-            let tags = details.tags.iter();
-            let tags = tags.map(|tag| small(tag, crate::Message::Search(tag.clone())));
-            content = content.push(row(tags).spacing(6).wrap().vertical_spacing(6));
-        }
-        if let Some(description) = &details.description {
-            content = content.push(text(description));
-        }
-        let copy = crate::Message::Copy(details.url.clone());
-        content = content.push(button("Copy link").style(button::secondary).on_press(copy));
-        if !self.related.is_empty() {
-            content = content.push(text("Related").size(18));
-            content = content.push(card::grid(&self.related, width, names, pictures));
-        }
-        content.into()
-    }
+        let others = others.filter(|who| creator.is_none_or(|creator| creator.id != who.id));
+        let mut others = others.peekable();
 
-    /// The video with everything that is on top of it.
-    pub fn player(&self, fullscreen: bool) -> Element<'_> {
-        let problem = match &self.details {
-            Details::Failed(error) => Some(words::error(&self.site_name, error)),
-            Details::Ready(details) => match &details.media {
-                Err(error) => Some(words::error(&self.site_name, &CallError::Site(error.clone()))),
-                Ok(_) => self.problem.clone(),
-            },
-            Details::Loading(_) => None,
-        };
-        let black = |content: Element<'static>| {
-            center(content)
-                .padding(20)
-                .style(|_| container::background(Color::BLACK).color(Color::WHITE))
-        };
-        if let Some(problem) = problem {
-            let retry = button("Try again").on_press(crate::Message::Reload);
-            let content = column![text(problem).center(), retry].spacing(15).align_x(Center);
-            return black(content.into()).into();
-        }
-        let Some(player) = &self.player else { return black(text("Loading…").into()).into() };
-
-        let state = player.video.state();
-        let playing = matches!(state, State::Playing | State::Buffering);
-        let show = !playing || self.menu_open || self.moved.elapsed() < CONTROLS;
-        let hidden = fullscreen && !show;
-        let surface = mouse_area(space().width(Fill).height(Fill))
-            .on_press(crate::Message::Watch(Message::TogglePlay))
-            .on_double_click(crate::Message::Fullscreen)
-            .interaction(if hidden {
-                mouse::Interaction::Hidden
+        // Nothing is added while it is incognito.
+        let keeps = !self.library.incognito();
+        let subscribe = creator.map(|_| {
+            let (words, font) = if self.subscribed {
+                ("Subscribed", look::MEDIUM)
             } else {
-                mouse::Interaction::Idle
-            });
-        let waiting = matches!(state, State::Loading | State::Buffering)
-            .then(|| center(text("Loading…").color(Color::WHITE)));
-        let controls = show.then(|| {
-            let controls =
-                self.controls(player, playing, fullscreen).map(|message| match message {
-                    Control::Watch(message) => crate::Message::Watch(message),
-                    Control::Fullscreen => crate::Message::Fullscreen,
-                });
-            column![space::vertical(), opaque(controls)]
+                ("Subscribe", look::BOLD)
+            };
+            look::filled(words, font)
+                .style(if self.subscribed { look::secondary } else { look::primary })
+                .on_press_maybe(
+                    (keeps || self.subscribed).then_some(watch(Message::ToggleSubscribed)),
+                )
         });
-        let layers = stack![video(&player.video)].push(waiting).push(surface).push(controls);
-        mouse_area(layers).on_move(|_| crate::Message::Watch(Message::MouseMoved)).into()
-    }
+        let playlists = look::action(Icon::Add, "Add to playlist")
+            .on_press_maybe(keeps.then_some(watch(Message::TogglePlaylists)));
+        let copy = look::action(Icon::Link, "Copy link")
+            .on_press(crate::Message::Copy(details.url.clone()));
+        let actions = row![creator.map(|creator| person(creator, look::BOLD)), subscribe]
+            .push(playlists)
+            .push(copy)
+            .spacing(18)
+            .align_y(Center)
+            .wrap();
 
-    fn controls<'a>(
-        &'a self,
-        player: &'a Player,
-        playing: bool,
-        fullscreen: bool,
-    ) -> curiosa_video::Element<'a, Control> {
-        let video = &player.video;
-        let watch = Control::Watch;
-        let duration = video.duration().unwrap_or_default();
-        let position = self.position.min(duration.max(self.position));
-        let seek =
-            slider(0.0..=duration.as_secs_f64().max(0.1), position.as_secs_f64(), move |to| {
-                watch(Message::Seek(to))
-            });
-        let small = |label| button(text(label).size(14)).padding([4, 8]).style(button::secondary);
-        let mute = if video.muted() { "Unmute" } else { "Mute" };
-        let volume = if video.muted() { 0.0 } else { video.volume() };
-        let volume = slider(0.0..=1.0, volume, move |to| watch(Message::Volume(to)));
-
-        let choices = quality_menu(self.streams());
-        // One that looks the same as another is not in the menu.
-        let chosen = choices.iter().find(|choice| choice.stream == player.stream).cloned();
-        let quality = pick_list(choices, chosen, move |choice| watch(Message::Quality(choice)))
-            .on_open(watch(Message::MenuOpen(true)))
-            .on_close(watch(Message::MenuOpen(false)))
-            .text_size(14)
-            .padding([4, 8]);
-        let speed = Some(Speed(video.speed()));
-        let speed = pick_list(SPEEDS, speed, move |speed| watch(Message::Speed(speed)))
-            .on_open(watch(Message::MenuOpen(true)))
-            .on_close(watch(Message::MenuOpen(false)))
-            .text_size(14)
-            .padding([4, 8]);
-        let tracks = video.subtitle_tracks();
-        let subtitles = (!tracks.is_empty()).then(|| {
-            let shown = video.subtitles();
-            let choices: Vec<_> = std::iter::once(Subtitles::none())
-                .chain(tracks.iter().map(Subtitles::of))
-                .collect();
-            let chosen = choices.iter().find(|choice| choice.id == shown).cloned();
-            pick_list(choices, chosen, move |choice| watch(Message::Subtitles(choice)))
-                .on_open(watch(Message::MenuOpen(true)))
-                .on_close(watch(Message::MenuOpen(false)))
-                .text_size(14)
-                .padding([4, 8])
+        let facts = text(words::about(&self.site_name, &details.item)).style(text::secondary);
+        let with = others.peek().is_some().then(|| {
+            let with = container(text("With").style(text::secondary)).center_y(look::HEIGHT);
+            row![with].extend(others.map(|who| person(who, look::MEDIUM).into())).spacing(14).wrap()
         });
-        let time = format!("{} / {}", words::time(position), words::time(duration));
-        let buttons = row![
-            small(if playing { "Pause" } else { "Play" }).on_press(watch(Message::TogglePlay)),
-            text(time).size(14),
-            space::horizontal(),
-            small(mute).on_press(watch(Message::ToggleMute)),
-            volume.step(0.01).width(90),
+        let tags = (!details.tags.is_empty()).then(|| {
+            let tags = details.tags.iter().map(|tag| {
+                iced::widget::button(text(tag))
+                    .padding(0)
+                    .style(look::link)
+                    .on_press(crate::Message::Search(tag.clone()))
+                    .into()
+            });
+            container(row(tags).spacing(18).wrap().vertical_spacing(8)).padding(padding::top(8))
+        });
+        let description = details.description.as_ref();
+        let description = description.map(|words| container(text(words)).padding(padding::top(12)));
+        column![
+            actions,
+            self.playlists.as_ref().map(playlists_view),
+            container(facts).padding(padding::top(4)),
+            with,
+            tags,
+            description
         ]
-        .push(subtitles)
-        .push(speed)
-        .push(quality)
-        .push(
-            small(if fullscreen { "Exit fullscreen" } else { "Fullscreen" })
-                .on_press(Control::Fullscreen),
-        );
-        container(column![seek.step(0.1), buttons.spacing(8).align_y(Center)].spacing(6))
-            .padding(10)
-            .width(Fill)
-            .style(|_| {
-                container::background(Color::from_rgba(0.0, 0.0, 0.0, 0.6)).color(Color::WHITE)
-            })
-            .into()
+        .padding(padding::top(4))
+        .into()
     }
-}
-
-#[derive(Debug, Clone)]
-enum Control {
-    Watch(Message),
-    Fullscreen,
 }
 
 fn load(id: u64, site: &str, video: &str, core: &Core) -> (Details, Task<crate::Message>) {
@@ -517,43 +603,32 @@ impl Drop for Watch {
 }
 
 /// The video goes on without the library.
-fn log_problem(result: Result<(), LibraryError>) {
-    if let Err(error) = result {
-        log::warn!("{error}");
-    }
+fn log_problem<T>(result: Result<T, LibraryError>) -> Option<T> {
+    result.inspect_err(|error| log::warn!("{error}")).ok()
 }
 
-/// A speed, where 1.0 is normal.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Speed(f64);
-
-impl fmt::Display for Speed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}×", self.0)
-    }
-}
-
-/// Subtitles in the menu.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Subtitles {
-    id: Option<String>,
-    name: String,
-}
-
-impl Subtitles {
-    fn none() -> Self {
-        Self { id: None, name: "No subtitles".into() }
-    }
-
-    fn of(track: &SubtitleTrack) -> Self {
-        let name = track.title.as_ref().or(track.language.as_ref());
-        let name = name.map_or_else(|| "Subtitles".into(), Clone::clone);
-        Self { id: Some(track.id.clone()), name }
-    }
-}
-
-impl fmt::Display for Subtitles {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.name)
-    }
+/// Where someone chooses playlists for a video.
+fn playlists_view(playlists: &Playlists) -> Element<'_> {
+    let watch = crate::Message::Watch;
+    let all = playlists.all.iter().map(|playlist| {
+        let chosen = playlists.chosen.contains(&playlist.id);
+        let words = if chosen { format!("In {}", playlist.name) } else { playlist.name.clone() };
+        let font = if chosen { look::BOLD } else { look::FONT };
+        iced::widget::button(container(text(words).font(font)).center_y(Fill))
+            .height(look::HEIGHT)
+            .padding([0, 14])
+            .style(if chosen { look::chosen } else { look::plain })
+            .on_press(watch(Message::Put(playlist.id, !chosen)))
+            .into()
+    });
+    let name = text_input("New playlist", &playlists.name)
+        .on_input(move |name| watch(Message::PlaylistName(name)))
+        .on_submit(watch(Message::CreatePlaylist))
+        .padding([0, 14])
+        .style(look::field);
+    let create = look::filled("Create", look::BOLD).style(look::plain).on_press_maybe(
+        (!playlists.name.trim().is_empty()).then_some(watch(Message::CreatePlaylist)),
+    );
+    let content = column![row(all).wrap(), row![name, create].align_y(Center)];
+    container(container(content).width(Fill).style(look::panel)).padding([8, 0]).into()
 }

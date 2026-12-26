@@ -2,10 +2,12 @@
 
 use iced::theme::Palette;
 use iced::theme::palette::{Extended, Pair};
-use iced::widget::{Svg, button, container, scrollable, svg, text, text_input};
-use iced::{Border, Color, Font, Theme, border, color, font};
+use iced::widget::{Svg, button, container, row, scrollable, slider, svg, text, text_input};
+use iced::{Border, Center, Color, Fill, Font, Theme, border, color, font};
 
-use crate::Element;
+use crate::{Element, Message};
+
+pub type Button<'a> = button::Button<'a, Message, Theme, curiosa_video::Renderer>;
 
 /// Every font that the app needs, so that it looks the same everywhere.
 pub const FONTS: [&[u8]; 4] = [
@@ -15,6 +17,7 @@ pub const FONTS: [&[u8]; 4] = [
     include_bytes!("../fonts/Alegreya-BoldItalic.ttf"),
 ];
 pub const FONT: Font = Font::with_name("Alegreya Sans");
+pub const MEDIUM: Font = Font { weight: font::Weight::Medium, ..FONT };
 pub const BOLD: Font = Font { weight: font::Weight::Bold, ..FONT };
 /// Only for the app's name.
 const NAME: Font =
@@ -66,22 +69,33 @@ pub fn name<'a>(size: f32) -> Element<'a> {
 }
 
 macro_rules! icons {
-    ($($name:ident)*) => {
+    ($($name:ident $file:literal)*) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        #[allow(non_camel_case_types, reason = "these are the names of the files")]
         pub enum Icon { $($name),* }
 
         impl Icon {
             fn bytes(self) -> &'static [u8] {
                 match self {
-                    $(Self::$name => include_bytes!(concat!("../icons/", stringify!($name), ".svg"))),*
+                    $(Self::$name => include_bytes!(concat!("../icons/", $file, ".svg"))),*
                 }
             }
         }
     };
 }
 
-icons! { back home search }
+icons! {
+    Add "add"
+    Back "back"
+    Fullscreen "fullscreen"
+    Home "home"
+    LeaveFullscreen "leave_fullscreen"
+    Link "link"
+    Mute "mute"
+    Pause "pause"
+    Play "play"
+    Search "search"
+    Volume "volume"
+}
 
 /// An icon in the colour of the text that it stands with.
 pub fn icon<'a>(icon: Icon, size: f32, color: fn(&Theme) -> Color) -> Svg<'a, Theme> {
@@ -100,6 +114,76 @@ pub fn plain(theme: &Theme, status: button::Status) -> button::Style {
         button::Status::Disabled => palette.text.scale_alpha(0.4),
     };
     button::Style { text_color, ..Default::default() }
+}
+
+/// A button that is only an icon.
+pub fn icon_button<'a>(which: Icon, size: f32, color: fn(&Theme) -> Color) -> Button<'a> {
+    let icon = container(icon(which, size, color)).center_y(Fill);
+    button(icon).height(HEIGHT).padding([0, 4]).style(plain)
+}
+
+/// An icon with what it does.
+pub fn action<'a>(which: Icon, words: &'a str) -> Button<'a> {
+    let content = row![icon(which, 20.0, |theme| theme.palette().text), text(words)];
+    button(content.spacing(10).align_y(Center).height(Fill)).height(HEIGHT).padding(0).style(plain)
+}
+
+/// Words on a coloured area, for [`primary`] and [`secondary`].
+pub fn filled<'a>(words: &'a str, font: Font) -> Button<'a> {
+    button(container(text(words).font(font)).center_y(Fill)).height(HEIGHT).padding([0, 16])
+}
+
+/// The most important button of a page.
+pub fn primary(theme: &Theme, status: button::Status) -> button::Style {
+    let primary = theme.extended_palette().primary.base;
+    let alpha = match status {
+        button::Status::Active => 1.0,
+        button::Status::Disabled => 0.4,
+        button::Status::Hovered | button::Status::Pressed => 0.85,
+    };
+    button::Style { text_color: primary.text, ..Default::default() }
+        .with_background(primary.color.scale_alpha(alpha))
+}
+
+pub fn secondary(theme: &Theme, status: button::Status) -> button::Style {
+    plain(theme, status).with_background(panel_color(theme))
+}
+
+/// Pink words that do something.
+pub fn link(theme: &Theme, status: button::Status) -> button::Style {
+    let palette = theme.palette();
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let text_color = if hovered { palette.text } else { palette.primary };
+    button::Style { text_color, ..Default::default() }
+}
+
+/// Dark enough for white words on top of any video.
+pub fn over_video(_: &Theme) -> container::Style {
+    container::background(Color::BLACK.scale_alpha(0.72)).color(Color::WHITE)
+}
+
+pub fn seek_slider(theme: &Theme, _: slider::Status) -> slider::Style {
+    slider_style(theme.palette().primary, 7.0)
+}
+
+pub fn volume_slider(_: &Theme, _: slider::Status) -> slider::Style {
+    slider_style(Color::WHITE, 4.0)
+}
+
+fn slider_style(color: Color, radius: f32) -> slider::Style {
+    slider::Style {
+        rail: slider::Rail {
+            backgrounds: (color.into(), Color::WHITE.scale_alpha(0.3).into()),
+            width: 4.0,
+            border: Border::default(),
+        },
+        handle: slider::Handle {
+            shape: slider::HandleShape::Circle { radius },
+            background: color.into(),
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+        },
+    }
 }
 
 /// For the page that is open in the menu.

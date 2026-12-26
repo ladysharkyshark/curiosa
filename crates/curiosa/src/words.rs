@@ -1,7 +1,34 @@
 //! Words that only this app needs. The others are in the core.
 
-pub use curiosa_core::words::{error, facts, time};
+use curiosa_core::types::{Timestamp, VideoItem};
+use curiosa_core::words::count;
+pub use curiosa_core::words::{ago, error, time};
 use curiosa_video::ErrorKind;
+
+/// The time as sites give it.
+pub fn now() -> Timestamp {
+    let now = std::time::SystemTime::UNIX_EPOCH.elapsed();
+    now.map_or(0, |time| time.as_secs())
+}
+
+/// What there is to say about a video, below its title.
+pub fn about(site: &str, item: &VideoItem) -> String {
+    let facts = [
+        Some(format!("On {site}")),
+        item.views.map(|views| format!("{} views", count(views))),
+        item.rating.map(|rating| format!("liked by {rating}%")),
+        item.uploaded.map(|uploaded| format!("uploaded {}", ago(uploaded, now()))),
+    ];
+    facts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// The first sentence, which can be a heading, and the others.
+pub fn split(words: &str) -> (&str, &str) {
+    match words.find(". ").or_else(|| words.find(".\n")) {
+        Some(end) => (&words[..=end], words[end + 1..].trim_start()),
+        None => (words, ""),
+    }
+}
 
 /// Explains why a video does not play.
 pub fn playback(error: &curiosa_video::Error) -> String {

@@ -50,6 +50,7 @@ fn check_library(folder: &Path) {
     assert!(history[0].video.item.id.starts_with("kiss-"));
     // Twice 10 seconds forward.
     assert!(history[0].progress.position >= Duration::from_secs(20), "{:?}", history[0].progress);
+    assert_eq!(library.subscriptions().unwrap().len(), 1);
 }
 
 struct Test {
@@ -162,14 +163,23 @@ impl Test {
         self.expect("fullscreen", |p| share(p, is_green) > 0.85);
         self.run("wtype", &["-k", "Escape"]);
         self.expect("not fullscreen", |p| (0.3..0.85).contains(&share(p, is_green)));
+        self.run("wtype", &["qsp"]);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("menus", |p| share(p, is_green) > 0.3);
+        self.run("wtype", &["qp"]);
         // The top half of the video is outside then.
         self.run("wlrctl", &["pointer", "scroll", "300", "0"]);
         self.expect("scrolled video", |p| {
             // The menu stays.
             (0.05..0.4).contains(&share(p, is_green)) && is_menu(p.get_pixel(5, 5).0)
         });
+        self.run("wlrctl", &["pointer", "scroll", "400", "0"]);
+        // Then it is in a bar above the page.
+        self.expect("small video", |p| {
+            (0.005..0.02).contains(&share(p, is_green)) && is_green(p.get_pixel(300, 20).0)
+        });
         self.run("wtype", &["-k", "Right", "-k", "Right", " "]);
-        self.run("wlrctl", &["pointer", "scroll", "-300", "0"]);
+        self.run("wlrctl", &["pointer", "scroll", "-700", "0"]);
         std::thread::sleep(Duration::from_secs(4));
         self.expect("paused later", |p| share(p, is_green) > 0.3);
     }
@@ -193,7 +203,7 @@ impl Test {
         std::thread::sleep(Duration::from_secs(1));
         self.expect("needs a paid account, with details", |p| p.get_pixel(400, 100).0 == [0; 3]);
         // The second name below the title.
-        self.click(330, 672);
+        self.click(305, 774);
         // Beta is red.
         self.expect("videos of a creator", |p| has(p, is_red) && !has(p, is_blue));
         // The search is hidden on the page of a video, until one asks for it.

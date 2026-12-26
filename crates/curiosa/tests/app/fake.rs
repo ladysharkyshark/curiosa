@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use curiosa_core::types::{
-    Block, CreatorItem, Error, Features, Info, Link, Media, Protocol, Quality, Query, RequestError,
-    Stream, Video, VideoItem, VideoPage,
+    Block, Comment, CommentPage, Creator, CreatorItem, Error, Features, Info, Link, Media,
+    Protocol, Quality, Query, RequestError, Stream, Video, VideoItem, VideoPage,
 };
 use curiosa_core::{Answer, CallError, Site};
 use gstreamer as gst;
@@ -28,7 +28,7 @@ impl Fake {
             name: name.into(),
             site_hosts: vec![],
             media_hosts: vec![],
-            features: Features::HOME | Features::SEARCH | Features::CREATORS,
+            features: Features::all(),
             sorts: vec![],
             filters: vec![],
         };
@@ -114,6 +114,37 @@ impl Site for Fake {
     fn creator_videos(&self, id: String, cursor: Option<String>) -> Answer<'_, VideoPage> {
         assert_eq!(id, "someone");
         self.page("creator", cursor)
+    }
+
+    fn creator(&self, id: String) -> Answer<'_, Creator> {
+        let site = &self.info.id;
+        let creator = Creator {
+            item: CreatorItem {
+                id: id.clone(),
+                name: "Someone".into(),
+                avatar: Some(format!("https://{site}.test/7.png")),
+            },
+            url: format!("https://{site}.test/creator/{id}"),
+            description: Some("What they say about themselves.".into()),
+            videos: Some(72),
+            subscribers: Some(212_345),
+        };
+        after(site, Ok(creator))
+    }
+
+    fn comments(&self, _: String, cursor: Option<String>) -> Answer<'_, CommentPage> {
+        let page = cursor.as_deref().unwrap_or("first");
+        let comment = |id: &str, parent: Option<&str>| Comment {
+            id: format!("{page} {id}"),
+            parent: parent.map(|parent| format!("{page} {parent}")),
+            author: format!("reader_{id}"),
+            text: "What they thought of it, which sometimes takes more than one line.".into(),
+            posted: Some(1_700_000_000),
+            likes: Some(12),
+        };
+        let items = vec![comment("1", None), comment("1.1", Some("1")), comment("2", None)];
+        let next = cursor.is_none().then(|| "second".into());
+        after(&self.info.id, Ok(CommentPage { items, next }))
     }
 
     fn video(&self, id: String) -> Answer<'_, Video> {

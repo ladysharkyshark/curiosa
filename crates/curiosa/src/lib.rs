@@ -3,6 +3,8 @@
 #![allow(missing_docs, reason = "only the program itself and its tests use this")]
 
 mod card;
+mod controls;
+mod discussion;
 mod list;
 mod look;
 mod pictures;
@@ -11,12 +13,13 @@ mod words;
 
 use std::sync::Arc;
 
-use curiosa_core::types::{Link, Video, VideoPage};
+use curiosa_core::types::{CommentPage, Link, Video, VideoPage};
 use curiosa_core::{CallError, Core, Search, SiteVideo, What};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{
-    button, column, container, image, operation, responsive, row, scrollable, text, text_input,
+    button, column, container, image, operation, responsive, row, scrollable, stack, text,
+    text_input,
 };
 use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, theme, window};
 
@@ -115,7 +118,10 @@ enum Message {
     Picture(String, Option<image::Handle>),
     Open(Arc<SiteVideo>),
     Details(u64, Result<Arc<Video>, Arc<CallError>>),
+    Comments(u64, Result<CommentPage, Arc<CallError>>),
     Reload,
+    /// Back to the top of the page.
+    ScrollUp,
     Copy(String),
     Watch(watch::Message),
     Fullscreen,
@@ -272,21 +278,28 @@ impl App {
                 return self.open(site, card.item.id.clone(), Some(card.item.clone()));
             }
             Message::Details(id, result) => {
-                let visible = self.pages.len() - 1;
-                for (index, page) in self.pages.iter_mut().enumerate() {
+                let sound = self.sound;
+                // One behind another page is loaded again when it is visible again.
+                if let Some(Page::Watch(watch, _)) = self.pages.last_mut()
+                    && watch.id == id
+                {
+                    return watch.loaded(result, sound, &self.core);
+                }
+            }
+            Message::Comments(id, result) => {
+                for page in &mut self.pages {
                     if let Page::Watch(watch, _) = page
                         && watch.id == id
-                        // One behind another page is loaded again when it is visible again.
-                        && index == visible
                     {
-                        watch.loaded(result, self.sound);
+                        watch.discussion.loaded(result);
                         break;
                     }
                 }
             }
             Message::Reload => return self.reload(),
+            Message::ScrollUp => return self.scroll(0.0),
             Message::Copy(url) => return clipboard::write(url),
-            Message::Watch(message) => self.watch(message),
+            Message::Watch(message) => return self.watch(message),
             Message::Fullscreen => return self.set_fullscreen(!self.fullscreen),
             Message::Key(event) => return self.key(event),
         }
@@ -300,10 +313,10 @@ impl App {
     }
 
     /// Lets the player do something, and remembers the volume.
-    fn watch(&mut self, message: watch::Message) {
-        let Some(Page::Watch(watch, _)) = self.pages.last_mut() else { return };
+    fn watch(&mut self, message: watch::Message) -> Task<Message> {
+        let Some(Page::Watch(watch, _)) = self.pages.last_mut() else { return Task::none() };
         let save = matches!(message, watch::Message::Volume(_) | watch::Message::ToggleMute);
-        watch.update(message, &mut self.sound);
+        let task = watch.update(message, &mut self.sound, &self.core);
         if save {
             let Sound { volume, muted } = self.sound;
             let result = self.core.library().change_settings(|settings| {
@@ -314,6 +327,7 @@ impl App {
                 log::warn!("{error}");
             }
         }
+        task
     }
 
     fn list_with(&mut self, id: u64) -> Option<&mut List> {
@@ -376,6 +390,11 @@ impl App {
             return Task::none();
         }
         if key == Key::Named(Named::Escape) {
+            if let Some(Page::Watch(watch, _)) = self.pages.last()
+                && watch.menu_open
+            {
+                return self.watch(watch::Message::ToggleMenu);
+            }
             if self.fullscreen {
                 return self.set_fullscreen(false);
             }
@@ -397,10 +416,15 @@ impl App {
             Key::Named(Named::ArrowDown) => watch::Message::Volume(volume - 0.05),
             Key::Character("m") => watch::Message::ToggleMute,
             Key::Character("f") => return self.set_fullscreen(!self.fullscreen),
+            Key::Character("<") => watch::Message::ChangeSpeed(-1),
+            Key::Character(">") => watch::Message::ChangeSpeed(1),
+            Key::Character("c") => watch::Message::ToggleSubtitles,
+            Key::Character("q") => watch::Message::ToggleMenu,
+            Key::Character("s") => watch::Message::ToggleSubscribed,
+            Key::Character("p") => watch::Message::TogglePlaylists,
             _ => return Task::none(),
         };
-        self.watch(message);
-        Task::none()
+        self.watch(message)
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -454,9 +478,9 @@ impl App {
                 .on_press(message)
         };
         let name = (!small).then(|| container(look::name(34.0)).padding([12.0, 16.0]));
-        let back = (self.pages.len() > 1).then(|| item(Icon::back, "Back", Message::Back, false));
-        let search = watching.then(|| item(Icon::search, "Search", Message::OpenSearch, false));
-        let items = column![name, item(Icon::home, "Home", Message::Home, home), search, back];
+        let back = (self.pages.len() > 1).then(|| item(Icon::Back, "Back", Message::Back, false));
+        let search = watching.then(|| item(Icon::Search, "Search", Message::OpenSearch, false));
+        let items = column![name, item(Icon::Home, "Home", Message::Home, home), search, back];
         container(items)
             .width(if small { SMALL_MENU } else { MENU })
             .height(Fill)
@@ -475,7 +499,7 @@ impl App {
                 .size(17)
                 .padding(0)
                 .style(look::field);
-            let icon = look::icon(Icon::search, 20.0, |theme| theme.palette().text);
+            let icon = look::icon(Icon::Search, 20.0, |theme| theme.palette().text);
             container(row![icon, field].spacing(10).align_y(Center))
                 .padding([0.0, 14.0])
                 .center_y(look::HEIGHT)
@@ -489,20 +513,24 @@ impl App {
         let top = (!top.is_empty()).then(|| column(top).spacing(8).padding([14.0, PADDING]));
         let page = responsive(move |size| {
             let width = size.width - 2.0 * PADDING;
-            let page = match self.pages.last() {
-                Some(Page::List(list)) => list.view(width, &self.names, &self.pictures),
-                Some(Page::Watch(watch, _)) => {
-                    watch.view(width, size.height, &self.names, &self.pictures)
+            let (page, padding, bar) = match self.pages.last() {
+                Some(Page::List(list)) => {
+                    (list.view(width, &self.names, &self.pictures), PADDING, None)
                 }
-                None => text("").into(),
+                Some(Page::Watch(watch, _)) => {
+                    let page = watch.view(size.width, size.height, &self.names, &self.pictures);
+                    let height = Watch::video_height(size.width, size.height);
+                    (page, 0.0, watch.shows_bar(height).then(|| watch.bar()).flatten())
+                }
+                None => (text("").into(), 0.0, None),
             };
-            scrollable(container(page).padding([0.0, PADDING]).width(Fill))
+            let page = scrollable(container(page).padding([0.0, padding]).width(Fill))
                 .id(SCROLL)
                 .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
                 .width(Fill)
                 .height(Fill)
-                .style(look::scrollbar)
-                .into()
+                .style(look::scrollbar);
+            stack![page].push(bar).into()
         });
         container(column![top, page])
             .width(Fill)

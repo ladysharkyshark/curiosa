@@ -1,0 +1,253 @@
+//! The player: a video with everything that is on top of it.
+
+use std::time::Duration;
+
+use curiosa_core::{CallError, quality_menu};
+use curiosa_video::{State, video};
+use iced::widget::{
+    button, center, column, container, mouse_area, opaque, row, slider, space, stack, text,
+};
+use iced::{Center, Color, Fill, Theme, mouse, padding};
+
+use crate::look::{self, Icon};
+use crate::watch::{BAR, Details, Message, Player, SPEEDS, Watch};
+use crate::{Element, words};
+
+/// How long the controls stay after the mouse moved.
+const SHOWN: Duration = Duration::from_millis(2500);
+/// How high they are.
+const HEIGHT: f32 = 74.0;
+
+fn watch(message: Message) -> crate::Message {
+    crate::Message::Watch(message)
+}
+
+fn white(_: &Theme) -> Color {
+    Color::WHITE
+}
+
+/// White words that turn pink under the mouse.
+fn over_video(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = look::plain(theme, status);
+    if matches!(status, button::Status::Active) {
+        style.text_color = Color::WHITE;
+    }
+    style
+}
+
+fn words_button<'a>(words: String, message: Message) -> look::Button<'a> {
+    button(container(text(words)).center_y(Fill))
+        .height(look::HEIGHT)
+        .padding(0)
+        .style(over_video)
+        .on_press(watch(message))
+}
+
+impl Watch {
+    /// Why there is no video.
+    fn why_not(&self) -> Option<String> {
+        match &self.details {
+            Details::Failed(error) => Some(words::error(&self.site_name, error)),
+            Details::Ready(details) => match &details.media {
+                Err(error) => Some(words::error(&self.site_name, &CallError::Site(error.clone()))),
+                Ok(_) => self.problem.clone(),
+            },
+            Details::Loading(_) => None,
+        }
+    }
+
+    /// The video with everything that is on top of it.
+    pub fn player(&self, fullscreen: bool) -> Element<'_> {
+        let black = |content: Element<'static>| {
+            center(content)
+                .padding(20)
+                .style(|_| container::background(Color::BLACK).color(Color::WHITE))
+        };
+        if let Some(why) = self.why_not() {
+            let (heading, more) = words::split(&why);
+            let heading = text(heading.to_owned()).size(26).font(look::BOLD).line_height(1.15);
+            let more = (!more.is_empty()).then(|| text(more.to_owned()).size(18).center());
+            let retry = look::filled("Try again", look::BOLD)
+                .style(look::primary)
+                .on_press(crate::Message::Reload);
+            let content = column![heading.center(), more, retry].spacing(18).align_x(Center);
+            return black(content.max_width(520).into()).into();
+        }
+        let Some(player) = &self.player else { return black(text("Loading…").into()).into() };
+
+        let state = player.video.state();
+        let playing = matches!(state, State::Playing | State::Buffering);
+        let show = !playing || self.menu_open || self.moved.elapsed() < SHOWN;
+        let press = if self.menu_open { Message::ToggleMenu } else { Message::TogglePlay };
+        let surface = mouse_area(space().width(Fill).height(Fill))
+            .on_press(watch(press))
+            .on_double_click(crate::Message::Fullscreen)
+            .interaction(if fullscreen && !show {
+                mouse::Interaction::Hidden
+            } else {
+                mouse::Interaction::Idle
+            });
+        let waiting = matches!(state, State::Loading | State::Buffering)
+            .then(|| center(text("Loading…").color(Color::WHITE)));
+        let title = (fullscreen && show).then(|| {
+            let creator = self.item.as_ref().and_then(|item| item.creator.as_ref());
+            let creator = creator.map(|creator| text(&creator.name));
+            let title = text(self.title()).size(24).font(look::BOLD).line_height(1.2);
+            container(column![title, creator]).padding([14, 24]).width(Fill).style(look::over_video)
+        });
+        let carried = self.carried.map(|from| {
+            let words = text(format!("Carried on from {}", words::time(from)));
+            let start = button(container(text("Start over").font(look::BOLD)).center_y(Fill))
+                .height(look::HEIGHT)
+                .padding(0)
+                .style(look::link)
+                .on_press(watch(Message::StartOver));
+            let content = row![words, start].spacing(18).align_y(Center);
+            opaque(container(content).padding([4, 14]).style(look::over_video))
+        });
+        let menu = self.menu_open.then(|| opaque(self.menu(player)));
+        // It stays where it is when the controls go away.
+        let above = row![carried, space::horizontal(), menu]
+            .align_y(iced::Bottom)
+            .padding(padding::horizontal(18).bottom(18));
+        let controls: Element<'_> = if show {
+            opaque(self.controls(player, playing, fullscreen))
+        } else {
+            space().height(HEIGHT).into()
+        };
+        let layers = stack![video(&player.video)].push(waiting).push(surface).push(column![
+            title,
+            space::vertical(),
+            above,
+            controls
+        ]);
+        mouse_area(layers).on_move(|_| watch(Message::MouseMoved)).into()
+    }
+
+    fn controls<'a>(&'a self, player: &'a Player, playing: bool, fullscreen: bool) -> Element<'a> {
+        let video = &player.video;
+        let duration = video.duration().unwrap_or_default();
+        let position = self.position.min(duration.max(self.position));
+        let end = duration.as_secs_f64().max(0.1);
+        let seek = slider(0.0..=end, position.as_secs_f64(), |to| watch(Message::Seek(to)))
+            .step(0.1)
+            .height(16)
+            .style(look::seek_slider);
+
+        let play = if playing { Icon::Pause } else { Icon::Play };
+        let play = look::icon_button(play, 24.0, white).on_press(watch(Message::TogglePlay));
+        let time = text(format!("{} / {}", words::time(position), words::time(duration)));
+        let mute = if video.muted() { Icon::Mute } else { Icon::Volume };
+        let mute = look::icon_button(mute, 22.0, white).on_press(watch(Message::ToggleMute));
+        let volume = if video.muted() { 0.0 } else { video.volume() };
+        let volume = slider(0.0..=1.0, volume, |to| watch(Message::Volume(to)))
+            .step(0.01)
+            .width(80)
+            .style(look::volume_slider);
+
+        let subtitles = (!video.subtitle_tracks().is_empty()).then(|| {
+            let shown = if video.subtitles().is_some() { "Subtitles on" } else { "Subtitles off" };
+            words_button(shown.into(), Message::ToggleMenu)
+        });
+        let speed = words_button(format!("{}×", video.speed()), Message::ToggleMenu);
+        let quality = quality_menu(self.streams()).into_iter();
+        let quality = quality.filter(|choice| choice.stream == player.stream);
+        // What it chose by itself.
+        let mut quality = quality.map(|choice| match video.size() {
+            Some((_, height)) if choice.name == "Automatic" => format!("Automatic, {height}p"),
+            _ => choice.name,
+        });
+        let quality =
+            words_button(quality.next().unwrap_or_else(|| "Quality".into()), Message::ToggleMenu);
+        let full = if fullscreen { Icon::LeaveFullscreen } else { Icon::Fullscreen };
+        let full = look::icon_button(full, 22.0, white).on_press(crate::Message::Fullscreen);
+        let buttons = row![play, time, mute, volume, space::horizontal()]
+            .push(subtitles)
+            .push(speed)
+            .push(quality)
+            .push(full);
+        container(column![seek, buttons.spacing(18).align_y(Center)])
+            .padding(padding::horizontal(18).top(6))
+            .width(Fill)
+            .height(HEIGHT)
+            .style(look::over_video)
+            .into()
+    }
+
+    /// Quality, speed and subtitles.
+    fn menu<'a>(&'a self, player: &'a Player) -> Element<'a> {
+        let video = &player.video;
+        let column_of = |title, choices: Vec<(String, bool, Message)>| {
+            let choices = choices.into_iter().map(|(words, chosen, message)| {
+                let font = if chosen { look::BOLD } else { look::FONT };
+                button(container(text(words).font(font)).center_y(Fill))
+                    .width(Fill)
+                    .height(36)
+                    .padding(0)
+                    .style(if chosen { look::link } else { over_video })
+                    .on_press(watch(message))
+                    .into()
+            });
+            let title = text(title).style(text::secondary);
+            column![title].extend(choices).width(132)
+        };
+        let streams = quality_menu(self.streams()).into_iter();
+        let quality = streams.map(|choice| {
+            let chosen = choice.stream == player.stream;
+            (choice.name, chosen, Message::Quality(choice.stream))
+        });
+        let speeds = SPEEDS.into_iter();
+        let speeds = speeds
+            .map(|speed| (format!("{speed}×"), speed == video.speed(), Message::Speed(speed)));
+        let tracks = video.subtitle_tracks();
+        let subtitles = (!tracks.is_empty()).then(|| {
+            let shown = video.subtitles();
+            let off = ("Off".into(), shown.is_none(), Message::Subtitles(None));
+            let tracks = tracks.into_iter().map(|track| {
+                let name = track.title.or(track.language).unwrap_or_else(|| "On".into());
+                let chosen = shown.as_ref() == Some(&track.id);
+                (name, chosen, Message::Subtitles(Some(track.id)))
+            });
+            column_of("Subtitles", std::iter::once(off).chain(tracks).collect())
+        });
+        let content = row![column_of("Quality", quality.collect())]
+            .push(column_of("Speed", speeds.collect()))
+            .push(subtitles);
+        container(content.spacing(26))
+            .padding([14, 18])
+            .style(|_| container::background(Color::BLACK.scale_alpha(0.82)).color(Color::WHITE))
+            .into()
+    }
+
+    /// Whether the page is scrolled so far that a bar has the video. Its height is the one on the
+    /// page.
+    pub fn shows_bar(&self, height: f32) -> bool {
+        self.player.is_some() && self.scroll > height - BAR
+    }
+
+    /// A small video that stays above the rest of the page.
+    pub fn bar(&self) -> Option<Element<'_>> {
+        let player = self.player.as_ref()?;
+        let playing = matches!(player.video.state(), State::Playing | State::Buffering);
+        let creator = self.item.as_ref().and_then(|item| item.creator.as_ref());
+        let facts = [
+            creator.map(|creator| creator.name.clone()),
+            Some(if playing { "playing".into() } else { "paused".into() }),
+            player.video.duration().map(|duration| {
+                format!("{} of {}", words::time(self.position), words::time(duration))
+            }),
+        ];
+        let facts = facts.into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let title = text(self.title()).size(19).font(look::BOLD).line_height(1.2);
+        let title = title.wrapping(text::Wrapping::None);
+        let about = column![container(title).clip(true), text(facts).style(text::secondary)];
+        let play = if playing { Icon::Pause } else { Icon::Play };
+        let play = look::icon_button(play, 26.0, |theme| theme.palette().text)
+            .on_press(watch(Message::TogglePlay));
+        let content =
+            row![container(video(&player.video)).width(BAR * 16.0 / 9.0), about.width(Fill), play,];
+        let content = content.spacing(16).align_y(Center).padding(padding::right(24));
+        let content = container(content).height(BAR).width(Fill).style(look::panel);
+        Some(mouse_area(content).on_press(crate::Message::ScrollUp).into())
+    }
+}
