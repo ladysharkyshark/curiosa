@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
 
+use curiosa_core::types::RequestError;
 use iced::Task;
 use iced::widget::image::Handle;
 
@@ -55,14 +56,24 @@ impl Pictures {
         let bytes = source.image(site, &url);
         let site = site.to_owned();
         Task::future(async move {
-            let handle = match bytes.await {
-                Ok(bytes) => {
-                    tokio::task::spawn_blocking(move || decode(&bytes)).await.ok().flatten()
-                }
-                Err(_) => None,
+            let result = match bytes.await {
+                Ok(bytes) => tokio::task::spawn_blocking(move || decode(&bytes))
+                    .await
+                    .unwrap_or_else(|_| Err("the decoder crashed".into())),
+                // Without the address, because it says what someone watches.
+                Err(RequestError::NotAllowed(_)) => Err("not on the plugin's hosts".into()),
+                Err(error) => Err(format!("{error:?}")),
             };
-            let result = if handle.is_some() { "loaded" } else { "failed" };
-            log::info!("{site}: picture {result}");
+            let handle = match result {
+                Ok(handle) => {
+                    log::info!("{site}: picture loaded");
+                    Some(handle)
+                }
+                Err(error) => {
+                    log::info!("{site}: picture failed: {error}");
+                    None
+                }
+            };
             (url, handle)
         })
     }
@@ -75,21 +86,24 @@ impl Pictures {
     }
 }
 
-fn decode(bytes: &[u8]) -> Option<Handle> {
-    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
+fn decode(bytes: &[u8]) -> Result<Handle, String> {
+    let start = || String::from_utf8_lossy(&bytes[..bytes.len().min(16)]).into_owned();
+    let failed = |error| format!("{error}, {} bytes that start with {:?}", bytes.len(), start());
+    let reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format();
+    let mut reader = reader.map_err(|error| error.to_string())?;
     // Sites choose the pictures, so a small file must not fill the memory.
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(256 << 20);
     reader.limits(limits);
-    let mut picture = reader.decode().ok()?;
+    let mut picture = reader.decode().map_err(failed)?;
     if picture.width() > SIZE.0 && picture.height() > SIZE.1 {
         let filter = image::imageops::FilterType::Triangle;
         picture = picture.resize_to_fill(SIZE.0, SIZE.1, filter);
     }
     let picture = picture.into_rgba8();
-    Some(Handle::from_rgba(picture.width(), picture.height(), picture.into_raw()))
+    Ok(Handle::from_rgba(picture.width(), picture.height(), picture.into_raw()))
 }
 
 #[cfg(test)]
@@ -98,7 +112,7 @@ mod tests {
 
     #[test]
     fn broken_pictures_are_ignored() {
-        assert!(decode(b"").is_none());
-        assert!(decode(b"\x89PNG\r\n\x1a\nnothing").is_none());
+        assert!(decode(b"").is_err());
+        assert!(decode(b"\x89PNG\r\n\x1a\nnothing").is_err());
     }
 }

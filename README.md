@@ -10,8 +10,9 @@ You need [Nix](https://nixos.org) with flakes, and Wayland. The first start take
 because everything is compiled.
 
 ```sh
-nix run github:ladysharkyshark/curiosa
-nix run github:ladysharkyshark/curiosa -- some words  # starts with a search
+# In a clone of this repository:
+nix run
+nix run . -- some words  # starts with a search
 ```
 
 | Key | |
