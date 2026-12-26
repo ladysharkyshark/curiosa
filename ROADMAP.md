@@ -171,6 +171,13 @@ How it is built:
 
 Done when: it can replace the two websites for everyday watching, without an account.
 
+A first, plain version exists since 2026-12-26: home, search and video pages of all sites together, and
+the player with a quality menu, speed and keys. The design is still to come, and so are:
+
+- Pages of creators, and comments. Both plugins offer them already.
+- Sorting and filtering of search results.
+- Keeping the screen on while a video plays.
+
 ## 5. Downloads
 
 - MP4 and HLS, joined without re-encoding, with a queue, resume and renewed links.

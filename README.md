@@ -1,15 +1,43 @@
 # Curiosa
 
 An app for Linux that browses, plays and downloads porn from several sites in one place. Early days:
-so far there is only the video player. [The roadmap](ROADMAP.md) explains the plan.
+so far it searches PornHub and xHamster together, and plays videos.
+[The roadmap](ROADMAP.md) explains the plan.
 
-## Trying the video player
+## Trying it
 
-You need [Nix](https://nixos.org) with flakes, and Wayland.
+You need [Nix](https://nixos.org) with flakes, and Wayland. The first start takes some minutes,
+because everything is compiled.
+
+```sh
+nix run github:ladysharkyshark/curiosa
+nix run github:ladysharkyshark/curiosa -- some words  # starts with a search
+```
+
+| Key | |
+|---|---|
+| Space, or a click on the video | Play or pause |
+| Left, right | Go back or forward 10 seconds |
+| Up, down, M | Volume, mute |
+| F, or a double click | Fullscreen |
+| Escape | Leave fullscreen, or go back |
+| / | Search |
+
+Pasting the address of a video into the search opens it. Your own plugins go into
+`~/.local/share/curiosa/plugins`, as `.wasm` files.
+
+## Working on it
 
 ```sh
 nix develop
-cargo run --release --example player -- video.mp4  # or a URL
+cargo build --profile plugin --target wasm32-unknown-unknown -p plugin-pornhub -p plugin-xhamster
+CURIOSA_PLUGINS=target/wasm32-unknown-unknown/plugin cargo run --release -p curiosa
+```
+
+The video player also has a small demo of its own:
+
+```sh
+cargo run --release -p curiosa-video --example player -- video.mp4  # or a URL
 ```
 
 [The player's own README](crates/curiosa-video/README.md) explains how to use it in another app.
