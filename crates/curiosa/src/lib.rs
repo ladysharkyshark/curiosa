@@ -1,0 +1,397 @@
+//! Curiosa's window.
+
+#![allow(missing_docs, reason = "only the program itself and its tests use this")]
+
+mod card;
+mod list;
+mod pictures;
+mod source;
+mod watch;
+mod words;
+
+use std::sync::Arc;
+
+use curiosa_core::CallError;
+use curiosa_core::types::{Video, VideoPage};
+use iced::advanced::widget::{operate, operation::focusable::unfocus};
+use iced::keyboard::{self, Key, key::Named};
+use iced::widget::{
+    button, column, container, image, operation, responsive, row, scrollable, text, text_input,
+};
+use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, theme, window};
+
+use card::Card;
+use list::List;
+use pictures::Pictures;
+pub use source::{Answer, Source};
+use watch::{Sound, Watch};
+
+type Element<'a> = curiosa_video::Element<'a, Message>;
+
+const SCROLL: &str = "page";
+const SEARCH: &str = "search";
+const PADDING: f32 = 16.0;
+
+/// Opens the window, and returns when it is closed. With words, it starts with a search.
+pub fn run(source: impl Source, words: &str) -> iced::Result {
+    // The name in the system's sound settings.
+    gstreamer::glib::set_application_name("Curiosa");
+    let source: Arc<dyn Source> = Arc::new(source);
+    let words = words.trim().to_owned();
+    iced::application(move || App::new(source.clone(), &words), App::update, App::view)
+        // Without the title of the video, because others can see it in lists of windows.
+        .title("Curiosa")
+        .subscription(App::subscription)
+        // The video is beneath the window.
+        .style(|_, theme: &Theme| theme::Style {
+            background_color: Color::TRANSPARENT,
+            ..theme::default(theme)
+        })
+        .window(window::Settings {
+            size: (1280.0, 800.0).into(),
+            transparent: true,
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: "curiosa".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .run()
+}
+
+struct App {
+    source: Arc<dyn Source>,
+    typed: String,
+    /// The last one is visible, and the others are behind it. There is always one.
+    pages: Vec<Page>,
+    next_id: u64,
+    pictures: Pictures,
+    sound: Sound,
+    fullscreen: bool,
+    /// Something to tell, until the next page.
+    notices: Vec<String>,
+}
+
+enum Page {
+    List(List),
+    /// With the ID of the video.
+    Watch(Box<Watch>, String),
+}
+
+#[derive(Debug, Clone)]
+enum Message {
+    Typed(String),
+    Submit,
+    Search(String),
+    /// Whether a site knows the address that was typed.
+    Found(Option<(String, String)>),
+    Home,
+    Back,
+    Scrolled(f32),
+    Page(u64, String, Result<VideoPage, Arc<CallError>>),
+    More(u64),
+    Retry(u64, String),
+    Shown(Arc<Card>),
+    Hidden,
+    Picture(String, Option<image::Handle>),
+    Open(Arc<Card>),
+    Details(u64, Result<Arc<Video>, Arc<CallError>>),
+    Reload,
+    Copy(String),
+    Watch(watch::Message),
+    Fullscreen,
+    Key(keyboard::Event),
+}
+
+impl App {
+    fn new(source: Arc<dyn Source>, words: &str) -> (Self, Task<Message>) {
+        let mut app = Self {
+            notices: source.problems(),
+            source,
+            typed: String::new(),
+            pages: vec![],
+            next_id: 0,
+            pictures: Pictures::default(),
+            sound: Sound { volume: 1.0, muted: false },
+            fullscreen: false,
+        };
+        let task = if words.is_empty() { app.list(None) } else { app.search(words.into()) };
+        (app, task)
+    }
+
+    fn id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    /// Shows a new page. The one before stays behind it.
+    fn push(&mut self, page: Page) -> Task<Message> {
+        if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
+            watch.stop();
+        }
+        if !self.pages.is_empty() {
+            self.notices.clear();
+        }
+        self.pages.push(page);
+        // At the start, one can type at once.
+        if self.next_id == 1 { operation::focus(SEARCH) } else { self.scroll(0.0) }
+    }
+
+    /// All pages share one scrollable, so each new one has to set its position.
+    fn scroll(&self, y: f32) -> Task<Message> {
+        // Otherwise the player's keys would still type into the search.
+        let unfocus = operate(unfocus());
+        operation::scroll_to(SCROLL, scrollable::AbsoluteOffset { x: 0.0, y }).chain(unfocus)
+    }
+
+    fn list(&mut self, words: Option<String>) -> Task<Message> {
+        let (list, load) = List::new(self.id(), words, &*self.source);
+        Task::batch([self.push(Page::List(list)), load])
+    }
+
+    fn search(&mut self, words: String) -> Task<Message> {
+        self.typed.clone_from(&words);
+        if words.contains("://") {
+            if self.pages.is_empty() {
+                // Something has to be behind the video.
+                return Task::batch([self.list(None), Task::done(Message::Search(words))]);
+            }
+            return Task::perform(self.source.find(&words), Message::Found);
+        }
+        self.list(Some(words))
+    }
+
+    fn open(
+        &mut self,
+        site: (String, String),
+        video: String,
+        item: Option<curiosa_core::types::VideoItem>,
+    ) -> Task<Message> {
+        let (watch, load) = Watch::new(self.id(), site, &video, item, &*self.source);
+        Task::batch([self.push(Page::Watch(Box::new(watch), video)), load])
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Typed(words) => self.typed = words,
+            Message::Submit => {
+                let words = self.typed.trim().to_owned();
+                if !words.is_empty() {
+                    return self.search(words);
+                }
+            }
+            Message::Search(words) => return self.search(words),
+            Message::Found(Some((id, video))) => {
+                let site = self.source.sites().into_iter().find(|site| site.0 == id);
+                if let Some(site) = site {
+                    return self.open(site, video, None);
+                }
+            }
+            Message::Found(None) => {
+                self.notices =
+                    vec!["This is not the address of a video that Curiosa knows.".into()];
+            }
+            Message::Home => {
+                self.typed.clear();
+                self.pages.clear();
+                return self.list(None);
+            }
+            Message::Back => return self.back(),
+            Message::Scrolled(y) => match self.pages.last_mut() {
+                Some(Page::List(list)) => list.scroll = y,
+                Some(Page::Watch(watch, _)) => watch.scroll = y,
+                None => {}
+            },
+            Message::Page(id, site, result) => {
+                if let Some(list) = self.list_with(id) {
+                    list.loaded(&site, result);
+                }
+            }
+            Message::More(id) => {
+                let source = self.source.clone();
+                if let Some(list) = self.list_with(id) {
+                    return list.more(&*source);
+                }
+            }
+            Message::Retry(id, site) => {
+                let source = self.source.clone();
+                if let Some(list) = self.list_with(id) {
+                    return list.retry(&site, &*source);
+                }
+            }
+            Message::Shown(card) => {
+                if let Some(Page::List(list)) = self.pages.last_mut() {
+                    list.shown(&card);
+                }
+                if let Some(url) = card.item.thumbnail.clone() {
+                    let load = self.pictures.load(&self.source, &card.site, url);
+                    return load.map(|(url, handle)| Message::Picture(url, handle));
+                }
+            }
+            Message::Hidden => {}
+            Message::Picture(url, handle) => self.pictures.loaded(&url, handle),
+            Message::Open(card) => {
+                let site = (card.site.clone(), card.site_name.clone());
+                return self.open(site, card.item.id.clone(), Some(card.item.clone()));
+            }
+            Message::Details(id, result) => {
+                let visible = self.pages.len() - 1;
+                for (index, page) in self.pages.iter_mut().enumerate() {
+                    if let Page::Watch(watch, _) = page
+                        && watch.id == id
+                        // One behind another page is loaded again when it is visible again.
+                        && index == visible
+                    {
+                        watch.loaded(result, self.sound);
+                        break;
+                    }
+                }
+            }
+            Message::Reload => return self.reload(),
+            Message::Copy(url) => return clipboard::write(url),
+            Message::Watch(message) => {
+                if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
+                    watch.update(message, &mut self.sound);
+                }
+            }
+            Message::Fullscreen => return self.set_fullscreen(!self.fullscreen),
+            Message::Key(event) => return self.key(event),
+        }
+        Task::none()
+    }
+
+    fn list_with(&mut self, id: u64) -> Option<&mut List> {
+        self.pages.iter_mut().find_map(|page| match page {
+            Page::List(list) if list.id == id => Some(list),
+            _ => None,
+        })
+    }
+
+    fn back(&mut self) -> Task<Message> {
+        if self.pages.len() < 2 {
+            return Task::none();
+        }
+        self.pages.pop();
+        self.notices.clear();
+        let window = if self.fullscreen { self.set_fullscreen(false) } else { Task::none() };
+        let y = match self.pages.last() {
+            Some(Page::List(list)) => {
+                self.typed = list.words.clone().unwrap_or_default();
+                list.scroll
+            }
+            Some(Page::Watch(watch, _)) => watch.scroll,
+            None => 0.0,
+        };
+        Task::batch([window, self.scroll(y), self.reload()])
+    }
+
+    /// Loads the visible video again. Lists stay as they are.
+    fn reload(&mut self) -> Task<Message> {
+        match self.pages.last_mut() {
+            Some(Page::Watch(watch, video)) => watch.reload(video, &*self.source),
+            _ => Task::none(),
+        }
+    }
+
+    fn set_fullscreen(&mut self, fullscreen: bool) -> Task<Message> {
+        self.fullscreen = fullscreen;
+        let mode = if fullscreen { window::Mode::Fullscreen } else { window::Mode::Windowed };
+        let window = window::latest().and_then(move |id| window::set_mode(id, mode));
+        let y = match self.pages.last() {
+            Some(Page::Watch(watch, _)) => watch.scroll,
+            _ => 0.0,
+        };
+        // The page was gone in the meantime.
+        if fullscreen { window } else { Task::batch([window, self.scroll(y)]) }
+    }
+
+    fn key(&mut self, event: keyboard::Event) -> Task<Message> {
+        let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
+            return Task::none();
+        };
+        if modifiers.alt() && key == Key::Named(Named::ArrowLeft) {
+            return self.back();
+        }
+        if modifiers.control() || modifiers.alt() || modifiers.logo() {
+            return Task::none();
+        }
+        if key == Key::Named(Named::Escape) {
+            return if self.fullscreen { self.set_fullscreen(false) } else { self.back() };
+        }
+        if key.as_ref() == Key::Character("/") && !self.fullscreen {
+            return Task::batch([operation::focus(SEARCH), operation::select_all(SEARCH)]);
+        }
+        let Some(Page::Watch(watch, _)) = self.pages.last_mut() else { return Task::none() };
+        let volume = self.sound.volume;
+        let message = match key.as_ref() {
+            Key::Named(Named::Space) | Key::Character("k") => watch::Message::TogglePlay,
+            Key::Named(Named::ArrowLeft) => watch::Message::Skip(-10.0),
+            Key::Named(Named::ArrowRight) => watch::Message::Skip(10.0),
+            Key::Named(Named::ArrowUp) => watch::Message::Volume(volume + 0.05),
+            Key::Named(Named::ArrowDown) => watch::Message::Volume(volume - 0.05),
+            Key::Character("m") => watch::Message::ToggleMute,
+            Key::Character("f") => return self.set_fullscreen(!self.fullscreen),
+            _ => return Task::none(),
+        };
+        watch.update(message, &mut self.sound);
+        Task::none()
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        let back = iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => {
+                Some(Message::Back)
+            }
+            _ => None,
+        });
+        let watch = match self.pages.last() {
+            Some(Page::Watch(watch, _)) => watch.subscription().map(Message::Watch),
+            _ => Subscription::none(),
+        };
+        Subscription::batch([keyboard::listen().map(Message::Key), back, watch])
+    }
+
+    fn view(&self) -> Element<'_> {
+        if self.fullscreen
+            && let Some(Page::Watch(watch, _)) = self.pages.last()
+        {
+            return watch.player(true);
+        }
+        let back = (self.pages.len() > 1).then_some(Message::Back);
+        let header = row![
+            button("Back").style(button::secondary).on_press_maybe(back),
+            button("Home").style(button::secondary).on_press(Message::Home),
+            text_input("Search all sites, or paste the address of a video", &self.typed)
+                .id(SEARCH)
+                .on_input(Message::Typed)
+                .on_submit(Message::Submit),
+            button("Search").on_press(Message::Submit),
+        ]
+        .spacing(8)
+        .align_y(Center);
+        let notices = self.notices.iter().map(|notice| {
+            container(text(notice)).padding(10).width(Fill).style(container::bordered_box).into()
+        });
+        let page = responsive(move |size| {
+            let width = size.width - 2.0 * PADDING;
+            let page = match self.pages.last() {
+                Some(Page::List(list)) => list.view(width, &self.pictures),
+                Some(Page::Watch(watch, _)) => watch.view(width, size.height, &self.pictures),
+                None => text("").into(),
+            };
+            scrollable(container(page).padding([0.0, PADDING]).width(Fill))
+                .id(SCROLL)
+                .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
+                .width(Fill)
+                .height(Fill)
+                .into()
+        });
+        let top = column![header].extend(notices).spacing(8).padding([10.0, PADDING]);
+        container(column![top, page])
+            .width(Fill)
+            .height(Fill)
+            // Everything but the video, which cuts a hole into it.
+            .style(|theme: &Theme| container::background(theme.palette().background))
+            .into()
+    }
+}

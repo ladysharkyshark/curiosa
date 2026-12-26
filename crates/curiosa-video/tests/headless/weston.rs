@@ -16,27 +16,30 @@ impl Weston {
     /// Every window fills the output, but Weston 16.0.0 crashes if there is more than one.
     #[allow(dead_code, reason = "the unit tests have no window")]
     pub fn fullscreen() -> Self {
-        Self::start("kiosk", false)
+        Self::start("kiosk", false, Self::SIZE)
     }
 
     /// The same, for an SDR screen, but it understands the colours of HDR windows.
     #[allow(dead_code, reason = "the unit tests need no colours")]
     pub fn with_colour_management() -> Self {
-        Self::start("kiosk", true)
+        Self::start("kiosk", true, Self::SIZE)
     }
 
     /// Niri, as the only window. Every window in it fills the output.
     #[allow(dead_code, reason = "the unit tests have no window")]
     pub fn with_niri() -> Self {
-        const CONFIG: &str = "
-            hotkey-overlay { skip-at-startup; }
-            animations { off; }
-            cursor { hide-after-inactive-ms 1; }
-            window-rule { open-fullscreen true; }
-        ";
-        let mut weston = Self::fullscreen();
+        let config = "cursor { hide-after-inactive-ms 1; }\nwindow-rule { open-fullscreen true; }";
+        Self::with_niri_config(Self::SIZE, config)
+    }
+
+    /// Niri with an output of this size, and with these settings.
+    #[allow(dead_code, reason = "the unit tests have no window")]
+    pub fn with_niri_config(size: (u32, u32), config: &str) -> Self {
+        let settings =
+            format!("hotkey-overlay {{ skip-at-startup; }}\nanimations {{ off; }}\n{config}\n");
+        let mut weston = Self::start("kiosk", false, size);
         let config = weston.folder.path().join("niri.kdl");
-        std::fs::write(&config, CONFIG).unwrap();
+        std::fs::write(&config, settings).unwrap();
         let log = std::fs::File::create(weston.folder.path().join("niri.log")).unwrap();
         let niri = Command::new("niri")
             .arg(format!("--config={}", config.display()))
@@ -60,11 +63,12 @@ impl Weston {
     }
 
     /// Windows are in random places.
+    #[allow(dead_code, reason = "the tests of the app need niri")]
     pub fn desktop() -> Self {
-        Self::start("desktop", false)
+        Self::start("desktop", false, Self::SIZE)
     }
 
-    fn start(shell: &str, colour_management: bool) -> Self {
+    fn start(shell: &str, colour_management: bool, size: (u32, u32)) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let config = folder.path().join("weston.ini");
         let settings = format!(
@@ -78,8 +82,8 @@ impl Weston {
             .arg(format!("--config={}", config.display()))
             .args(["--socket=wayland-test", "--idle-time=0", "--debug"])
             .arg(format!("--shell={shell}"))
-            .arg(format!("--width={}", Self::SIZE.0))
-            .arg(format!("--height={}", Self::SIZE.1))
+            .arg(format!("--width={}", size.0))
+            .arg(format!("--height={}", size.1))
             .env("XDG_RUNTIME_DIR", folder.path())
             .env("LIBGL_ALWAYS_SOFTWARE", "1")
             .stdin(Stdio::null())

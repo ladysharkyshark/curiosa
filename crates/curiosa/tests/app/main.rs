@@ -1,0 +1,211 @@
+//! Uses the app like a person would, with mouse and keyboard, in niri without a screen.
+//!
+//! `CURIOSA_SCREENSHOTS=folder cargo test -p curiosa --test app` keeps a picture of every step.
+
+mod fake;
+#[path = "../../../curiosa-video/tests/headless/weston.rs"]
+mod weston;
+
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use weston::Weston;
+
+type Rgb = [u8; 3];
+
+/// The size of the output in pixels, and its scale. Logical sizes are smaller by that.
+const SIZE: (u32, u32) = (1600, 1000);
+const SCALE: f64 = 1.25;
+
+fn main() {
+    if let Some(folder) = std::env::var_os("CURIOSA_TEST_FOLDER") {
+        curiosa::run(fake::Fake { folder: folder.into() }, "").unwrap();
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    fake::make_video(folder.path());
+    let mut test = Test::start(folder.path());
+    test.browse();
+    test.watch();
+    test.go_back();
+    test.explain_problems();
+    test.close();
+    println!("test app ... ok");
+}
+
+struct Test {
+    weston: Weston,
+    app: Child,
+    pictures: u32,
+}
+
+impl Test {
+    fn start(folder: &Path) -> Self {
+        let config = format!(
+            "output \"winit\" {{ scale {SCALE}; }}
+             layout {{ gaps 0; focus-ring {{ off; }}; default-column-width {{ proportion 1.0; }}; }}
+             gestures {{ hot-corners {{ off; }}; }}
+             prefer-no-csd"
+        );
+        let weston = Weston::with_niri_config(SIZE, &config);
+        let app = Command::new(std::env::current_exe().unwrap())
+            .env("CURIOSA_TEST_FOLDER", folder)
+            .env("WAYLAND_DISPLAY", weston.socket())
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("DISPLAY")
+            // The same as in the tests of curiosa-video.
+            .env("LIBGL_ALWAYS_SOFTWARE", "1")
+            .env("VK_LOADER_DRIVERS_SELECT", "*lvp*")
+            .env("LIBVA_DRIVER_NAME", "none")
+            .env("GST_REGISTRY", folder.join("registry.bin"))
+            // No sound, also where there are speakers.
+            .env(
+                "GST_PLUGIN_FEATURE_RANK",
+                "pulsesink:NONE,pipewiresink:NONE,alsasink:NONE,openalsink:NONE,jackaudiosink:NONE",
+            )
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        Self { weston, app, pictures: 0 }
+    }
+
+    fn run(&self, program: &str, arguments: &[&str]) {
+        let output = Command::new(program)
+            .args(arguments)
+            // Works with a path as well as a name.
+            .env("WAYLAND_DISPLAY", self.weston.socket())
+            .output()
+            .unwrap_or_else(|error| panic!("{program}: {error}"));
+        assert!(output.status.success(), "{program} {arguments:?}: {output:?}");
+    }
+
+    /// Moves the mouse to a place in logical pixels.
+    fn point(&self, x: i32, y: i32) {
+        self.run("wlrctl", &["pointer", "move", "-9999", "-9999"]);
+        self.run("wlrctl", &["pointer", "move", &x.to_string(), &y.to_string()]);
+    }
+
+    fn click(&self, x: i32, y: i32) {
+        self.point(x, y);
+        self.run("wlrctl", &["pointer", "click", "left"]);
+    }
+
+    /// Waits until a picture passes the test.
+    fn expect(&mut self, what: &str, test: impl Fn(&image::RgbImage) -> bool) {
+        let start = Instant::now();
+        loop {
+            let picture = self.weston.screenshot();
+            let passed = test(&picture);
+            let late = start.elapsed() > Duration::from_secs(20);
+            if passed || late {
+                self.save(what, &picture);
+            }
+            if passed {
+                return;
+            }
+            assert!(self.app.try_wait().unwrap().is_none(), "the app stopped before: {what}");
+            assert!(!late, "never happened: {what}. CURIOSA_SCREENSHOTS=folder keeps pictures");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn save(&mut self, what: &str, picture: &image::RgbImage) {
+        self.pictures += 1;
+        println!("{} {what}", self.pictures);
+        if let Some(folder) = std::env::var_os("CURIOSA_SCREENSHOTS") {
+            let file = format!("{:02} {what}.png", self.pictures);
+            picture.save(Path::new(&folder).join(file)).unwrap();
+        }
+    }
+
+    fn browse(&mut self) {
+        self.expect("home with both sites", |p| has(p, is_blue) && has(p, is_red));
+        self.run("wtype", &["kiss", "-k", "Return"]);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("search results", |p| has(p, is_blue) && has(p, is_red));
+        // To the end, which takes three pages. There, one site is as long as the other.
+        self.point(600, 400);
+        for _ in 0..40 {
+            self.run("wlrctl", &["pointer", "scroll", "400", "0"]);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.expect("scrolled", |p| has(p, is_blue) && has(p, is_red));
+    }
+
+    fn watch(&mut self) {
+        // The first card.
+        self.click(150, 200);
+        self.expect("video plays", |p| share(p, is_green) > 0.3);
+        std::thread::sleep(Duration::from_secs(3));
+        self.expect("controls are gone", |p| share(p, is_green) > 0.3);
+        self.run("wtype", &["f"]);
+        self.expect("fullscreen", |p| share(p, is_green) > 0.85);
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("not fullscreen", |p| (0.3..0.85).contains(&share(p, is_green)));
+        // The top half of the video is outside then.
+        self.run("wlrctl", &["pointer", "scroll", "300", "0"]);
+        self.expect("scrolled video", |p| {
+            // The search bar stays on top.
+            (0.05..0.4).contains(&share(p, is_green)) && p.get_pixel(800, 5).0 == [255; 3]
+        });
+        self.run("wtype", &["-k", "Right", "-k", "Right", " "]);
+        self.run("wlrctl", &["pointer", "scroll", "-300", "0"]);
+        std::thread::sleep(Duration::from_secs(4));
+        self.expect("paused later", |p| share(p, is_green) > 0.3);
+    }
+
+    fn go_back(&mut self) {
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("results again", |p| !has(p, is_green) && has(p, is_blue));
+    }
+
+    fn explain_problems(&mut self) {
+        self.run("wtype", &["/"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["blocked", "-k", "Return"]);
+        self.expect("only one site", |p| has(p, is_blue) && !has(p, is_red));
+        // The explanation is where the first card was.
+        self.expect("age check", |p| !is_blue(p.get_pixel(100, 90).0) && has(p, is_blue));
+        self.run("wtype", &["/"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["https://beta.test/video/a-1", "-k", "Return"]);
+        self.expect("needs a paid account", |p| p.get_pixel(100, 100).0 == [0; 3]);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("needs a paid account, with details", |p| p.get_pixel(100, 100).0 == [0; 3]);
+    }
+
+    fn close(&mut self) {
+        assert!(self.app.try_wait().unwrap().is_none(), "the app stopped");
+        self.weston.assert_alive();
+    }
+}
+
+impl Drop for Test {
+    fn drop(&mut self) {
+        let _ = self.app.kill();
+        let _ = self.app.wait();
+    }
+}
+
+fn is_blue([r, g, b]: Rgb) -> bool {
+    b > 240 && r < 110 && g < 110
+}
+
+fn is_red([r, g, b]: Rgb) -> bool {
+    r > 240 && g < 110 && b < 110
+}
+
+fn is_green([r, g, b]: Rgb) -> bool {
+    g > 200 && r < 60 && b < 60
+}
+
+/// How much of the picture has such a colour.
+fn share(picture: &image::RgbImage, is: fn(Rgb) -> bool) -> f64 {
+    let count = picture.pixels().filter(|pixel| is(pixel.0)).count();
+    count as f64 / f64::from(picture.width() * picture.height())
+}
+
+fn has(picture: &image::RgbImage, is: fn(Rgb) -> bool) -> bool {
+    share(picture, is) > 0.02
+}

@@ -1,0 +1,129 @@
+//! Turns data into words for people.
+
+use std::time::Duration;
+
+use curiosa_core::CallError;
+use curiosa_core::types::{self, VideoItem};
+use curiosa_video::ErrorKind;
+
+/// Explains an error of a site, and what helps.
+pub fn error(site: &str, error: &CallError) -> String {
+    use types::{Block, Error, RequestError};
+    let error = match error {
+        CallError::Site(error) => error,
+        CallError::TimedOut => return format!("{site} took too long to answer."),
+        error => return format!("The plugin for {site} doesn't work: {error}."),
+    };
+    match error {
+        Error::Unsupported => format!("{site} doesn't offer this."),
+        Error::NotFound => format!("{site} doesn't have this. It may be deleted or private."),
+        Error::Blocked(Block::AgeCheck) => format!(
+            "{site} wants to verify your age, which Curiosa can't do. Whether it asks depends on \
+             where you connect from."
+        ),
+        Error::Blocked(Block::SafeForWorkOnly) => format!(
+            "{site} only shows its safe-for-work videos here. That depends on where you connect \
+             from."
+        ),
+        Error::Blocked(Block::Region) => format!("{site} doesn't show this in your country."),
+        Error::Blocked(Block::Challenge) => {
+            format!("{site} wants to check that you're not a robot. Trying again later may help.")
+        }
+        Error::LoginRequired => format!("{site} only shows this with an account."),
+        Error::PremiumRequired => format!("{site} only shows this with a paid account."),
+        Error::SiteChanged(detail) => {
+            format!("{site} has changed, and its plugin needs an update ({detail}).")
+        }
+        Error::Request(RequestError::Status(429)) => {
+            format!("{site} got too many requests from you. Wait a bit.")
+        }
+        Error::Request(RequestError::Status(status @ 500..)) => {
+            format!("{site} has a problem right now (error {status}).")
+        }
+        Error::Request(RequestError::Status(status)) => {
+            format!("{site} refused the request (error {status}).")
+        }
+        Error::Request(RequestError::TimedOut) => format!("{site} took too long to answer."),
+        Error::Request(RequestError::Network(detail)) => {
+            format!("Couldn't connect to {site} ({detail}).")
+        }
+        Error::Request(RequestError::TooLarge) => format!("{site} sent too much data."),
+        Error::Request(RequestError::NotAllowed(what)) => {
+            format!("The plugin for {site} wanted something that it may not do ({what}).")
+        }
+    }
+}
+
+/// Explains why a video does not play.
+pub fn playback(error: &curiosa_video::Error) -> String {
+    let what = match error.kind() {
+        ErrorKind::MissingPlugin => "A part of GStreamer is missing. Start Curiosa with `nix run`.",
+        ErrorKind::NotWayland => "Videos only work on Wayland.",
+        ErrorKind::Display => "The compositor can't show the video.",
+        ErrorKind::NotFound | ErrorKind::Forbidden => {
+            "The site didn't send the video. Its address may have expired, so try again."
+        }
+        ErrorKind::Read => "The connection to the video broke.",
+        ErrorKind::Unsupported => "There is no decoder for this video. Try another quality.",
+        ErrorKind::Decode => "The video is damaged. Try another quality.",
+        _ => "The video stopped because of a problem.",
+    };
+    format!("{what}\n({error})")
+}
+
+/// `1:02:03`, or `2:03` if it is shorter.
+pub fn time(time: Duration) -> String {
+    let seconds = time.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// `987`, `1.2K`, `12K` or `3.4M`.
+pub fn count(count: u64) -> String {
+    let (unit, name) = match count {
+        0..1_000 => return count.to_string(),
+        1_000..1_000_000 => (1_000, "K"),
+        1_000_000..1_000_000_000 => (1_000_000, "M"),
+        _ => (1_000_000_000, "B"),
+    };
+    // Rounded down, so that it never becomes 1000K.
+    match (count / unit, count / (unit / 10) % 10) {
+        (whole @ ..10, tenth @ 1..) => format!("{whole}.{tenth}{name}"),
+        (whole, _) => format!("{whole}{name}"),
+    }
+}
+
+/// The small line below a title.
+pub fn facts(site: &str, item: &VideoItem) -> String {
+    let facts = [
+        Some(site.to_owned()),
+        item.creator.as_ref().map(|creator| creator.name.clone()),
+        item.views.map(|views| format!("{} views", count(views))),
+        item.rating.map(|rating| format!("{rating}%")),
+    ];
+    facts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times() {
+        assert_eq!(time(Duration::from_secs(5)), "0:05");
+        assert_eq!(time(Duration::from_secs(3723)), "1:02:03");
+    }
+
+    #[test]
+    fn counts() {
+        let expected =
+            [(999, "999"), (1_000, "1K"), (1_290, "1.2K"), (999_999, "999K"), (3_400_000, "3.4M")];
+        for (number, words) in expected {
+            assert_eq!(count(number), words);
+        }
+    }
+}

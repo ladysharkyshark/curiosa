@@ -1,0 +1,30 @@
+[package]
+name = "curiosa"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+description = "Browses and plays porn from several sites in one place"
+repository = "https://github.com/ladysharkyshark/curiosa"
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+curiosa-core = { path = "../curiosa-core" }
+curiosa-video = { path = "../curiosa-video", features = ["image"] }
+futures = "0.3"
+gstreamer = "0.25.4"
+iced = { version = "0.14.0", default-features = false, features = ["advanced", "image-without-codecs", "linux-theme-detection", "tokio", "wayland", "web-colors", "wgpu"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+log = "0.4"
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Runs itself again as the app, and Iced wants the main thread for that.
+[[test]]
+name = "app"
+harness = false

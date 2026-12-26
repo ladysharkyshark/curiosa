@@ -1,0 +1,136 @@
+//! Two sites that don't exist, with videos that are only colours.
+
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use curiosa::{Answer, Source};
+use curiosa_core::CallError;
+use curiosa_core::types::{
+    Block, CreatorItem, Error, Media, Protocol, Quality, RequestError, Stream, Video, VideoItem,
+    VideoPage,
+};
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use gstreamer as gst;
+use gstreamer::prelude::*;
+
+const PAGE: usize = 24;
+const PAGES: usize = 3;
+
+pub struct Fake {
+    pub folder: PathBuf,
+}
+
+/// Makes a green video of 60 seconds, with a quiet tone.
+pub fn make_video(folder: &Path) {
+    gst::init().unwrap();
+    let queue = "queue max-size-buffers=0 max-size-bytes=0 max-size-time=0";
+    let pipeline = format!(
+        "videotestsrc pattern=green num-buffers=1800 ! video/x-raw,width=320,height=180,\
+         framerate=30/1 ! vp8enc deadline=1 keyframe-max-dist=30 ! {queue} ! webmmux name=mux ! \
+         filesink location={}/green.webm \
+         audiotestsrc volume=0.01 num-buffers=3000 samplesperbuffer=960 ! audio/x-raw,rate=48000 ! \
+         opusenc ! {queue} ! mux. ",
+        folder.display()
+    );
+    let pipeline = gst::parse::launch(&pipeline).unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let kinds = [gst::MessageType::Eos, gst::MessageType::Error];
+    let message =
+        pipeline.bus().unwrap().timed_pop_filtered(gst::ClockTime::from_seconds(60), &kinds);
+    pipeline.set_state(gst::State::Null).unwrap();
+    assert_eq!(message.expect("it takes too long").type_(), gst::MessageType::Eos);
+}
+
+fn item(site: &str, words: &str, number: usize) -> VideoItem {
+    VideoItem {
+        id: format!("{words}-{number}"),
+        title: format!("Video {number} for {words}, with a title that needs two lines on a card"),
+        thumbnail: (number % 10 != 9).then(|| format!("https://{site}.test/{number}.png")),
+        preview: None,
+        duration: Some(20 + number as u32 * 97),
+        height: Some(if number.is_multiple_of(3) { 2160 } else { 1080 }),
+        views: Some(1234 * number as u64),
+        rating: Some(90),
+        uploaded: None,
+        creator: Some(CreatorItem { id: "x".into(), name: "Somebody".into(), avatar: None }),
+    }
+}
+
+/// Answers after a while, as a site does. The second site is slower.
+fn after<T: Send + 'static, E: Send + 'static>(site: &str, result: Result<T, E>) -> Answer<T, E> {
+    let wait = Duration::from_millis(if site == "alpha" { 100 } else { 400 });
+    async move {
+        tokio::time::sleep(wait).await;
+        result
+    }
+    .boxed()
+}
+
+impl Source for Fake {
+    fn sites(&self) -> Vec<(String, String)> {
+        vec![("alpha".into(), "Alpha".into()), ("beta".into(), "Beta".into())]
+    }
+
+    fn home(&self, site: &str, cursor: Option<String>) -> Answer<VideoPage> {
+        self.search(site, "home", cursor)
+    }
+
+    fn search(&self, site: &str, words: &str, cursor: Option<String>) -> Answer<VideoPage> {
+        if words == "blocked" && site == "beta" {
+            return after(site, Err(CallError::Site(Error::Blocked(Block::AgeCheck))));
+        }
+        let page: usize = cursor.map_or(0, |cursor| cursor.parse().unwrap());
+        let items = page * PAGE..(page + 1) * PAGE;
+        let items = items.map(|number| item(site, words, number)).collect();
+        let next = (page + 1 < PAGES).then(|| (page + 1).to_string());
+        after(site, Ok(VideoPage { items, next }))
+    }
+
+    fn video(&self, site: &str, id: &str) -> Answer<Video> {
+        let number = id.rsplit('-').next().unwrap().parse().unwrap();
+        let stream = |file: &str, quality| Stream {
+            url: format!("file://{}/{file}", self.folder.display()),
+            protocol: Protocol::File,
+            quality,
+            codec: None,
+            headers: vec![],
+        };
+        // The first one does not work, so the app has to try the next one.
+        let streams = vec![
+            stream("missing.webm", Quality::Height(1080)),
+            stream("green.webm", Quality::Adaptive),
+            stream("green.webm", Quality::Height(720)),
+        ];
+        let video = Video {
+            item: item(site, "details", number),
+            url: format!("https://{site}.test/video/{id}"),
+            description: Some("What the uploader wrote.".into()),
+            performers: vec![CreatorItem { id: "x".into(), name: "Someone".into(), avatar: None }],
+            tags: (0..30).map(|number| format!("tag {number}")).collect(),
+            related: (100..108).map(|number| item(site, "related", number)).collect(),
+            media: match number {
+                1 => Err(Error::PremiumRequired),
+                _ => Ok(Media { streams, subtitles: vec![] }),
+            },
+        };
+        after(site, Ok(video))
+    }
+
+    fn image(&self, site: &str, url: &str) -> Answer<Vec<u8>, RequestError> {
+        let number: u32 = url.trim_end_matches(".png").rsplit('/').next().unwrap().parse().unwrap();
+        // Alpha is blue and Beta is red.
+        let shade = (number * 37 % 100) as u8;
+        let colour = if site == "alpha" { [shade, shade, 255] } else { [255, shade, shade] };
+        let picture = image::RgbImage::from_pixel(640, 360, image::Rgb(colour));
+        let mut bytes = Cursor::new(Vec::new());
+        picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        after(site, Ok(bytes.into_inner()))
+    }
+
+    fn find(&self, url: &str) -> BoxFuture<'static, Option<(String, String)>> {
+        let id = url.strip_prefix("https://beta.test/video/").map(str::to_owned);
+        async move { Some(("beta".into(), id?)) }.boxed()
+    }
+}

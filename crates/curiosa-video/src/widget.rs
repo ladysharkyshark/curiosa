@@ -103,13 +103,15 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for VideoView<'_> {
         _style: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
-        renderer.draw_video(self.video, layout.bounds(), self.app_scale);
+        // Scrolled out of sight.
+        let Some(clip) = layout.bounds().intersection(viewport) else { return };
+        renderer.draw_video(self.video, layout.bounds(), clip, self.app_scale);
         if self.subtitles
             && let Some(text) = self.video.subtitle()
         {
-            draw_subtitle(renderer, text, layout.bounds());
+            draw_subtitle(renderer, text, layout.bounds(), clip);
         }
     }
 }
@@ -121,7 +123,7 @@ impl<'a, Message: 'a, Theme: 'a> From<VideoView<'a>> for Element<'a, Message, Th
 }
 
 /// Draws white text with a black outline.
-fn draw_subtitle(renderer: &mut Renderer, content: String, bounds: Rectangle) {
+fn draw_subtitle(renderer: &mut Renderer, content: String, bounds: Rectangle, clip: Rectangle) {
     let size = (bounds.height * 0.05).clamp(12.0, 48.0);
     let margin = bounds.height * 0.05;
     let text = text::Text {
@@ -141,13 +143,13 @@ fn draw_subtitle(renderer: &mut Renderer, content: String, bounds: Rectangle) {
     let sides = [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (-1.0, 0.0)];
     let sides = sides.into_iter().chain(sides.map(|(x, y)| (-x, -y)));
     // In layers, because the hole is in one too, and text in the same layer has no certain order.
-    renderer.with_layer(bounds, |renderer| {
+    renderer.with_layer(clip, |renderer| {
         for (x, y) in sides {
             let place = Point::new(anchor.x + x * outline, anchor.y + y * outline);
-            renderer.fill_text(text.clone(), place, Color::BLACK, bounds);
+            renderer.fill_text(text.clone(), place, Color::BLACK, clip);
         }
     });
-    renderer.with_layer(bounds, |renderer| {
-        renderer.fill_text(text, anchor, Color::WHITE, bounds);
+    renderer.with_layer(clip, |renderer| {
+        renderer.fill_text(text, anchor, Color::WHITE, clip);
     });
 }

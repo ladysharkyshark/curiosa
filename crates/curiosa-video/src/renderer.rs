@@ -43,13 +43,20 @@ impl Renderer {
         self.transformations.last().copied().unwrap_or(Transformation::IDENTITY)
     }
 
-    pub(crate) fn draw_video(&mut self, video: &Video, bounds: Rectangle, app_scale: f32) {
+    /// Only draws within `clip`, because a new layer does not know the limits of the one around it.
+    pub(crate) fn draw_video(
+        &mut self,
+        video: &Video,
+        bounds: Rectangle,
+        clip: Rectangle,
+        app_scale: f32,
+    ) {
         use iced::advanced::Renderer as _;
         use primitive::Renderer as _;
 
         // Within a layer, primitives are drawn after all backgrounds, but the order is only certain
         // between layers.
-        self.with_layer(bounds, |renderer| {
+        self.with_layer(clip, |renderer| {
             if matches!(video.state(), State::Loading | State::Failed) {
                 // There is no picture, so a hole would show the desktop.
                 let quad = renderer::Quad { bounds, ..Default::default() };
