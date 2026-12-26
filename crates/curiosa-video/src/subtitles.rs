@@ -7,7 +7,7 @@ use std::time::Duration;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
-use crate::player::Error;
+use crate::player::{Error, Headers};
 
 /// Subtitles that a video offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +158,7 @@ impl File {
     /// `done` is called once, on another thread or on this one.
     pub fn read(
         uri: &str,
+        headers: &Headers,
         done: impl FnOnce(Result<Vec<Line>, Error>) + Send + 'static,
     ) -> Result<Self, gst::glib::BoolError> {
         let caps = gst::Caps::new_empty_simple("text/x-raw");
@@ -165,6 +166,7 @@ impl File {
             .property("uri", uri)
             .property("caps", &caps)
             .build()?;
+        headers.send_from(&source);
         let sink = gstreamer_app::AppSink::builder().caps(&caps).sync(false).build();
         let pipeline = gst::Pipeline::new();
         pipeline.add_many([&source, sink.upcast_ref()])?;

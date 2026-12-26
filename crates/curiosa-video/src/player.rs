@@ -150,6 +150,88 @@ pub struct Video {
     subtitle_file: Option<File>,
 }
 
+/// Prepares a [`Video`] with subtitles from a separate file, or with HTTP headers.
+#[derive(Debug, Clone)]
+#[must_use]
+pub struct VideoBuilder {
+    uri: String,
+    subtitles: Option<String>,
+    headers: Headers,
+}
+
+impl VideoBuilder {
+    /// Adds subtitles from another URI, such as an SRT or WebVTT file. They are one of the
+    /// [`Video::subtitle_tracks`], and start out hidden like the others.
+    pub fn subtitles(mut self, uri: &str) -> Self {
+        self.subtitles = Some(uri.into());
+        self
+    }
+
+    /// Sends this header with HTTP requests, for example a `Referer` that the server wants. Another
+    /// one with the same name replaces it.
+    ///
+    /// The subtitles get it too, also from another server. With HLS and DASH, every header is sent
+    /// for the first playlist, but only `Referer`, `User-Agent` and `Cookie` for the rest.
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.0.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
+        self.headers.0.push((name.into(), value.into()));
+        self
+    }
+
+    /// Prepares the video.
+    ///
+    /// # Errors
+    ///
+    /// The same as for [`Video::new`]. Problems with the subtitles are reported as an
+    /// [`Event::SubtitlesFailed`] later.
+    pub fn build(self) -> Result<Video, Error> {
+        Video::create(&self.uri, self.subtitles.as_deref(), self.headers)
+    }
+}
+
+/// The names and values of HTTP headers.
+#[derive(Clone, Default)]
+pub(crate) struct Headers(Vec<(String, String)>);
+
+impl Headers {
+    /// Adds them to the requests of a `playbin3` or `uridecodebin3`.
+    pub fn send_from(&self, element: &gst::Element) {
+        if self.0.is_empty() {
+            return;
+        }
+        let headers = self.clone();
+        element.connect("source-setup", false, move |values| {
+            let source: gst::Element = values[1].get().expect("the signal has the source");
+            headers.set_on(&source);
+            None
+        });
+    }
+
+    fn set_on(&self, source: &gst::Element) {
+        // Files have no headers.
+        if source.find_property("extra-headers").is_none() {
+            return;
+        }
+        let mut extra = gst::Structure::new_empty("extra-headers");
+        for (name, value) in &self.0 {
+            // As an extra header, GStreamer's own name would be sent too.
+            if name.eq_ignore_ascii_case("user-agent") {
+                source.set_property("user-agent", value);
+            } else {
+                extra.set(name.as_str(), value);
+            }
+        }
+        source.set_property("extra-headers", extra);
+    }
+}
+
+// The values can be secret.
+impl fmt::Debug for Headers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.0.iter().map(|(name, _)| name)).finish()
+    }
+}
+
 pub(crate) struct Player {
     id: u64,
     pipeline: gst::Element,
@@ -219,21 +301,15 @@ impl Video {
     /// If GStreamer or a plugin that every video needs is missing. Problems with the address or the
     /// video itself are reported as an [`Event::Error`] later.
     pub fn new(uri: &str) -> Result<Self, Error> {
-        Self::create(uri, None)
+        Self::builder(uri).build()
     }
 
-    /// The same as [`Self::new`], with subtitles from another URI, such as an SRT or WebVTT file.
-    /// They are one of the [`Self::subtitle_tracks`], and also start out hidden.
-    ///
-    /// # Errors
-    ///
-    /// The same as for [`Self::new`]. Problems with the subtitles are reported as an
-    /// [`Event::SubtitlesFailed`] later.
-    pub fn with_subtitles(uri: &str, subtitles: &str) -> Result<Self, Error> {
-        Self::create(uri, Some(subtitles))
+    /// The same as [`Self::new`], but with more options.
+    pub fn builder(uri: &str) -> VideoBuilder {
+        VideoBuilder { uri: uri.into(), subtitles: None, headers: Headers::default() }
     }
 
-    fn create(uri: &str, subtitles: Option<&str>) -> Result<Self, Error> {
+    fn create(uri: &str, subtitles: Option<&str>, headers: Headers) -> Result<Self, Error> {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
         gst::init().map_err(|error| Error::new(ErrorKind::MissingPlugin, error.to_string()))?;
@@ -241,6 +317,7 @@ impl Video {
             .property("uri", uri)
             .build()
             .map_err(|_| Error::new(ErrorKind::MissingPlugin, "GStreamer has no playbin3"))?;
+        headers.send_from(&pipeline);
         // Leaves out what would copy frames out of GPU memory: deinterlacing and colour balance.
         pipeline.set_property_from_str("flags", "video+audio+text+buffering");
         // Drawing subtitles would do that too, but not if there is a sink for the text.
@@ -306,7 +383,7 @@ impl Video {
         let mut video = Self { player, bus: Some(bus), subtitle_file: None };
         if let Some(uri) = subtitles {
             let weak = Arc::downgrade(&video.player);
-            let file = File::read(uri, move |result| {
+            let file = File::read(uri, &headers, move |result| {
                 let Some(player) = weak.upgrade() else { return };
                 match result {
                     Ok(lines) => {

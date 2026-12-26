@@ -118,7 +118,7 @@ gst-inspect-1.0 waylandsink | grep render-clip
   `Video::subtitle`. Subtitles that are pictures, as on DVDs, are not shown.
 - HDR videos only have the right colours if the compositor supports `wp_color_manager_v1`, as Weston
   does. Without it, as in niri 26.04, they look dark and pale.
-- Requests over HTTP cannot have headers of their own yet.
+- With HLS and DASH, only some HTTP headers reach every request. See `VideoBuilder::header`.
 
 It is tested in Weston and niri, and with hardware decoding on an AMD GPU.
 

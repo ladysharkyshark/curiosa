@@ -1,6 +1,8 @@
 //! Plays a file or URL, with controls on top of the video. The second one can be for subtitles.
 //!
 //! `cargo run --release --example player -- video.mp4 subtitles.srt`
+//!
+//! Some servers only send a video to their own site. `REFERER=https://… cargo run …` helps there.
 
 use std::time::Duration;
 
@@ -38,9 +40,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut sources = std::env::args().skip(1);
     let video = uri(sources.next().ok_or("Give a file or URL to play")?)?;
     let subtitles = sources.next().map(uri).transpose()?;
-    let load = move || match &subtitles {
-        Some(subtitles) => Video::with_subtitles(&video, subtitles),
-        None => Video::new(&video),
+    let referer = std::env::var("REFERER").ok();
+    let load = move || {
+        let mut builder = Video::builder(&video);
+        if let Some(subtitles) = &subtitles {
+            builder = builder.subtitles(subtitles);
+        }
+        if let Some(referer) = &referer {
+            builder = builder.header("Referer", referer);
+        }
+        builder.build()
     };
     // Shows a missing plugin before a window opens.
     drop(load()?);

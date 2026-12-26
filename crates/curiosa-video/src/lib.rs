@@ -7,7 +7,7 @@ mod subtitles;
 mod wayland;
 mod widget;
 
-pub use player::{Error, ErrorKind, Event, Memory, State, Video};
+pub use player::{Error, ErrorKind, Event, Memory, State, Video, VideoBuilder};
 pub use renderer::{Compositor, Renderer, Surface};
 pub use subtitles::SubtitleTrack;
 pub use widget::{VideoView, video};

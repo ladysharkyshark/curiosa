@@ -1,6 +1,8 @@
 //! The apps for the tests in `main.rs`, and the videos that they play.
 
-use std::path::Path;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use curiosa_video::{Element, ErrorKind, Event, State, Video, video};
@@ -49,6 +51,16 @@ pub fn make_videos(folder: &Path) {
         folder.display()
     ));
     make_video(&(green("matroskamux", "subtitles.mkv") + &track("en") + &track("de")));
+    // HLS with one part.
+    make_video(&format!(
+        "videotestsrc pattern=green num-buffers=150 ! video/x-raw,format=I420,width=320,\
+         height=240,framerate=30/1 ! x265enc speed-preset=ultrafast ! h265parse ! mpegtsmux ! \
+         filesink location={}/part.ts",
+        folder.display()
+    ));
+    let playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n#EXTINF:5.0,\npart.ts\n\
+                    #EXT-X-ENDLIST\n";
+    std::fs::write(folder.join("video.m3u8"), playlist).unwrap();
     // HDR10. This grey stands for the white of an ordinary picture: 203 of up to 10,000 cd/m².
     make_video(&format!(
         "videotestsrc pattern=solid-color foreground-color=0xff949494 num-buffers=150 ! \
@@ -118,7 +130,9 @@ pub fn run(name: &str) {
         }),
         "hidden" => app(|app| if app.step == 1 { space().into() } else { app.video() }),
         "controls" | "retry" | "early_speed" => app(App::video),
-        "missing_file" | "subtitles" | "subtitle_file" | "missing_subtitle_file" => app(App::video),
+        "headers" | "missing_file" | "subtitles" | "subtitle_file" | "missing_subtitle_file" => {
+            app(App::video)
+        }
         "resize" => app(|app| {
             // A different size and place every time, including nothing at all.
             let (width, x, y) = (app.step * 37 % 800, app.step * 13 % 300, app.step * 7 % 200);
@@ -151,16 +165,26 @@ fn colour_box<'a>(colour: Color, size: f32) -> Element<'a, Message> {
 fn load() -> Video {
     let folder = std::env::var("CURIOSA_TEST_VIDEOS").unwrap();
     let uri = |file| format!("file://{folder}/{file}");
+    let with_subtitles = |file| Video::builder(&uri("green.webm")).subtitles(&uri(file)).build();
     let video = match name().as_str() {
         "missing_file" => Video::new(&uri("missing.webm")),
         "retry" => Video::new(&uri("later.webm")),
+        "headers" => {
+            let server = serve(folder.clone().into());
+            Video::builder(&format!("{server}/video.m3u8"))
+                .subtitles(&format!("{server}/en.srt"))
+                .header("referer", "replaced")
+                .header("Referer", REFERER)
+                .header("User-Agent", USER_AGENT)
+                .build()
+        }
         "hdr" => Video::new(&uri("hdr.mkv")),
         "cropped" => Video::new(&uri("halves.webm")),
         "subtitles" => Video::new(&uri("subtitles.mkv")),
         // Dropping it while it loads must not hang.
-        "create_and_drop" => Video::with_subtitles(&uri("green.webm"), &uri("en.srt")),
-        "subtitle_file" => Video::with_subtitles(&uri("green.webm"), &uri("en.srt")),
-        "missing_subtitle_file" => Video::with_subtitles(&uri("green.webm"), &uri("no.srt")),
+        "create_and_drop" => with_subtitles("en.srt"),
+        "subtitle_file" => with_subtitles("en.srt"),
+        "missing_subtitle_file" => with_subtitles("no.srt"),
         _ => Video::new(&uri("green.webm")),
     }
     .unwrap();
@@ -169,6 +193,44 @@ fn load() -> Video {
     }
     video.play();
     video
+}
+
+const REFERER: &str = "https://curiosa.example/";
+const USER_AGENT: &str = "curiosa-test";
+
+/// Serves the files in a folder over HTTP, but only to requests with exactly the right headers.
+fn serve(folder: PathBuf) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(&stream).lines().map_while(Result::ok);
+            let request: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            // A connection that was opened in advance.
+            let Some(first) = request.first() else { continue };
+            let values = |wanted: &str| -> Vec<_> {
+                let headers = request.iter().filter_map(|line| line.split_once(": "));
+                let headers = headers.filter(|(name, _)| name.eq_ignore_ascii_case(wanted));
+                headers.map(|(_, value)| value).collect()
+            };
+            let allowed = values("Referer") == [REFERER] && values("User-Agent") == [USER_AGENT];
+            println!("{first}, allowed: {allowed}");
+            let (status, body) = if allowed {
+                let file = first.split(' ').nth(1).unwrap().trim_start_matches('/');
+                ("200 OK", std::fs::read(folder.join(file)).unwrap())
+            } else {
+                ("403 Forbidden", Vec::new())
+            };
+            let length = body.len();
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            );
+            // The player may stop reading early.
+            let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body));
+        }
+    });
+    format!("http://{address}")
 }
 
 fn name() -> String {
@@ -294,6 +356,9 @@ impl App {
                 );
                 assert_eq!(self.video.as_ref().unwrap().state(), State::Failed);
             }
+            Message::Video(Event::SubtitlesFailed(error)) if self.name == "headers" => {
+                panic!("{error}");
+            }
             Message::Video(event) if self.name.contains("subtitle") => {
                 return self.subtitles(event);
             }
@@ -314,6 +379,12 @@ impl App {
                 let position = self.video.as_ref().map_or(0.0, |v| v.position().as_secs_f64());
                 if self.name.contains("subtitle") && (2.1..2.9).contains(&position) {
                     assert_eq!(self.video.as_ref().unwrap().subtitle(), None);
+                }
+                if self.name == "headers" && position > 0.5 {
+                    let tracks = self.video.as_ref().unwrap().subtitle_tracks();
+                    if !tracks.is_empty() {
+                        return iced::exit();
+                    }
                 }
                 if self.name == "cropped" {
                     return self.scroll();
