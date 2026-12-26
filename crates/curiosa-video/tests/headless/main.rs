@@ -20,6 +20,7 @@ const GREEN: [u8; 3] = [0, 255, 0];
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 const BLACK: [u8; 3] = [0, 0, 0];
+const MAGENTA: [u8; 3] = [255, 0, 255];
 const WHITE: [u8; 3] = [255, 255, 255];
 
 type Test = fn(&Path);
@@ -36,7 +37,7 @@ const TESTS: &[(&str, Test)] = &[
     ("subtitles", subtitles),
     ("subtitle_file", |videos| exits("subtitle_file", videos)),
     ("missing_subtitle_file", |videos| exits("missing_subtitle_file", videos)),
-    ("missing_file", |videos| exits("missing_file", videos)),
+    ("missing_file", missing_file),
     ("resize", |videos| exits("resize", videos)),
     ("resize_while_loading", resize_while_loading),
     ("create_and_drop", |videos| exits("create_and_drop", videos)),
@@ -284,10 +285,20 @@ fn hidden(videos: &Path) {
     app.wait_for("playing");
     expect_colours(&weston, &[((400, 300), GREEN)]);
     app.wait_for("hidden");
-    // The window is transparent there, and the compositor's background is black.
-    expect_colours(&weston, &[((400, 300), BLACK)]);
+    // The window is transparent there.
+    expect_colours(&weston, &[((400, 300), MAGENTA)]);
     app.wait_for("shown");
     expect_colours(&weston, &[((400, 300), GREEN)]);
+}
+
+/// Without a picture, the video is black instead of transparent.
+fn missing_file(videos: &Path) {
+    let weston = Weston::fullscreen();
+    let mut app = App::start("missing_file", &weston, videos);
+    app.wait_for("failed");
+    expect_colours(&weston, &[((400, 300), BLACK)]);
+    let status = app.wait();
+    assert!(status.success(), "{status}");
 }
 
 /// The app checks the text, and this checks that it is drawn.

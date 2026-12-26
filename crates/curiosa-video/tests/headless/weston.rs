@@ -67,7 +67,11 @@ impl Weston {
     fn start(shell: &str, colour_management: bool) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let config = folder.path().join("weston.ini");
-        std::fs::write(&config, format!("[core]\ncolor-management={colour_management}\n")).unwrap();
+        let settings = format!(
+            // Magenta behind everything, so that holes are easy to see.
+            "[core]\ncolor-management={colour_management}\n[shell]\nbackground-color=0xffff00ff\n"
+        );
+        std::fs::write(&config, settings).unwrap();
         let log = std::fs::File::create(folder.path().join("weston.log")).unwrap();
         let process = Command::new("weston")
             .args(["--backend=headless", "--renderer=gl"])

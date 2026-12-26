@@ -273,7 +273,6 @@ impl App {
                     ("missing_file", ErrorKind::NotFound)
                 );
                 assert_eq!(self.video.as_ref().unwrap().state(), State::Failed);
-                return iced::exit();
             }
             Message::Video(event) if self.name.contains("subtitle") => {
                 return self.subtitles(event);
@@ -300,6 +299,12 @@ impl App {
                     return self.scroll();
                 }
                 match (self.name.as_str(), self.step) {
+                    // By now, it has drawn this state.
+                    ("missing_file", 10) => {
+                        assert_eq!(self.video.as_ref().unwrap().state(), State::Failed);
+                        println!("failed");
+                    }
+                    ("missing_file", 30) => return iced::exit(),
                     ("hidden", 1) => println!("hidden"),
                     ("hidden", 2) => println!("shown"),
                     ("resize", 500) | ("exit_while_playing", 2) => return iced::exit(),

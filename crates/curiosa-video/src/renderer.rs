@@ -12,10 +12,10 @@ use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformati
 use iced_wgpu::primitive;
 use raw_window_handle::HasWindowHandle;
 
-use crate::Video;
 use crate::hole::Hole;
 use crate::player::{Error, Player};
 use crate::wayland::{Area, Display, Rect};
+use crate::{State, Video};
 
 type Inner = iced::Renderer;
 type InnerCompositor = <Inner as compositor::Default>::Compositor;
@@ -49,7 +49,15 @@ impl Renderer {
 
         // Within a layer, primitives are drawn after all backgrounds, but the order is only certain
         // between layers.
-        self.with_layer(bounds, |renderer| renderer.inner.draw_primitive(bounds, Hole));
+        self.with_layer(bounds, |renderer| {
+            if matches!(video.state(), State::Loading | State::Failed) {
+                // There is no picture, so a hole would show the desktop.
+                let quad = renderer::Quad { bounds, ..Default::default() };
+                renderer.inner.fill_quad(quad, Color::BLACK);
+            } else {
+                renderer.inner.draw_primitive(bounds, Hole);
+            }
+        });
 
         let player = Arc::clone(video.player());
         self.placements.retain(|placement| !Arc::ptr_eq(&placement.player, &player));

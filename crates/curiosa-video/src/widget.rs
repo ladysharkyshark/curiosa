@@ -1,11 +1,11 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use iced::advanced::text::{self, Renderer as _};
 use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, renderer};
 use iced::{Color, Length, Pixels, Point, Rectangle, Size, alignment, window};
 
-use crate::{Element, Renderer, Video};
+use crate::{Element, Renderer, State, Video};
 
 /// Shows a [`Video`]. It fills the space it gets, with black bars if the shapes differ.
 ///
@@ -76,6 +76,12 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for VideoView<'_> {
         shell: &mut Shell<'_, Message>,
         _viewport: &Rectangle,
     ) {
+        // Black changes to the picture, also in an app that does not listen to the events.
+        if let iced::Event::Window(window::Event::RedrawRequested(_)) = event
+            && self.video.state() == State::Loading
+        {
+            shell.request_redraw_at(Instant::now() + Duration::from_millis(50));
+        }
         // New lines come with an event, but nothing else tells when one has to go.
         if let iced::Event::Window(window::Event::RedrawRequested(_)) = event
             && self.subtitles
