@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "crates/curiosa-core/tests/plugin"]
+members = ["crates/*", "crates/curiosa-core/tests/plugin", "plugins/*"]
 
 [workspace.lints.rust]
 missing_docs = "warn"
