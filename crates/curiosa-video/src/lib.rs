@@ -22,8 +22,8 @@
 //! - A video that is partly outside the window shrinks to the part that is inside, because the
 //!   compositor would otherwise show it outside the window.
 //! - Subtitles have one plain style. Subtitles that are pictures, as on DVDs, are not shown.
-//! - HDR videos only have the right colours if the compositor supports `wp_color_manager_v1`. niri
-//!   26.04 does not.
+//! - HDR videos only have the right colours if the compositor supports `wp_color_manager_v1`, as
+//!   Weston does. Without it, as in niri 26.04, they look dark and pale.
 //! - Before version 1.30, closing a video can crash GStreamer. That is very rare. `flake.nix` has a
 //!   fix for older versions.
 

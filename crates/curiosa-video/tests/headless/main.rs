@@ -20,11 +20,13 @@ const GREEN: [u8; 3] = [0, 255, 0];
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 const BLACK: [u8; 3] = [0, 0, 0];
+const WHITE: [u8; 3] = [255, 255, 255];
 
 type Test = fn(&Path);
 
 const TESTS: &[(&str, Test)] = &[
     ("picture", picture),
+    ("hdr", hdr),
     ("scrolled", scrolled),
     ("hidden", hidden),
     ("controls", |videos| exits("controls", videos)),
@@ -182,6 +184,18 @@ fn picture(videos: &Path) {
             ((405, 200), BLUE),
             ((700, 550), BLUE),
         ],
+    );
+}
+
+/// The compositor gets to know that the video is HDR, and converts it for its SDR screen. Without
+/// that, the video would be grey.
+fn hdr(videos: &Path) {
+    let weston = Weston::with_colour_management();
+    let app = App::start("hdr", &weston, videos);
+    app.wait_for("playing");
+    expect_colours(
+        &weston,
+        &[((200, 200), WHITE), ((200, 50), BLACK), ((200, 300), RED), ((405, 200), BLUE)],
     );
 }
 

@@ -15,19 +15,28 @@ impl Weston {
     /// Every window fills the output, but Weston 16.0.0 crashes if there is more than one.
     #[allow(dead_code, reason = "the unit tests have no window")]
     pub fn fullscreen() -> Self {
-        Self::start("kiosk")
+        Self::start("kiosk", false)
+    }
+
+    /// The same, for an SDR screen, but it understands the colours of HDR windows.
+    #[allow(dead_code, reason = "the unit tests need no colours")]
+    pub fn with_colour_management() -> Self {
+        Self::start("kiosk", true)
     }
 
     /// Windows are in random places.
     pub fn desktop() -> Self {
-        Self::start("desktop")
+        Self::start("desktop", false)
     }
 
-    fn start(shell: &str) -> Self {
+    fn start(shell: &str, colour_management: bool) -> Self {
         let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("weston.ini");
+        std::fs::write(&config, format!("[core]\ncolor-management={colour_management}\n")).unwrap();
         let log = std::fs::File::create(folder.path().join("weston.log")).unwrap();
         let process = Command::new("weston")
-            .args(["--backend=headless", "--renderer=gl", "--no-config"])
+            .args(["--backend=headless", "--renderer=gl"])
+            .arg(format!("--config={}", config.display()))
             .args(["--socket=wayland-test", "--idle-time=0", "--debug"])
             .arg(format!("--shell={shell}"))
             .arg(format!("--width={}", Self::SIZE.0))

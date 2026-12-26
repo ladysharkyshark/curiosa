@@ -42,6 +42,15 @@ pub fn make_videos(folder: &Path) {
     };
     make_video(&green("webmmux", "green.webm"));
     make_video(&(green("matroskamux", "subtitles.mkv") + &track("en") + &track("de")));
+    // HDR10. This grey stands for the white of an ordinary picture: 203 of up to 10,000 cd/m².
+    make_video(&format!(
+        "videotestsrc pattern=solid-color foreground-color=0xff949494 num-buffers=150 ! \
+         video/x-raw,format=I420_10LE,width=320,height=240,framerate=30/1,colorimetry=bt2100-pq ! \
+         x265enc speed-preset=ultrafast \
+         option-string=colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc ! \
+         h265parse ! matroskamux ! filesink location={}/hdr.mkv",
+        folder.display()
+    ));
 }
 
 fn make_video(pipeline: &str) {
@@ -61,7 +70,7 @@ fn make_video(pipeline: &str) {
 
 pub fn run(name: &str) {
     let result = match name {
-        "picture" => app(|app| {
+        "picture" | "hdr" => app(|app| {
             let side = container(space()).width(Fill).height(Fill);
             row![
                 stack![app.video(), center(colour_box(RED, 100.0))].width(Fill).height(Fill),
@@ -120,6 +129,7 @@ fn load() -> Video {
     let uri = |file| format!("file://{folder}/{file}");
     let video = match name().as_str() {
         "missing_file" => Video::new(&uri("missing.webm")),
+        "hdr" => Video::new(&uri("hdr.mkv")),
         "subtitles" => Video::new(&uri("subtitles.mkv")),
         // Dropping it while it loads must not hang.
         "create_and_drop" => Video::with_subtitles(&uri("green.webm"), &uri("en.srt")),
