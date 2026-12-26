@@ -1,0 +1,60 @@
+{
+ "layout": {
+  "headerWrapperProps": {
+   "headerDesktopProps": {
+    "headerNavProps": {
+     "isAuth": true
+    },
+    "userHeadProps": {
+     "user": {
+      "id": 9,
+      "name": "Sample User 9",
+      "modelName": "userModel",
+      "pageURL": "https://xhamster.com/users/profiles/sample-user-9",
+      "thumbURL": null
+     }
+    }
+   }
+  }
+ },
+ "layoutPage": {
+  "pornstars": [
+   {
+    "id": 1,
+    "name": "Sample Name 1",
+    "inurl": "sample-creator-1",
+    "pageURL": "https://xhamster.com/creators/sample-creator-1",
+    "imageThumbUrl": "https://ic-tt-nss.xhcdn.com/a/Z/image.jpg",
+    "logoThumbUrl": "https://ic-tt-nss.xhcdn.com/a/Z/avatar1.png",
+    "videoCount": 396,
+    "subscriptionModel": {
+     "id": 1,
+     "modelName": "pornstarModel",
+     "subscribed": true,
+     "subscribers": 13843
+    }
+   },
+   {
+    "id": 2,
+    "name": "Sample Name 2",
+    "inurl": "sample-creator-2",
+    "pageURL": "https://xhamster.com/gay/creators/sample-creator-2",
+    "imageThumbUrl": "https://ic-tt-nss.xhcdn.com/a/Z/image.jpg",
+    "logoThumbUrl": "https://ic-tt-nss.xhcdn.com/a/Z/avatar1.png",
+    "videoCount": 396,
+    "subscriptionModel": {
+     "id": 2,
+     "modelName": "pornstarModel",
+     "subscribed": true,
+     "subscribers": 13843
+    }
+   }
+  ],
+  "paginationProps": {
+   "currentPageNumber": 1,
+   "lastPageNumber": 1,
+   "pageLinkFirst": "https://xhamster.com/my/subscriptions/pornstars",
+   "pageLinkTemplate": "https://xhamster.com/my/subscriptions/pornstars/{#}"
+  }
+ }
+}

@@ -9,6 +9,40 @@
  },
  "pages": [
   {
+   "url": "https://www.pornhub.com/subscriptions",
+   "login": true,
+   "file": "my-videos.html"
+  },
+  {
+   "url": "https://www.pornhub.com/users/sample-user-9/videos/favorites",
+   "login": true,
+   "file": "my-favourites.html"
+  },
+  {
+   "url": "https://www.pornhub.com/users/sample-user-9/subscriptions?page=2",
+   "login": true,
+   "file": "my-creators-2.html"
+  },
+  {
+   "url": "https://www.pornhub.com/users/sample-user-9/subscriptions",
+   "login": true,
+   "file": "my-creators.html"
+  },
+  {
+   "url": "https://www.pornhub.com/users/sample-user-9/pornstar_subscriptions",
+   "login": true,
+   "file": "my-pornstars.html"
+  },
+  {
+   "url": "https://www.pornhub.com/users/sample-user-9/channel_subscriptions",
+   "login": true,
+   "file": "my-channels.html"
+  },
+  {
+   "url": "https://www.pornhub.com/subscriptions",
+   "file": "login.html"
+  },
+  {
    "url": "https://www.pornhub.com/view_video.php?viewkey=",
    "file": "video.html"
   },

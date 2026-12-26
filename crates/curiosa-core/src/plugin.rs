@@ -206,6 +206,10 @@ impl Code {
         let state = State {
             fetch: self.fetch.clone(),
             login: login.as_ref().map(|login| login.values(&self.login_values)),
+            anonymous: Cookies::of(
+                &[],
+                login.as_ref().map_or_else(Default::default, Cookies::engine),
+            ),
             cookies: login.unwrap_or_default(),
             hosts: self.hosts.clone(),
             name: self.name.clone(),
@@ -443,6 +447,8 @@ impl Plugin {
 struct State {
     fetch: Arc<dyn Fetch>,
     cookies: Cookies,
+    /// For the requests without someone's login.
+    anonymous: Cookies,
     /// If someone is logged in, the cookies that the plugin may see, by name.
     login: Option<Vec<(String, String)>>,
     hosts: Arc<Hosts>,
@@ -478,7 +484,9 @@ impl ResourceLimiter for State {
 impl wit::types::Host for State {}
 impl wit::http::Host for State {
     fn set_cookie(&mut self, url: String, name: String, value: String) -> Result<(), RequestError> {
-        self.cookies.set(&self.hosts.check(&url)?, &name, &value)
+        let url = self.hosts.check(&url)?;
+        self.anonymous.set(&url, &name, &value)?;
+        self.cookies.set(&url, &name, &value)
     }
 
     fn logged_in(&mut self) -> bool {
@@ -495,15 +503,16 @@ impl<T: Send> wit::http::HostWithStore<T> for State {
         accessor: &Accessor<T, Self>,
         request: wit::http::Request,
     ) -> Result<wit::http::Response, RequestError> {
+        let wit::http::Request { method, url, headers, body, anonymous } = request;
         let (fetch, hosts, cookies, count) = accessor.with(|mut access| {
             let state = access.get();
             state.requests += 1;
-            (state.fetch.clone(), state.hosts.clone(), state.cookies.clone(), state.requests)
+            let cookies = if anonymous { &state.anonymous } else { &state.cookies };
+            (state.fetch.clone(), state.hosts.clone(), cookies.clone(), state.requests)
         });
         if count > MAX_REQUESTS {
             return Err(RequestError::NotAllowed("more requests".into()));
         }
-        let wit::http::Request { method, url, headers, body } = request;
         let request = http::Request { method, url: hosts.check(&url)?, headers, body, cookies };
         let (url, response) = http::send(&*fetch, &hosts, request).await?;
         let http::Response { status, headers, body } = response;

@@ -86,9 +86,9 @@ async fn keeps_a_login_that_the_site_accepts() {
     ));
     assert!(!core.is_logged_in("test"));
 
-    // The plugin only sees the cookie that it named.
+    // The plugin only sees the cookie that it named, and one of its requests has none.
     let account = core.log_in("test", login(), Engine::Firefox).await.unwrap();
-    assert_eq!(account.name, r#"Ann true [Some("7"), None]"#);
+    assert_eq!(account.name, r#"Ann true [Some("7"), None] nobody"#);
     assert_eq!(core.library().logins().unwrap()[0].account, account);
 
     // The site has replaced the session, and does it again each time.

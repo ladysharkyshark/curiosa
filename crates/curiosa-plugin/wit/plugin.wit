@@ -164,7 +164,14 @@ interface types {
 interface http {
     use types.{header, request-error};
     enum method { get, post }
-    record request { method: method, url: string, headers: list<header>, body: list<u8> }
+    record request {
+        method: method,
+        url: string,
+        headers: list<header>,
+        body: list<u8>,
+        /// Without someone's login, for pages that say less with it.
+        anonymous: bool,
+    }
     record response {
         /// After redirects.
         url: string,

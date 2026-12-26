@@ -1,5 +1,6 @@
 //! PornHub.
 
+mod account;
 mod comment;
 mod creator;
 mod list;
@@ -29,7 +30,10 @@ impl Plugin for PornHub {
                 | Features::COMMENTS
                 | Features::MIN_DURATION
                 | Features::MAX_DURATION
-                | Features::UPLOADED_AFTER,
+                | Features::UPLOADED_AFTER
+                | Features::ACCOUNT
+                | Features::FAVOURITES
+                | Features::SUBSCRIPTIONS,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -101,6 +105,18 @@ impl Plugin for PornHub {
         let (url, selector) = creator::videos_page(&id, page)?;
         let (items, more) = list(url, selector).await?;
         Ok(VideoPage { items, next: more.then(|| (page + 1).to_string()) })
+    }
+
+    async fn account() -> Result<Account> {
+        account::account().await
+    }
+
+    async fn favourites(cursor: Option<String>) -> Result<VideoPage> {
+        account::favourites(cursor).await
+    }
+
+    async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
+        account::subscriptions(cursor).await
     }
 
     async fn comments(video: String, _: Option<String>) -> Result<CommentPage> {

@@ -2,7 +2,7 @@ use curiosa_plugin::*;
 use serde_json::Value;
 
 use crate::list::{creator_id, number, plain, text};
-use crate::{SITE, initials, page};
+use crate::{SITE, initials};
 
 fn check(id: &str) -> Result<String> {
     let url = format!("{SITE}/{id}");
@@ -16,13 +16,20 @@ pub fn videos_url(id: &str, page: u32) -> Result<String> {
     Ok(if page == 1 { format!("{url}/{list}") } else { format!("{url}/{list}/{page}") })
 }
 
+/// Leaves out the login, because the site redirects it to the section that the account uses. Users
+/// have no section, but some only show themselves to friends.
+pub fn for_everyone(id: &str, request: Request) -> Request {
+    if id.starts_with("users/") { request } else { request.without_login() }
+}
+
 pub async fn creator(id: String) -> Result<Creator> {
     let url = check(&id)?;
     if let Some(name) = id.strip_prefix("users/") {
         let url = format!("{SITE}/users/profiles/{name}");
         return user(id.clone(), url.clone(), &Request::get(url).send().await?.text());
     }
-    read(id.clone(), url, &page(&videos_url(&id, 1)?).await?)
+    let request = for_everyone(&id, Request::get(videos_url(&id, 1)?));
+    read(id, url, &crate::read(request).await?)
 }
 
 fn read(id: String, url: String, page: &Value) -> Result<Creator> {

@@ -1,5 +1,6 @@
 //! xHamster.
 
+mod account;
 mod comment;
 mod creator;
 mod list;
@@ -32,7 +33,10 @@ impl Plugin for XHamster {
                 | Features::MIN_DURATION
                 | Features::MAX_DURATION
                 | Features::UPLOADED_AFTER
-                | Features::MIN_HEIGHT,
+                | Features::MIN_HEIGHT
+                | Features::ACCOUNT
+                | Features::FAVOURITES
+                | Features::SUBSCRIPTIONS,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -80,7 +84,8 @@ impl Plugin for XHamster {
 
     async fn creator_videos(id: String, cursor: Option<String>) -> Result<VideoPage> {
         let number = cursor.map_or(Ok(1), |cursor| cursor.parse().map_err(|_| Error::NotFound))?;
-        let page = page(&creator::videos_url(&id, number)?).await?;
+        let request = Request::get(creator::videos_url(&id, number)?);
+        let page = read(creator::for_everyone(&id, request)).await?;
         if creator::is_private(&page) {
             return Err(Error::NotFound);
         }
@@ -92,6 +97,18 @@ impl Plugin for XHamster {
 
     async fn comments(video: String, cursor: Option<String>) -> Result<CommentPage> {
         comment::comments(&video, cursor.as_deref()).await
+    }
+
+    async fn account() -> Result<Account> {
+        account::account().await
+    }
+
+    async fn favourites(cursor: Option<String>) -> Result<VideoPage> {
+        account::favourites(cursor).await
+    }
+
+    async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
+        account::subscriptions(cursor).await
     }
 
     async fn video(id: String) -> Result<Video> {
@@ -111,6 +128,9 @@ fn is_id(text: &str) -> bool {
 
 /// The site's sections: straight, gay and trans. We show them in turn. One search can cover all of
 /// them, but then the straight one hides the others.
+///
+/// We ask for them without a login. With one, the site redirects to the section that the account
+/// uses, so another one would be missing. Asking for the others could also change the account's.
 const SECTIONS: [&str; 3] = ["", "/gay", "/shemale"];
 
 /// The page, and the sections that still have one. As a cursor, such as `2:0,2`.
@@ -128,7 +148,7 @@ async fn sections(cursor: Option<String>, url: impl Fn(&str, u32) -> String) -> 
     let (number, sections) = read_cursor(cursor.as_deref()).ok_or(Error::NotFound)?;
     let pages = sections.iter().map(|section| {
         let url = url(SECTIONS[*section], number);
-        async move { list::page(&page(&url).await?) }
+        async move { list::page(&read(Request::get(url).without_login()).await?) }
     });
     let (mut lists, mut more, mut failed) = (Vec::new(), Vec::new(), None);
     for (section, page) in sections.iter().zip(join_all(pages).await) {
@@ -158,7 +178,11 @@ async fn sections(cursor: Option<String>, url: impl Fn(&str, u32) -> String) -> 
 
 /// Fetches a page. Everything on it is also in one large JSON object.
 async fn page(url: &str) -> Result<Value> {
-    initials(&Request::get(url).send().await?.text())
+    read(Request::get(url)).await
+}
+
+async fn read(request: Request) -> Result<Value> {
+    initials(&request.send().await?.text())
 }
 
 fn initials(page: &str) -> Result<Value> {

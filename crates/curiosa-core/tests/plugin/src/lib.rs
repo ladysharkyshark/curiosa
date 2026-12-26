@@ -82,7 +82,10 @@ impl Plugin for Test {
             return Err(Error::LoginRequired);
         }
         let seen = [login_value("user"), login_value("session")];
-        Ok(Account { name: format!("{page} {} {seen:?}", logged_in()), premium: false })
+        let anonymous = Request::get(SITE.to_owned() + "/account").without_login().send().await?;
+        let anonymous = anonymous.text();
+        let name = format!("{page} {} {seen:?} {anonymous}", logged_in());
+        Ok(Account { name, premium: false })
     }
 
     async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {

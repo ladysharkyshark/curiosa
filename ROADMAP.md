@@ -233,8 +233,13 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
 - With `needs-account`, a site is left out until someone logs in. This is for sites like OnlyFans.
   Such a plugin will need more: a token from the browser's local storage, exactly the browser's user
   agent, and rules for signing requests that change often. Videos with DRM won't play.
+- Both plugins have the account, favourites and who someone follows. A plugin can send a request
+  without the login. xHamster needs this: with a login, it redirects to the section that the account
+  uses, and the others would be missing. So its home page, search and creators don't use the account.
+- Not known yet: how PornHub and xHamster mark a paid account, and how xHamster splits up a long list of
+  followed channels.
 - `cargo run -p curiosa-core --example outline -- HOST /path` shows how a page looks to someone who is
-  logged in, without texts and names.
+  logged in, without texts and names. The example `login` tries everything that needs a login.
 
 Done when: a third-party plugin installs from a git URL, and a bad signature is refused.
 

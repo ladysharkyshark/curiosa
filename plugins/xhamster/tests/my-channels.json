@@ -1,0 +1,37 @@
+{
+ "layout": {
+  "headerWrapperProps": {
+   "headerDesktopProps": {
+    "headerNavProps": {
+     "isAuth": true
+    },
+    "userHeadProps": {
+     "user": {
+      "id": 9,
+      "name": "Sample User 9",
+      "modelName": "userModel",
+      "pageURL": "https://xhamster.com/users/profiles/sample-user-9",
+      "thumbURL": null
+     }
+    }
+   }
+  }
+ },
+ "channelsSectionComponent": {
+  "isMyProfile": true,
+  "channels": [
+   {
+    "channelId": 1,
+    "channelName": "Sample Channel 1",
+    "inurl": "sample-channel-1",
+    "channelURL": "https://xhamster.com/channels/sample-channel-1",
+    "siteLogoURL": "https://ic-tt-nss.xhcdn.com/a/Z/channel1.png",
+    "thumbURL": null,
+    "videoCount": 337,
+    "subscriptionModel": {
+     "subscribed": true
+    }
+   }
+  ]
+ }
+}

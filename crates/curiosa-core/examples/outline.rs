@@ -20,7 +20,8 @@
 //! - `css SELECTOR` shows the first three elements that match, and how many there are.
 //!
 //! Only tags, classes and keys are printed. Texts, numbers, names and the values of cookies are not,
-//! so the output can be shared.
+//! but some classes on a site's pages say what country or section someone uses. So look through the
+//! output before sharing it.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

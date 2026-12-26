@@ -238,7 +238,13 @@ pub fn now() -> Timestamp {
 impl Request {
     /// A request for a page.
     pub fn get(url: impl Into<String>) -> Self {
-        Self { method: Method::Get, url: url.into(), headers: vec![], body: vec![] }
+        Self {
+            method: Method::Get,
+            url: url.into(),
+            headers: vec![],
+            body: vec![],
+            anonymous: false,
+        }
     }
 
     /// Adds a header. The app already sends those of a browser.
@@ -247,10 +253,17 @@ impl Request {
         self
     }
 
+    /// Leaves out someone's login, for pages that say less with it. Such requests share their cookies
+    /// with each other, but not with the rest of the call.
+    pub fn without_login(mut self) -> Self {
+        self.anonymous = true;
+        self
+    }
+
     /// A request that sends JSON.
     pub fn post_json(url: impl Into<String>, json: &serde_json::Value) -> Self {
         let body = json.to_string().into_bytes();
-        Self { method: Method::Post, url: url.into(), headers: vec![], body }
+        Self { method: Method::Post, url: url.into(), headers: vec![], body, anonymous: false }
             .header("Content-Type", "application/json")
     }
 
@@ -279,7 +292,7 @@ pub fn set_cookie(url: &str, name: &str, value: &str) -> Result<()> {
 }
 
 /// Whether someone is logged in to the site. If so, the app sends their cookies with every request of
-/// this call. Plugins only see those that they name in [`Info::login_values`].
+/// this call, except for [`Request::without_login`]. Plugins only see those that they name in [`Info::login_values`].
 pub fn logged_in() -> bool {
     http::logged_in()
 }

@@ -9,6 +9,47 @@
  },
  "pages": [
   {
+   "url": "https://xhamster.com/my/favorites/videos/5f0c1a2b/2",
+   "login": true,
+   "file": "my-favourites-2.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/my/favorites/videos/5f0c1a2b",
+   "login": true,
+   "file": "my-favourites.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/my/favorites/videos",
+   "login": true,
+   "file": "my-lists.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/my/subscriptions/pornstars",
+   "login": true,
+   "file": "my-creators.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/my/subscriptions/channels",
+   "login": true,
+   "file": "my-channels.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/my/",
+   "file": "login.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
    "url": "https://xhamster.com/api/front/comment-threads/roots?",
    "file": "roots.json"
   },
