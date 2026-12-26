@@ -16,6 +16,7 @@ Linux first, Android later. No servers of our own. Sites are added by plugins.
 | Plugin repos | Plain git repos: an index, manifests, `.wasm` files, hashes, signatures |
 | First sites | PornHub and xHamster |
 | Accounts | Optional and view-only, by importing cookies from a browser |
+| Checks such as Cloudflare's | You pass them in your own browser, and the core reuses its clearance cookie. No web view in the Linux app, no automatic solving |
 | Telemetry | None of ours. Reporting views to a site is off by default |
 | Licence | Apache-2.0 |
 
@@ -227,6 +228,35 @@ Done when: a third-party plugin installs from a git URL, and a bad signature is 
 - Media3's audio focus, restarts and which apps may connect get time of their own.
 - Few emulator tests. R8 and an automatic test of updating from the last release from the start.
 - The signing key and a strong password are kept only in CI secrets and an offline backup.
+
+## Checks for humans, when a site needs it
+
+Planned on 2026-12-26, nothing is built. PornHub and xHamster had no Cloudflare checks in our tests, but
+another IP address or a change at a site can bring them. This has to work before the first plugin that
+needs it.
+
+Without a site that has checks, and tested with a made-up one:
+
+- The core recognises the header `cf-mitigated: challenge`, so plugins need no code for Cloudflare. The
+  error has the address to open. Plugins can return the same error for other companies' checks.
+- The app shows one message per site, with a button that opens the browser. It never opens it by itself.
+- Downloads pause until the check is passed. Now a check makes them fail. Background work never asks.
+- Fewer checks: keep Cloudflare's cookies between calls, imitate a current browser on the right system
+  (now Chrome 149 on macOS), keep pages for some minutes, and stop asking a site that checks.
+
+With any website that has a check, on the laptop:
+
+- Test whether a site accepts `cf_clearance` from the core. It lasts 30 minutes by default, and is said to
+  be tied to the IP address, the user agent and the TLS fingerprint, so the core has to imitate the
+  browser that got it.
+- If it works: read the cookie from the browser, and keep it apart from accounts, in a table of its own.
+  `cookie-scoop` 0.3.0 skips it, because it is partitioned. Plugins never see it.
+- If it doesn't: a browser extension that sends the core's requests.
+
+Android can't read another browser's cookies, so the check opens in a WebView in the app there.
+
+GStreamer's HTTP client can't imitate a browser. If a site also checks on its video servers, the core has
+to download the video and feed the player.
 
 ## Not planned
 
