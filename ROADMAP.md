@@ -118,6 +118,26 @@ Done when: one video from each site plays in the step 1 demo.
 
 If the video servers want a browser too, the core downloads the data and feeds the player.
 
+Found on 2026-12-26, with one or two videos per site, by [`spikes/reach`](spikes/reach):
+
+| | PornHub | xHamster |
+|---|---|---|
+| Pages with `wreq` | Work, no JS challenge | Work |
+| Streams | HLS and MP4, H.264 up to 1080p | HLS in AV1 and H.264 up to 4K, MP4 in H.264 up to 720p |
+| GStreamer's own HTTP client | Works if it sends a `Referer`, otherwise 410 or 412 | Works without extra headers |
+| Where the addresses are | JSON in the page. MP4 files are in a second JSON file | JSON in the page, but scrambled |
+
+- So GStreamer can fetch the videos itself, and the core does not have to feed the player. A stream
+  needs headers next to its address, in the plugin interface too.
+- xHamster changes how it scrambles addresses now and then. The constants come from yt-dlp, and the
+  plugin will need updates like yt-dlp does.
+- From some places, PornHub only shows a safe-for-work catalogue, and xHamster wants to verify the
+  visitor's age. The app has to recognise both and say so, instead of showing no results.
+- GStreamer 1.28.9 loses key frames of xHamster's H.264 in HLS, with every decoder. The site ends
+  segments with empty packets, which `tsdemux` doesn't count, so it believes that data is missing.
+  GStreamer's main branch ignores that in HLS (`ignore-continuity-counter`, for 1.30). Until then,
+  prefer AV1 and then MP4, or backport it.
+
 ## 3. Plugins
 
 - Write the WIT interface: search, home, video details, streams, creators, comments.
