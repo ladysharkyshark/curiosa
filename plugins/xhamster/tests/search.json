@@ -1,0 +1,81 @@
+{
+ "orientation": "straight",
+ "correction": false,
+ "entity": {
+  "matchedType": "tag",
+  "total": 83139
+ },
+ "pagination": {
+  "active": 2,
+  "next": 3,
+  "prev": 1,
+  "maxPages": 1808
+ },
+ "searchResult": {
+  "videoThumbProps": [
+   {
+    "id": 61324546,
+    "duration": 1082,
+    "created": 1716615481,
+    "title": "Sample Video Title 1",
+    "videoType": "video",
+    "pageURL": "https://xhamster.com/videos/sample-video-title-1-xhAbC1d",
+    "thumbURL": "https://ic-vt-nss.xhcdn.com/a/B/s(w:526,h:298),webp/061/324/546/v2/526x298.230.webp",
+    "icon": null,
+    "trailerURL": "https://thumb-nss.xhcdn.com/a/F/526x298.t.av1.mp4",
+    "trailerFallbackUrl": "https://thumb-nss.xhcdn.com/a/E/526x298.t.mp4",
+    "views": 438438,
+    "isUHD": true,
+    "landing": {
+     "type": "person",
+     "id": 1,
+     "name": "Sample Name 1",
+     "logo": "https://ic-tt-nss.xhcdn.com/a/Z/avatar1.png",
+     "link": "https://xhamster.com/creators/sample-creator-1",
+     "subscribers": null
+    }
+   },
+   {
+    "id": 83274823,
+    "duration": 1082,
+    "created": 1716615481,
+    "title": "Sample Video Title 2",
+    "videoType": "video",
+    "pageURL": "https://xhamster.com/videos/sample-video-title-2-xhEfG2h",
+    "thumbURL": "https://ic-vt-nss.xhcdn.com/a/B/s(w:526,h:298),webp/061/324/546/v2/526x298.230.webp",
+    "icon": null,
+    "trailerURL": "https://thumb-nss.xhcdn.com/a/F/526x298.t.av1.mp4",
+    "trailerFallbackUrl": "https://thumb-nss.xhcdn.com/a/E/526x298.t.mp4",
+    "views": 0,
+    "landing": {
+     "type": "user",
+     "id": 1,
+     "name": "Sample User 1",
+     "logo": "https://ic-tt-nss.xhcdn.com/a/Z/avatar1.png",
+     "link": "https://xhamster.com/users/sample-user-1/videos",
+     "subscribers": null
+    }
+   },
+   {
+    "id": 2894745,
+    "duration": 1082,
+    "created": 1716615481,
+    "title": "Sample Video Title 3",
+    "videoType": "video",
+    "pageURL": "https://xhamster.com/videos/sample-video-title-3-2894745",
+    "thumbURL": "https://ic-vt-nss.xhcdn.com/a/B/s(w:526,h:298),webp/061/324/546/v2/526x298.230.webp",
+    "icon": null,
+    "trailerURL": "https://thumb-nss.xhcdn.com/a/F/526x298.t.av1.mp4",
+    "trailerFallbackUrl": "https://thumb-nss.xhcdn.com/a/E/526x298.t.mp4",
+    "views": 438438
+   }
+  ],
+  "additionalItems": [
+   {
+    "type": "fhThumb",
+    "props": {},
+    "position": 9
+   }
+  ]
+ }
+}

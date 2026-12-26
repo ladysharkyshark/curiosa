@@ -1,0 +1,180 @@
+use curiosa_plugin::*;
+use scraper::{ElementRef, Html, Selector};
+
+use crate::{SITE, is_id};
+
+pub fn all<'a>(element: ElementRef<'a>, selector: &str) -> Vec<ElementRef<'a>> {
+    element.select(&Selector::parse(selector).expect("a valid selector")).collect()
+}
+
+pub fn first<'a>(element: ElementRef<'a>, selector: &str) -> Option<ElementRef<'a>> {
+    all(element, selector).into_iter().next()
+}
+
+/// The text of an element, on one line.
+pub fn text(element: ElementRef) -> Option<String> {
+    let words: Vec<_> = element.text().flat_map(str::split_whitespace).collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// The videos in the list with this selector, and whether another page follows.
+pub fn videos(page: &Html, list: &str, now: Timestamp) -> Result<(Vec<VideoItem>, bool)> {
+    let page = page.root_element();
+    let list = first(page, list).or_changed("no list of videos")?;
+    // Adverts have no key.
+    let cards = all(list, "li[data-video-vkey]");
+    let items: Vec<_> = cards.iter().filter_map(|card| video(*card, now)).collect();
+    if items.is_empty() && cards.iter().any(|card| !is_paid(*card)) {
+        return Err(Error::SiteChanged("no video in the list can be read".into()));
+    }
+    Ok((items, first(page, "li.page_next a[href]").is_some()))
+}
+
+fn is_paid(card: ElementRef) -> bool {
+    first(card, "i.premiumIcon, a.linkVideoThumb[href^='javascript:']").is_some()
+}
+
+fn video(card: ElementRef, now: Timestamp) -> Option<VideoItem> {
+    let id = card.attr("data-video-vkey").filter(|id| is_id(id) && !is_paid(card))?;
+    let link = first(card, "a[href*='viewkey='][title]")?;
+    let image = first(card, "img.thumb");
+    let image = |name| image?.attr(name).filter(|url| !url.is_empty()).map(str::to_owned);
+    let text = |selector| first(card, selector).and_then(text);
+    Some(VideoItem {
+        thumbnail: image("data-mediumthumb").or_else(|| image("src")),
+        preview: image("data-mediabook"),
+        duration: text("var.duration").and_then(|text| duration(&text)),
+        views: text(".views var").and_then(|text| count(&text)),
+        uploaded: text("var.added").and_then(|text| ago(&text, now)),
+        creator: first(card, ".usernameWrap a[href]").and_then(creator),
+        ..VideoItem::new(id, link.attr("title")?)
+    })
+}
+
+/// From a link to a model, pornstar, channel or user. The ID is the path.
+pub fn creator(link: ElementRef) -> Option<CreatorItem> {
+    let id = creator_id(link.attr("href")?)?;
+    Some(CreatorItem { id, name: text(link)?, avatar: None })
+}
+
+/// The first two parts of a path, such as `model/name`.
+pub fn creator_id(url: &str) -> Option<String> {
+    let path = url.strip_prefix(SITE).unwrap_or(url).strip_prefix('/')?;
+    let mut parts = path.split(['?', '#']).next()?.split('/');
+    let (kind, name) = (parts.next()?, parts.next()?);
+    let fine = ["model", "pornstar", "channels", "users"].contains(&kind)
+        && !name.is_empty()
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.%".contains(&byte));
+    fine.then(|| format!("{kind}/{name}"))
+}
+
+/// `1:02:03` in seconds.
+fn duration(text: &str) -> Option<u32> {
+    text.split(':')
+        .try_fold(0u32, |all, part| all.checked_mul(60)?.checked_add(part.trim().parse().ok()?))
+}
+
+/// `813`, `1,234`, `2.4K` or `1.2M`.
+pub fn count(text: &str) -> Option<u64> {
+    let text = text.trim().replace(',', "");
+    let (number, factor) = match text.char_indices().last()? {
+        (end, 'K') => (&text[..end], 1e3),
+        (end, 'M') => (&text[..end], 1e6),
+        (end, 'B') => (&text[..end], 1e9),
+        _ => (text.as_str(), 1.0),
+    };
+    let number: f64 = number.parse().ok()?;
+    (number >= 0.0).then_some((number * factor).round() as u64)
+}
+
+/// `6 days ago`. The site only says it that roughly.
+pub fn ago(text: &str, now: Timestamp) -> Option<Timestamp> {
+    const DAY: u64 = 24 * 60 * 60;
+    if text.eq_ignore_ascii_case("yesterday") {
+        return Some(now - DAY);
+    }
+    let mut words = text.split(' ');
+    let number: u64 = words.next()?.parse().ok()?;
+    let unit = match words.next()?.trim_end_matches('s') {
+        "second" => 1,
+        "minute" => 60,
+        "hour" => 60 * 60,
+        "day" => DAY,
+        "week" => 7 * DAY,
+        "month" => 30 * DAY,
+        "year" => 365 * DAY,
+        _ => return None,
+    };
+    // Where the site does not know the date, it says "56 years ago".
+    let age = number.checked_mul(unit).filter(|age| *age < 30 * 365 * DAY)?;
+    now.checked_sub(age)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: Timestamp = 1_800_000_000;
+    const DAY: u64 = 86_400;
+
+    fn read(page: &str, list: &str) -> Result<(Vec<VideoItem>, bool)> {
+        videos(&Html::parse_document(page), list, NOW)
+    }
+
+    #[test]
+    fn reads_search_results() {
+        let page = include_str!("../tests/search.html");
+        let (items, more) = read(page, "#videoSearchResult").unwrap();
+        assert!(more);
+        assert_eq!(items.len(), 2);
+        let first = &items[0];
+        assert_eq!(
+            (first.id.as_str(), first.title.as_str()),
+            ("3f2d894336c6a", "Sample & Title 1")
+        );
+        assert_eq!(first.duration, Some(13 * 60 + 4));
+        assert_eq!(first.views, Some(2400));
+        assert_eq!(first.uploaded, Some(NOW - 6 * DAY));
+        assert!(first.thumbnail.as_ref().unwrap().ends_with("hmac=ab&validto=3"));
+        assert!(first.preview.as_ref().unwrap().contains(".webm?"));
+        let creator = first.creator.as_ref().unwrap();
+        let creator = (creator.id.as_str(), creator.name.as_str());
+        assert_eq!(creator, ("pornstar/sample-pornstar-1", "Sample Name 1"));
+        assert_eq!(items[1].duration, Some(5064));
+        assert_eq!(items[1].views, Some(813));
+        assert_eq!(items[1].creator.as_ref().unwrap().id, "channels/sample-channel-1");
+    }
+
+    #[test]
+    fn reads_the_home_list_without_paid_videos() {
+        let (items, more) = read(include_str!("../tests/home.html"), "#videoCategory").unwrap();
+        assert!(!more);
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].views, items[0].uploaded), (Some(1_200_000), None));
+    }
+
+    #[test]
+    fn notices_a_changed_page() {
+        assert!(matches!(read("<p>", "#a"), Err(Error::SiteChanged(_))));
+        let page = r#"<ul id="a"><li data-video-vkey="1">"#;
+        assert!(matches!(read(page, "#a"), Err(Error::SiteChanged(_))));
+    }
+
+    #[test]
+    fn reads_rough_numbers() {
+        assert_eq!(count("1,234"), Some(1234));
+        assert_eq!(count(""), None);
+        assert_eq!(count("nan"), None);
+        assert_eq!(ago("1 month ago", NOW), Some(NOW - 30 * DAY));
+        assert_eq!(ago("just now", NOW), None);
+    }
+
+    #[test]
+    fn recognises_creators() {
+        assert_eq!(creator_id("/model/a-b").as_deref(), Some("model/a-b"));
+        let url = "https://www.pornhub.com/channels/a/videos?o=da";
+        assert_eq!(creator_id(url).as_deref(), Some("channels/a"));
+        assert_eq!(creator_id("/view_video.php?viewkey=1"), None);
+        assert_eq!(creator_id("/model/"), None);
+    }
+}

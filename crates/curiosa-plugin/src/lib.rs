@@ -217,13 +217,34 @@ impl Request {
 
     /// Sends it, and turns a status that isn't a success into an error.
     pub async fn send(self) -> Result<Response> {
-        let response = http::send(self).await?;
+        let response = self.send_any().await?;
         match response.status {
             200..=299 => Ok(response),
             404 | 410 => Err(Error::NotFound),
             status => Err(RequestError::Status(status).into()),
         }
     }
+}
+
+impl Request {
+    /// Sends it, and returns the answer whatever its status is.
+    pub async fn send_any(self) -> Result<Response> {
+        Ok(http::send(self).await?)
+    }
+}
+
+/// Encodes text for the part of an address after the `?`.
+pub fn encode(text: &str) -> String {
+    let mut encoded = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b' ' => encoded.push('+'),
+            b'-' | b'_' | b'.' | b'~' => encoded.push(byte.into()),
+            _ if byte.is_ascii_alphanumeric() => encoded.push(byte.into()),
+            _ => encoded += &format!("%{byte:02X}"),
+        }
+    }
+    encoded
 }
 
 impl Response {
@@ -288,6 +309,11 @@ pub fn interleave<T>(lists: impl IntoIterator<Item = Vec<T>>) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn encodes_text() {
+        assert_eq!(super::encode("a b&c=é"), "a+b%26c%3D%C3%A9");
+    }
+
     #[test]
     fn interleaves_lists_of_any_length() {
         assert_eq!(

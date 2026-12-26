@@ -1,8 +1,15 @@
 //! PornHub.
 
+mod comment;
+mod creator;
+mod list;
 mod video;
 
+use std::collections::HashSet;
+
 use curiosa_plugin::*;
+use futures_util::future::join;
+use scraper::Html;
 
 const SITE: &str = "https://www.pornhub.com";
 
@@ -15,8 +22,20 @@ impl Plugin for PornHub {
             name: "PornHub".into(),
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
-            features: Features::empty(),
-            sorts: vec![],
+            features: Features::HOME
+                | Features::SEARCH
+                | Features::CREATORS
+                | Features::COMMENTS
+                | Features::MIN_DURATION
+                | Features::MAX_DURATION
+                | Features::UPLOADED_AFTER,
+            sorts: vec![
+                Sort::Relevance,
+                Sort::Newest,
+                Sort::MostViewed,
+                Sort::TopRated,
+                Sort::Longest,
+            ],
             filters: vec![],
         }
     }
@@ -27,9 +46,28 @@ impl Plugin for PornHub {
         if host != "pornhub.com" && !host.ends_with(".pornhub.com") {
             return None;
         }
+        if let Some(id) = list::creator_id(&format!("/{path}")) {
+            return Some(Link::Creator(id));
+        }
         let (_, id) = path.strip_prefix("view_video.php?")?.split_once("viewkey=")?;
         let id = id.split(['&', '#']).next()?;
         is_id(id).then(|| Link::Video(id.into()))
+    }
+
+    async fn home(cursor: Option<String>) -> Result<VideoPage> {
+        let page = page_number(cursor)?;
+        let list = |section| list(format!("{SITE}{section}/video?page={page}"), "#videoCategory");
+        both(list(""), list("/gay"), page).await
+    }
+
+    async fn search(query: Query, cursor: Option<String>) -> Result<VideoPage> {
+        let page = page_number(cursor)?;
+        let query = search_query(&query, now());
+        let list = |section| {
+            let url = format!("{SITE}{section}/video/search?{query}&page={page}");
+            list(url, "#videoSearchResult")
+        };
+        both(list(""), list("/gay"), page).await
     }
 
     async fn video(id: String) -> Result<Video> {
@@ -50,12 +88,110 @@ impl Plugin for PornHub {
             },
             None => String::new(),
         };
-        video::video(id, url, &settings, &files)
+        video::video(id, url, &page, &settings, &files, now())
+    }
+
+    async fn creator(id: String) -> Result<Creator> {
+        creator::creator(id).await
+    }
+
+    async fn creator_videos(id: String, cursor: Option<String>) -> Result<VideoPage> {
+        let page = page_number(cursor)?;
+        let (url, selector) = creator::videos_page(&id, page)?;
+        let (items, more) = list(url, selector).await?;
+        Ok(VideoPage { items, next: more.then(|| (page + 1).to_string()) })
+    }
+
+    async fn comments(video: String, _: Option<String>) -> Result<CommentPage> {
+        if !is_id(&video) {
+            return Err(Error::NotFound);
+        }
+        let page = page(&format!("{SITE}/view_video.php?viewkey={video}")).await?;
+        let number = video::number_of(&page).or_changed("no number for the comments")?;
+        // All of them at once, the newest first.
+        let url = format!("{SITE}/comment/show?id={number}&popular=0&what=video");
+        let request = Request::get(url).header("X-Requested-With", "XMLHttpRequest");
+        let items = comment::comments(&request.send().await?.text(), now());
+        Ok(CommentPage { items, next: None })
     }
 }
 
 fn is_id(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn page_number(cursor: Option<String>) -> Result<u32> {
+    cursor.map_or(Ok(1), |cursor| cursor.parse().map_err(|_| Error::NotFound))
+}
+
+fn search_query(query: &Query, now: Timestamp) -> String {
+    let mut text = format!("search={}", encode(&query.text));
+    let sort = match query.sort {
+        None | Some(Sort::Relevance) => None,
+        Some(Sort::Newest) => Some("mr"),
+        Some(Sort::MostViewed) => Some("mv"),
+        Some(Sort::TopRated) => Some("tr"),
+        Some(Sort::Longest) => Some("lg"),
+    };
+    if let Some(sort) = sort {
+        text += &format!("&o={sort}");
+    }
+    if let Some(after) = query.uploaded_after {
+        text += match now.saturating_sub(after) / (24 * 60 * 60) {
+            0..=1 => "&t=t",
+            2..=7 => "&t=w",
+            8..=31 => "&t=m",
+            32..=366 => "&t=y",
+            _ => "",
+        };
+    }
+    // The site takes minutes.
+    if let Some(seconds) = query.min_duration {
+        text += &format!("&min_duration={}", seconds / 60);
+    }
+    if let Some(seconds) = query.max_duration {
+        text += &format!("&max_duration={}", seconds.div_ceil(60));
+    }
+    text
+}
+
+/// The site has two sections: gay videos, and all others. We show both, in turn.
+async fn both(
+    first: impl Future<Output = Result<(Vec<VideoItem>, bool)>>,
+    second: impl Future<Output = Result<(Vec<VideoItem>, bool)>>,
+    page: u32,
+) -> Result<VideoPage> {
+    let (first, second) = join(first, second).await;
+    // One section is better than none.
+    let ((first, more), (second, more_too)) = match (first, second) {
+        (Ok(first), Ok(second)) => (first, second),
+        (Ok(one), Err(error)) | (Err(error), Ok(one)) => {
+            log(Level::Warn, &format!("a section is missing: {error:?}"));
+            (one, (vec![], false))
+        }
+        (Err(error), Err(_)) => return Err(error),
+    };
+    // Some words, such as "gay", make the site show the other section in both.
+    let mut seen = HashSet::new();
+    let mut items = interleave([first, second]);
+    items.retain(|item| seen.insert(item.id.clone()));
+    Ok(VideoPage { items, next: (more || more_too).then(|| (page + 1).to_string()) })
+}
+
+/// Fetches a list of videos, and whether there are more.
+async fn list(url: String, list: &str) -> Result<(Vec<VideoItem>, bool)> {
+    let response = Request::get(url).send_any().await?;
+    let status = response.status;
+    let page = response.text();
+    if let Some(block) = refused(&page) {
+        return Err(Error::Blocked(block));
+    }
+    match status {
+        200 => list::videos(&Html::parse_document(&page), list, now()),
+        // Nothing found, or past the last page.
+        404 => Ok((vec![], false)),
+        status => Err(RequestError::Status(status).into()),
+    }
 }
 
 /// Fetches a page, and recognises the ones that the site shows instead.
@@ -93,6 +229,20 @@ mod tests {
         assert_eq!(id("https://notpornhub.com/view_video.php?viewkey=ph5f0c1a2b3d4e5"), None);
         assert_eq!(id("https://www.pornhub.com/view_video.php?viewkey="), None);
         assert_eq!(id("https://www.pornhub.com/"), None);
+    }
+
+    #[test]
+    fn asks_for_what_was_searched() {
+        let query = Query {
+            text: "a & b".into(),
+            sort: Some(Sort::Newest),
+            min_duration: Some(600),
+            max_duration: Some(601),
+            uploaded_after: Some(1_800_000_000 - 7 * 86_400),
+            filters: vec![],
+        };
+        let query = search_query(&query, 1_800_000_000);
+        assert_eq!(query, "search=a+%26+b&o=mr&t=w&min_duration=10&max_duration=11");
     }
 
     #[test]

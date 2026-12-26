@@ -1,0 +1,148 @@
+{
+ "videoEntity": {
+  "id": 81284466,
+  "duration": 725,
+  "title": "Sample Video Title 1",
+  "description": "Sample text.",
+  "views": 9398348,
+  "rating": {
+   "likes": 4181,
+   "dislikes": 143,
+   "value": 97
+  },
+  "isGeoBlocked": false,
+  "maxResolution": "1080p",
+  "thumbBig": "https://ic-vt-nss.xhcdn.com/a/R/526x298.218.webp"
+ },
+ "videoModel": {
+  "id": 81284466,
+  "title": "Sample Video Title 1",
+  "created": 1729396934,
+  "thumbURL": "https://ic-vt-nss.xhcdn.com/a/S/2560x1440.218.webp",
+  "trailerURL": "https://thumb-nss.xhcdn.com/a/h/526x298.t.mp4",
+  "author": {
+   "pageURL": "https://xhamster.com/users/sample-user-1",
+   "name": "Sample User 1"
+  },
+  "landing": {
+   "type": "person",
+   "name": "Sample Name 1",
+   "logo": "https://ic-tt-nss.xhcdn.com/a/K/avatar1.jpg",
+   "link": "https://xhamster.com/gay/creators/sample-creator-1"
+  }
+ },
+ "videoTagsComponent": {
+  "tags": [
+   {
+    "name": "Sample Name 1",
+    "url": "https://xhamster.com/creators/sample-creator-1",
+    "isCategory": false,
+    "isTag": false,
+    "isPornstar": true,
+    "isCreator": true,
+    "thumbUrl": "https://ic-tt-nss.xhcdn.com/a/G/avatar1.jpg"
+   },
+   {
+    "name": "Amateur",
+    "url": "https://xhamster.com/categories/amateur",
+    "isCategory": true,
+    "isTag": false,
+    "isPornstar": false,
+    "isCreator": false,
+    "thumbUrl": null
+   },
+   {
+    "name": "Real Homemade",
+    "url": "https://xhamster.com/tags/real-homemade",
+    "isCategory": false,
+    "isTag": true,
+    "isPornstar": false,
+    "isCreator": false,
+    "thumbUrl": null
+   }
+  ]
+ },
+ "relatedVideosComponent": {
+  "videoTabInitialData": {
+   "videoListProps": {
+    "videoThumbProps": [
+     {
+      "id": 61324546,
+      "duration": 1082,
+      "created": 1716615481,
+      "title": "Sample Video Title 1",
+      "videoType": "video",
+      "pageURL": "https://xhamster.com/videos/sample-video-title-1-xhAbC1d",
+      "thumbURL": "https://ic-vt-nss.xhcdn.com/a/B/s(w:526,h:298),webp/061/324/546/v2/526x298.230.webp",
+      "icon": null,
+      "trailerURL": "https://thumb-nss.xhcdn.com/a/F/526x298.t.av1.mp4",
+      "trailerFallbackUrl": "https://thumb-nss.xhcdn.com/a/E/526x298.t.mp4",
+      "views": 438438,
+      "isUHD": true,
+      "landing": {
+       "type": "person",
+       "id": 1,
+       "name": "Sample Name 1",
+       "logo": "https://ic-tt-nss.xhcdn.com/a/Z/avatar1.png",
+       "link": "https://xhamster.com/creators/sample-creator-1",
+       "subscribers": null
+      }
+     }
+    ]
+   }
+  }
+ },
+ "commentsComponent": {
+  "commentsList": {
+   "items": [
+    {
+     "id": "1f98bacfdc5c73e75a74dc63",
+     "text": "Sample text.",
+     "replyToId": null,
+     "created": 1721321945,
+     "likes": 5,
+     "author": {
+      "name": "Sample User 2"
+     }
+    },
+    {
+     "id": "7c4e2843488f65637a363337",
+     "text": "A reply.",
+     "replyToId": "1f98bacfdc5c73e75a74dc63",
+     "created": 1726416852,
+     "likes": 7,
+     "author": {
+      "name": "Sample User 3"
+     }
+    }
+   ],
+   "counters": {
+    "total": 22,
+    "pages": 2
+   }
+  }
+ },
+ "xplayerSettings": {
+  "sources": {
+   "standard": {
+    "h264": [
+     {
+      "url": "R4CCNxgrHgUPAoMZPWGEXETapyBT8N7yae5_YeLI8QkGSTtsTk1vC6D6txbTin8zvj_SDZu5-IzPjqGDDBtKabtRnjWNPyTOBrQgE9-0pfoTSlV8pIDWNV12nHCJO7XqBW4jGh3krSQHoBtp52-lZeo7saRwWjos7XDjuVkGlfPFRxP1HcddKt1xAq7AC7S4qltpVYcadUSFg0ivwCtY5FgsSU0GOv1-Z-O2lcQcXPJYFBtF0_hi8Ompz0",
+      "fallback": "p07NPmFVgHNM2TCbDc-ZIE0XrNdpbOHyALUXBnoEarpJG4Nho0__WeBOCTBIqN5H2ES7aAxgUchBmCp3jJa9jlOgIoXe9Raa3rpqj-JLqZ_a0cLL-KWMLV9V9qHu90SUh3JL_8arD1hA3CwZ4BIOoQT6FuxxTcrzCKyNaS0oAKotLbb9Lm",
+      "quality": "720p",
+      "label": "720p",
+      "type": "HD"
+     }
+    ]
+   },
+   "hls": {
+    "av1": {
+     "url": "si_aPhKy03l3WAhzgDEFOSEPmeowxyDGaTyT4m5d-uqhtPxnn-KAe8qSVQNblr0uj0238oAxuvkn53HGEJAD9p50vzxzCv9pwhDO_zXB0pBX_LjugAEtJ-BMMywk3wcPkkaNocfkz5w8taYYa6dFoZamfP3iE0ghofOg2RLmIFVbyvqpyXUYULp8TIiPzLhOrb-pwc7IXPg5bqkp9ZIvftXjxcaQRN_9aR67bhA0CwEaQfD54PrVCLgib3qPf17k"
+    },
+    "h264": {
+     "url": "C6-UczZNeqtMRGOLfe-pGN4ruoUKqXxqKS68PTGf5s4CM12HUndrdEYPEZ4ZwyzdCvhwl9o-V79e2FgMoQmZJ9kqZfYPSACdImwXADuxfLruRAGhSCDflgDuIK4vEb8LxQZRfjlcdxndgxT3rchV0sZM_MJE5TKAlFhjnZz1Alp4ZJFu3Urstgs4loEbReCbyQVQHDopDU-OmCZuLgm0RlXCVeAkZ7NIxHz410ExStp1xfMQkbNQD3pIBPM"
+    }
+   }
+  }
+ }
+}

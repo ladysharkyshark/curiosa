@@ -1,0 +1,161 @@
+//! Tries every function of the plugins on the real sites, and prints what works.
+//!
+//! ```sh
+//! cargo run -p curiosa-core --example check -- FOLDER_WITH_PLUGINS [search terms]
+//! ```
+//!
+//! It prints no titles, names or addresses, so the output can be shared.
+
+use std::fmt::Debug;
+use std::sync::Arc;
+use std::time::Instant;
+
+use curiosa_core::types::{Features, Protocol, Query, Sort, Stream, VideoPage};
+use curiosa_core::{Core, Plugin};
+
+async fn step<T, E: Debug>(
+    name: &str,
+    call: impl Future<Output = Result<T, E>>,
+    describe: impl Fn(&T) -> String,
+) -> Option<T> {
+    let start = Instant::now();
+    let result = call.await;
+    let time = start.elapsed().as_millis();
+    match result {
+        Ok(value) => {
+            println!("  {name}: {} ({time} ms)", describe(&value));
+            Some(value)
+        }
+        Err(error) => {
+            println!("  {name}: FAILED, {error:?} ({time} ms)");
+            None
+        }
+    }
+}
+
+/// Asks for the start of a stream the way a player would, not like a browser. Without the address,
+/// because that can contain the visitor's.
+async fn start(stream: &Stream) -> Result<String, String> {
+    let mut request = wreq::get(&stream.url).header("Range", "bytes=0-4095");
+    for header in &stream.headers {
+        request = request.header(&header.name, &header.value);
+    }
+    let error = |error: wreq::Error| error.without_uri().to_string();
+    let response = request.send().await.map_err(error)?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(status.to_string());
+    }
+    let start = response.bytes().await.map_err(error)?;
+    let fine = match stream.protocol {
+        Protocol::Hls => start.starts_with(b"#EXTM3U"),
+        Protocol::File => start.get(4..8) == Some(b"ftyp"),
+    };
+    if fine { Ok(status.to_string()) } else { Err(format!("{status}, but not a video")) }
+}
+
+/// How many rows have each optional part.
+fn page(page: &VideoPage) -> String {
+    let items = &page.items;
+    let count = |has: fn(&curiosa_core::types::VideoItem) -> bool| {
+        items.iter().filter(|item| has(item)).count()
+    };
+    format!(
+        "{} videos, {} thumbnails, {} previews, {} durations, {} views, {} dates, {} creators, more: {}",
+        items.len(),
+        count(|item| item.thumbnail.is_some()),
+        count(|item| item.preview.is_some()),
+        count(|item| item.duration.is_some()),
+        count(|item| item.views.is_some()),
+        count(|item| item.uploaded.is_some()),
+        count(|item| item.creator.is_some()),
+        page.next.is_some(),
+    )
+}
+
+async fn check(site: Arc<Plugin>, text: &str) {
+    println!("{}", site.info().name);
+    let query = |text: &str, sort| Query {
+        text: text.into(),
+        sort,
+        min_duration: None,
+        max_duration: None,
+        uploaded_after: None,
+        filters: vec![],
+    };
+    let home = step("home", site.home(None), page).await;
+    if let Some(next) = home.and_then(|page| page.next) {
+        step("home, page 2", site.home(Some(next)), page).await;
+    }
+    let found = step("search", site.search(query(text, None), None), page).await;
+    let next = found.as_ref().and_then(|page| page.next.clone());
+    if next.is_some() {
+        step("search, page 2", site.search(query(text, None), next), page).await;
+    }
+    let newest = query(text, Some(Sort::Newest));
+    step("search, newest", site.search(newest, None), page).await;
+    step("search for nonsense", site.search(query("qzxvjwkqpzy", None), None), page).await;
+
+    let Some(found) = found else { return };
+    if let Some(url) = found.items.iter().find_map(|item| item.thumbnail.as_ref()) {
+        step("thumbnail", site.image(url), |image| format!("{} KB", image.len() / 1024)).await;
+    }
+    // The first two are from different sections.
+    for item in found.items.iter().take(2) {
+        let video = step("video", site.video(item.id.clone()), |video| {
+            let mut text = format!(
+                "{} performers, {} tags, {} related, creator: {}, media:",
+                video.performers.len(),
+                video.tags.len(),
+                video.related.len(),
+                video.item.creator.is_some(),
+            );
+            match &video.media {
+                Ok(media) => text += &format!(" {} streams", media.streams.len()),
+                Err(error) => text += &format!(" FAILED, {error:?}"),
+            }
+            text
+        });
+        let Some(video) = video.await else { continue };
+        for stream in video.media.iter().flat_map(|media| &media.streams) {
+            let name = format!("  {:?} {:?}", stream.protocol, stream.quality);
+            step(&name, start(stream), String::clone).await;
+        }
+    }
+    if site.info().features.contains(Features::COMMENTS) {
+        let id = found.items[0].id.clone();
+        step("comments", site.comments(id, None), |page| page.items.len().to_string()).await;
+    }
+    let mut kinds: Vec<&str> = Vec::new();
+    for creator in found.items.iter().filter_map(|item| item.creator.as_ref()) {
+        // One of each kind, such as `model/`.
+        let kind = creator.id.rsplit_once('/').map_or("", |(kind, _)| kind);
+        if kinds.contains(&kind) || kinds.len() == 4 {
+            continue;
+        }
+        kinds.push(kind);
+        let id = || creator.id.clone();
+        step(kind, site.creator(id()), |creator| {
+            let (videos, fans) = (creator.videos, creator.subscribers);
+            format!("{videos:?} videos, {fans:?} subscribers")
+        })
+        .await;
+        step(&format!("{kind}, videos"), site.creator_videos(id(), None), page).await;
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(1);
+    let folder = args.next().ok_or("which folder has the plugins?")?;
+    let text = args.collect::<Vec<_>>().join(" ");
+    let text = if text.is_empty() { "massage" } else { &text };
+    let core = Core::load(&[folder]).await?;
+    for (file, error) in core.failed() {
+        println!("{}: {error}", file.display());
+    }
+    for site in core.sites() {
+        check(site.clone(), text).await;
+    }
+    Ok(())
+}
