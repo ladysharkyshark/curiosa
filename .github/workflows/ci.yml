@@ -48,6 +48,9 @@ jobs:
       run:
         shell: nix develop .#ci --command bash -e {0}
     steps:
+      # The tests need more space than the runner has left. When it runs out, the linker crashes.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+        shell: bash
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
       - uses: actions/cache@v6
@@ -59,6 +62,26 @@ jobs:
           restore-keys: test-
       - run: cargo test --workspace --locked
       - run: cargo build --profile plugin --target wasm32-unknown-unknown -p plugin-pornhub -p plugin-xhamster --locked
+
+  # Nothing runs there yet, but the core has to stay usable for the app.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: android-${{ hashFiles('Cargo.lock') }}
+          restore-keys: android-
+      # The runner already has the NDK, which is large.
+      - run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          rustup default stable
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          ./android.sh build -p curiosa-core --example check --locked
 
   # Finds memory that is used after it was freed, also by the C libraries: they get garbage and crash.
   address-sanitizer:

@@ -169,7 +169,7 @@ How it is built:
   old compiled plugins are kept for tests.
 - `cargo run -p curiosa-core --example check -- FOLDER` tries the plugins on the real sites. It
   prints no titles, names or addresses.
-- Still missing: one set of tests that every plugin has to pass, building `core` for Android in CI,
+- Still missing: one set of tests that every plugin has to pass,
   automatic quality on PornHub, and removing `spikes/reach`, which the plugins replace.
 - The addresses of MP4 files on both sites contain the visitor's IP address. Never log or share them.
 
@@ -190,7 +190,6 @@ the player with a quality menu, speed and keys. The design is still to come, and
   comments, sorting and filtering, incognito, settings, export and import. The player already
   continues where it was, and remembers the volume.
 - More than the videos of a creator. Both plugins offer it already.
-- Keeping the screen on while a video plays.
 
 ## 5. Downloads
 
