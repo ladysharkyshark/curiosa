@@ -1,7 +1,7 @@
 //! The site scrambles the addresses of its streams. How to undo that comes from yt-dlp's extractor,
 //! which is in the public domain. The site changes the constants now and then.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_json::Value;
 use wreq::Client;
@@ -92,8 +92,16 @@ fn initials(html: &str) -> Result<Value> {
     Ok(values.next().context("window.initials is empty")??)
 }
 
+/// Whether the site wants to verify the visitor's age first.
+fn wants_age(html: &str) -> bool {
+    html.contains(r#""isAgeVerificationRequired":true"#)
+        && !html.contains(r#""isAgeVerified":true"#)
+}
+
 fn video_urls(html: &str) -> Vec<String> {
-    let link = Regex::new(r#"href="(https://xhamster\.com/videos/[^"?/]+-[0-9A-Za-z]+)""#).unwrap();
+    // Some links have the title before the ID.
+    let link = Regex::new(r#"href="(https://xhamster\.com/videos/(?:[^"?/]+-)?[0-9A-Za-z]+)""#);
+    let link = link.unwrap();
     let mut urls: Vec<_> = link.captures_iter(html).map(|found| found[1].to_owned()).collect();
     urls.dedup();
     urls
@@ -134,11 +142,17 @@ fn from_settings(settings: &Value) -> Vec<Stream> {
 
 pub async fn streams(client: &Client, terms: &str) -> Result<(String, Vec<Stream>)> {
     let html = page(client, &format!("{HOST}/search/{terms}"), "xhamster-search").await?;
+    if wants_age(&html) {
+        bail!("the site requires age verification");
+    }
     let urls = video_urls(&html);
     eprintln!("  {} videos", urls.len());
 
     let address = urls.get(urls.len() / 2).context("no videos in the results")?;
     let html = page(client, address, "xhamster-video").await?;
+    if wants_age(&html) {
+        bail!("the video requires age verification");
+    }
     let initials = initials(&html)?;
     let video = &initials["videoModel"];
     eprintln!("  title: {}, {} s", video["title"], video["duration"]);
@@ -165,6 +179,21 @@ mod tests {
             }
         }
         text
+    }
+
+    #[test]
+    fn notices_the_age_check() {
+        assert!(wants_age(r#"{"isAgeVerified":false,"isAgeVerificationRequired":true}"#));
+        assert!(!wants_age(r#"{"isAgeVerified":true,"isAgeVerificationRequired":false}"#));
+    }
+
+    #[test]
+    fn finds_links_with_and_without_a_title() {
+        let html = r#"<a href="https://xhamster.com/videos/xhAb12"><a href="https://xhamster.com/videos/a-title-xhCd34">
+            <a href="https://xhamster.com/creators/videos/name">"#;
+        let expected =
+            ["https://xhamster.com/videos/xhAb12", "https://xhamster.com/videos/a-title-xhCd34"];
+        assert_eq!(video_urls(html), expected);
     }
 
     /// Scrambles the way that `unscramble` undoes, with seeds that use every generator.

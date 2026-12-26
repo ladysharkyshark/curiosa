@@ -54,6 +54,7 @@ pub async fn streams(client: &Client, terms: &str) -> Result<(String, Vec<Stream
     if is_challenge(&html) {
         bail!("JS challenge on the search page, saved");
     }
+    eprintln!("  safe for work only: {}", html.contains("sfw-page"));
     let ids = video_ids(&html);
     eprintln!("  {} videos", ids.len());
 
@@ -71,7 +72,14 @@ pub async fn streams(client: &Client, terms: &str) -> Result<(String, Vec<Stream
     for (quality, url) in from_definitions(&vars["mediaDefinitions"]) {
         // This address lists the MP4 files as JSON.
         if url.contains("/video/get_media") {
-            let list = page(client, &url, "pornhub-media").await?;
+            // The site does not always offer them. HLS can still work.
+            let list = match page(client, &url, "pornhub-media").await {
+                Ok(list) => list,
+                Err(error) => {
+                    eprintln!("  no MP4 files: {error:#}");
+                    continue;
+                }
+            };
             let list = serde_json::from_str(&list).context("the list of MP4 files")?;
             let files = from_definitions(&list);
             streams.extend(files.iter().map(|(quality, url)| Stream::new(quality, url)));
