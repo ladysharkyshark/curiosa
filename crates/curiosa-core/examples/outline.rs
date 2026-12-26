@@ -1,19 +1,32 @@
-//! Shows how a page is built that a site only shows to someone who is logged in, for writing plugins.
+//! Shows how the pages are built that a site only shows to someone who is logged in, for writing
+//! plugins.
 //!
 //! ```sh
-//! cargo run -p curiosa-core --example outline -- HOST cookies
-//! cargo run -p curiosa-core --example outline -- HOST /path [CSS selector]
-//! cargo run -p curiosa-core --example outline -- HOST /path json [key.key]
+//! cargo run -p curiosa-core --example outline -- HOST STEP...
 //! ```
 //!
-//! It uses the login of the first browser that has cookies for the site. Only tags, classes and keys
-//! are printed. Texts, numbers, names and the values of cookies are not, so the output can be shared.
-//! In a path, `{me}` stands for the user name, which is taken from the first link to `/users/`.
+//! It uses the login of the first browser that has cookies for the site, and takes these steps in
+//! turn. Give each one as a single argument, or on a line of its own to the standard input. The latter
+//! keeps the page while you decide what else to look at, without loading it again.
+//!
+//! - `cookies` shows the names of the cookies.
+//! - `anonymous` leaves the login out from here on.
+//! - `cookie NAME=VALUE` replaces a cookie, and `cookie NAME` removes it.
+//! - `wait SECONDS` changes the pause before each page, which is 5 seconds at first.
+//! - `/path` loads a page. `{me}` in it is the user name, from the first link to `/users/` on the
+//!   page before. Anything but a normal answer ends the run, because the site may have had enough.
+//! - `@key.key` loads the page whose address is there in the JSON of the page before.
+//! - `json` shows the keys of the page's JSON, and `json key.key` one part of it.
+//! - `css SELECTOR` shows the first three elements that match, and how many there are.
+//!
+//! Only tags, classes and keys are printed. Texts, numbers, names and the values of cookies are not,
+//! so the output can be shared.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use curiosa_core::types::{Header, Method};
-use curiosa_core::{Browser, Cookies, Fetch, Request, installed_browsers};
+use curiosa_core::{Browser, Cookie, Cookies, Fetch, Request, installed_browsers};
 use scraper::{ElementRef, Html, Selector};
 use serde_json::Value;
 
@@ -21,7 +34,8 @@ type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
 const MAX_LINES: usize = 400;
 
-/// The parts of addresses that belong to the site. Anything else could be a name.
+/// The parts of addresses that belong to the site. Anything else could be a name, or say what someone
+/// likes, such as the section of the site that they use.
 const KNOWN: &[&str] = &[
     "account",
     "authenticate",
@@ -33,7 +47,6 @@ const KNOWN: &[&str] = &[
     "feed",
     "feeds",
     "following",
-    "gay",
     "history",
     "liked",
     "likes",
@@ -54,7 +67,6 @@ const KNOWN: &[&str] = &[
     "recent",
     "recommended",
     "settings",
-    "shemale",
     "signout",
     "subscriptions",
     "user",
@@ -82,7 +94,9 @@ fn mask_url(url: &str) -> String {
         None => (String::new(), path),
     };
     let known = |part: &str| {
-        if part.is_empty() || KNOWN.contains(&part) { part.into() } else { "*".to_owned() }
+        // `{page}` or the like is a gap that a script fills in.
+        let gap = part.starts_with('{') && part.len() < 10;
+        if part.is_empty() || gap || KNOWN.contains(&part) { part.into() } else { "*".to_owned() }
     };
     let path: Vec<_> = path.split('/').map(known).collect();
     let keys: Vec<_> = query
@@ -104,18 +118,18 @@ fn tag(element: ElementRef) -> String {
             name => format!(" {}", mask(name)),
         };
     }
-    let own: usize =
-        element.children().filter_map(|n| Some(n.value().as_text()?.trim().len())).sum();
-    if own > 0 { line + &format!(" (text, {own})") } else { line }
+    let mut texts = element.children().filter_map(|node| node.value().as_text());
+    if texts.any(|text| !text.trim().is_empty()) { line + " (text)" } else { line }
 }
 
-/// Of several elements in a row that look the same, only the first.
+/// Of several elements in a row that look the same, only the first. How many there are can say something
+/// about the account.
 fn outline(element: ElementRef, depth: usize, lines: &mut Vec<String>) {
     lines.push(format!("{}{}", "  ".repeat(depth), tag(element)));
     let mut last: Option<(String, usize)> = None;
     let finish = |last: &mut Option<(String, usize)>, lines: &mut Vec<String>| {
-        if let Some((_, more @ 1..)) = last.take() {
-            lines.push(format!("{}... {more} more like this", "  ".repeat(depth + 1)));
+        if let Some((_, 1..)) = last.take() {
+            lines.push(format!("{}... more like this", "  ".repeat(depth + 1)));
         }
     };
     for child in element.child_elements() {
@@ -147,9 +161,13 @@ fn outline_json(value: &Value, name: &str, depth: usize, lines: &mut Vec<String>
         Value::String(text) if text.starts_with("http") || text.starts_with('/') => {
             lines.push(format!("{indent}{name}: {}", mask_url(text)));
         }
-        Value::String(text) => lines.push(format!("{indent}{name}: text, {}", text.len())),
+        Value::String(text) => {
+            let kind = if text.is_empty() { "empty text" } else { "text" };
+            lines.push(format!("{indent}{name}: {kind}"));
+        }
         Value::Array(items) => {
-            lines.push(format!("{indent}{name}: {} items", items.len()));
+            let kind = if items.is_empty() { "no items" } else { "items" };
+            lines.push(format!("{indent}{name}: {kind}"));
             if let Some(first) = items.first().filter(|_| depth < 6) {
                 outline_json(first, "0", depth + 1, lines);
             }
@@ -163,115 +181,198 @@ fn outline_json(value: &Value, name: &str, depth: usize, lines: &mut Vec<String>
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    let [host, path, more @ ..] = &*args else { return Err("which host and path?".into()) };
-    let address = format!("https://{host}");
+/// What a page says that is there instead of the real one.
+const REFUSALS: &[&str] =
+    &["RNKEY", "go()", "captcha", "cf-chl", "Just a moment", "Access Denied", "sfw-page", "login"];
 
-    let mut login = None;
-    for browser in installed_browsers() {
-        for (index, profile) in browser.profiles().iter().enumerate() {
-            let cookies = browser.cookies(profile, std::slice::from_ref(&address)).await;
-            let result = cookies.as_ref().map(Vec::len);
-            println!("{}, profile {index}: {result:?} cookies", browser.name);
-            if let Ok(cookies) = cookies
-                && !cookies.is_empty()
-                && login.is_none()
-            {
-                login = Some((cookies, browser.engine()));
-            }
-        }
-    }
-    let (login, engine) = login.ok_or("no browser has cookies for this site")?;
-    if path == "cookies" {
-        for cookie in login {
-            let kind = if cookie.host_only { "only this host" } else { "with subdomains" };
-            let end = if cookie.expires.is_some() { "" } else { ", until the browser closes" };
-            println!("{} ({kind}, {}{end})", mask(&cookie.name), mask(&cookie.path));
-        }
-        return Ok(());
-    }
+struct Site {
+    http: Browser,
+    address: String,
+    login: Vec<Cookie>,
+    cookies: Cookies,
+    pause: Duration,
+}
 
-    let http = Browser::new()?;
-    let get = async |path: &str| -> Result<String> {
+impl Site {
+    async fn get(&self, path: &str) -> Result<String> {
         let mut path = path.to_owned();
         for _ in 0..5 {
+            tokio::time::sleep(self.pause).await;
             let accept = Header { name: "accept-language".into(), value: "en-US,en;q=0.9".into() };
             let request = Request {
                 method: Method::Get,
-                url: format!("{address}{path}").parse()?,
+                url: format!("{}{path}", self.address).parse()?,
                 headers: vec![accept],
                 body: vec![],
-                cookies: Cookies::of(&login, engine),
+                cookies: self.cookies.clone(),
             };
-            let response = http.fetch(request).await.map_err(|error| format!("{error:?}"))?;
-            println!("{}: {}", mask_url(&path), response.status);
+            let response = self.http.fetch(request).await.map_err(|error| format!("{error:?}"))?;
+            let status = response.status;
+            println!("\n== {}: {status}", mask_url(&path));
             let location =
                 response.headers.iter().find(|h| h.name.eq_ignore_ascii_case("location"));
-            match location {
-                Some(to) => {
-                    println!("  goes to {}", mask_url(&to.value));
-                    // Never sends the login anywhere else.
-                    let to = to.value.strip_prefix(&address).unwrap_or(&to.value);
-                    if !to.starts_with('/') || to.starts_with("//") {
-                        return Err("another host".into());
-                    }
-                    path = to.into();
+            if let Some(to) = location {
+                println!("goes to {}", mask_url(&to.value));
+                // Never sends the login anywhere else.
+                let to = to.value.strip_prefix(&self.address).unwrap_or(&to.value);
+                if !to.starts_with('/') || to.starts_with("//") {
+                    return Err("another host".into());
                 }
-                None => {
-                    let body = response.body.read(16 << 20).await;
-                    let body = body.map_err(|error| format!("{error:?}"))?;
-                    return Ok(String::from_utf8_lossy(&body).into_owned());
-                }
+                path = to.into();
+                continue;
             }
+            let body = response.body.read(16 << 20).await.map_err(|error| format!("{error:?}"))?;
+            let body = String::from_utf8_lossy(&body).into_owned();
+            if status != 200 {
+                let signs: Vec<_> = REFUSALS.iter().filter(|sign| body.contains(**sign)).collect();
+                return Err(format!("stopped at {status}, a page with {signs:?}").into());
+            }
+            return Ok(body);
         }
         Err("too many redirects".into())
-    };
+    }
+}
 
-    let mut path = path.clone();
-    if path.contains("{me}") {
-        let front = get("/").await?;
-        let me =
-            front.split("/users/").nth(1).and_then(|rest| rest.split(['"', '/', '?', '\\']).next());
-        path = path.replace("{me}", me.ok_or("no link to a user on the front page")?);
-    }
-    let page = get(&path).await?;
+/// The JSON of a page, or the page itself if it is JSON.
+fn json_of(page: &str) -> Result<Value> {
+    let json = page.split_once("window.initials").and_then(|(_, rest)| rest.split_once('='));
+    let json = json.map_or(page, |(_, json)| json);
+    Ok(serde_json::Deserializer::from_str(json).into_iter().next().ok_or("no JSON")??)
+}
+
+fn part<'a>(value: &'a Value, keys: &str) -> Option<&'a Value> {
+    keys.split('.').try_fold(value, |value, key| match key.parse::<usize>() {
+        Ok(index) if value.is_array() => value.get(index),
+        _ => value.get(key),
+    })
+}
+
+fn show_json(page: &str, keys: &str) -> Result<Vec<String>> {
+    let value = json_of(page)?;
     let mut lines = Vec::new();
-    if more.first().is_some_and(|kind| kind == "json") {
-        let json = page.split_once("window.initials").and_then(|(_, rest)| rest.split_once('='));
-        let json = json.map_or(&*page, |(_, json)| json);
-        let mut values = serde_json::Deserializer::from_str(json).into_iter::<Value>();
-        let mut value = values.next().ok_or("no JSON")??;
-        for key in more.get(1).iter().flat_map(|keys| keys.split('.')) {
-            value = value.get(key).cloned().ok_or("no such key")?;
-        }
-        if more.len() == 1 {
-            // Only what there is, because all of it is long.
-            let kind = |value: &Value| match value {
-                Value::Object(map) => format!("{} keys", map.len()),
-                Value::Array(items) => format!("{} items", items.len()),
-                Value::Null => "null".into(),
-                _ => "value".into(),
-            };
-            let keys: BTreeMap<_, _> = value.as_object().ok_or("not an object")?.iter().collect();
-            lines.extend(
-                keys.into_iter().map(|(key, value)| format!("{}: {}", mask(key), kind(value))),
-            );
-        } else {
-            outline_json(&value, "", 0, &mut lines);
-        }
+    if keys.is_empty() {
+        // Only what there is, because all of it is long.
+        let kind = |value: &Value| match value {
+            Value::Object(_) => "keys",
+            Value::Array(_) => "items",
+            Value::Null => "null",
+            _ => "value",
+        };
+        let map: BTreeMap<_, _> = value.as_object().ok_or("not an object")?.iter().collect();
+        lines.extend(map.into_iter().map(|(key, value)| format!("{}: {}", mask(key), kind(value))));
     } else {
-        let page = Html::parse_document(&page);
-        let selector = more.first().map_or("body", String::as_str);
-        let selector = Selector::parse(selector).map_err(|_| "not a CSS selector")?;
-        for element in page.select(&selector).take(3) {
-            outline(element, 0, &mut lines);
+        match part(&value, keys) {
+            Some(value) => outline_json(value, "", 0, &mut lines),
+            None => lines.push("no such key".into()),
         }
     }
+    Ok(lines)
+}
+
+fn show_html(page: &str, selector: &str) -> Result<Vec<String>> {
+    let page = Html::parse_document(page);
+    let selector = Selector::parse(selector).map_err(|_| "not a CSS selector")?;
+    let mut lines = Vec::new();
+    let count = page.select(&selector).count();
+    let count = if count > 3 { "more than 3".into() } else { count.to_string() };
+    lines.push(format!("{count} elements"));
+    for element in page.select(&selector).take(3) {
+        outline(element, 0, &mut lines);
+    }
+    Ok(lines)
+}
+
+async fn step(site: &mut Site, page: &mut String, step: &str) -> Result<()> {
+    let (command, rest) = step.split_once(' ').unwrap_or((step, ""));
+    let mut lines = Vec::new();
+    match command {
+        "cookies" => {
+            for cookie in &site.login {
+                let kind = if cookie.host_only { "only this host" } else { "with subdomains" };
+                let end = if cookie.expires.is_some() { "" } else { ", until the browser closes" };
+                let (name, path) = (mask(&cookie.name), mask(&cookie.path));
+                lines.push(format!("{name} ({kind}, {path}{end})"));
+            }
+        }
+        "anonymous" => {
+            site.login.clear();
+            site.cookies = Cookies::of(&[], site.cookies.engine());
+        }
+        "cookie" => {
+            let (name, value) = rest.split_once('=').unwrap_or((rest, ""));
+            let old = site.login.iter().position(|cookie| cookie.name == name);
+            let old = old.ok_or("the login has no such cookie")?;
+            if value.is_empty() {
+                site.login.remove(old);
+            } else {
+                site.login[old].value = value.into();
+            }
+            site.cookies = Cookies::of(&site.login, site.cookies.engine());
+        }
+        "wait" => site.pause = Duration::from_secs(rest.parse()?),
+        "json" => lines = show_json(page, rest).unwrap_or_else(|error| vec![error.to_string()]),
+        "css" => lines = show_html(page, rest).unwrap_or_else(|error| vec![error.to_string()]),
+        _ => {
+            let mut path = match command.strip_prefix('@') {
+                Some(keys) => {
+                    let json = json_of(page)?;
+                    let url =
+                        part(&json, keys).and_then(Value::as_str).ok_or("no address there")?;
+                    url.strip_prefix(&site.address).unwrap_or(url).to_owned()
+                }
+                None => step.to_owned(),
+            };
+            if !path.starts_with('/') || path.starts_with("//") {
+                return Err("not a step, or another host".into());
+            }
+            if path.contains("{me}") {
+                let me = page.split("/users/").nth(1);
+                let me = me.and_then(|rest| rest.split(['"', '/', '?', '\\']).next());
+                path = path.replace("{me}", me.ok_or("no link to a user on the page before")?);
+            }
+            *page = site.get(&path).await?;
+            return Ok(());
+        }
+    }
+    println!("\n-- {step}");
     let all = lines.len();
     lines.truncate(MAX_LINES);
-    println!("{}\n{all} lines, {} shown", lines.join("\n"), lines.len());
+    println!("{}", lines.join("\n"));
+    if all > MAX_LINES {
+        println!("(only {MAX_LINES} of {all} lines)");
+    }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let [host, steps @ ..] = &*args else { return Err("which host?".into()) };
+    let address = format!("https://{host}");
+    let mut found = None;
+    for browser in installed_browsers() {
+        for (index, profile) in browser.profiles().iter().enumerate() {
+            let cookies = browser.cookies(profile, std::slice::from_ref(&address)).await;
+            let cookies = cookies.unwrap_or_default();
+            if !cookies.is_empty() && found.is_none() {
+                println!("the login is from {}, profile {index}", browser.name);
+                found = Some((cookies, browser.engine()));
+            }
+        }
+    }
+    let (login, engine) = found.ok_or("no browser has cookies for this site")?;
+    let cookies = Cookies::of(&login, engine);
+    let http = Browser::new()?;
+    let mut site = Site { http, address, login, cookies, pause: Duration::from_secs(5) };
+    let mut page = String::new();
+    if steps.is_empty() {
+        for one in std::io::stdin().lines() {
+            step(&mut site, &mut page, one?.trim()).await?;
+        }
+    }
+    for one in steps {
+        step(&mut site, &mut page, one).await?;
+    }
     Ok(())
 }
 
@@ -291,9 +392,9 @@ mod tests {
         outline(div, 0, &mut lines);
         let expected = [
             "div#user-000 title",
-            "  a.b.a href=/users/*/videos?page&q (text, 3)",
-            "  ... 1 more like this",
-            "  a.c (text, 3)",
+            "  a.b.a href=/users/*/videos?page&q (text)",
+            "  ... more like this",
+            "  a.c (text)",
         ];
         let mut found = lines.clone();
         found[0] = found[0].replace(" title#user-000", "#user-000 title");
@@ -303,7 +404,7 @@ mod tests {
         let json = serde_json::json!({ "a": ["Ann"], "b": 7, "c": "https://x.com/users/ann" });
         outline_json(&json, "", 0, &mut lines);
         let expected =
-            [": 3 keys", "  a: 1 items", "    0: text, 3", "  b: number", "  c: x.com/users/*"];
+            [": 3 keys", "  a: items", "    0: text", "  b: number", "  c: x.com/users/*"];
         assert_eq!(lines, expected);
     }
 }
