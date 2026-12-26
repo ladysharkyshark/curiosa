@@ -36,11 +36,17 @@ async fn step<T, E: Debug>(
 /// Asks for the start of a stream the way a player would, not like a browser. Without the address,
 /// because that can contain the visitor's.
 async fn start(stream: &Stream) -> Result<String, String> {
-    let mut request = wreq::get(&stream.url).header("Range", "bytes=0-4095");
+    let error = |error: wreq::Error| error.without_uri().to_string();
+    // PornHub's servers want any user agent, and xHamster's redirect to others.
+    let client = wreq::Client::builder()
+        .user_agent("GStreamer souphttpsrc")
+        .redirect(wreq::redirect::Policy::limited(5))
+        .build()
+        .map_err(error)?;
+    let mut request = client.get(&stream.url).header("Range", "bytes=0-4095");
     for header in &stream.headers {
         request = request.header(&header.name, &header.value);
     }
-    let error = |error: wreq::Error| error.without_uri().to_string();
     let response = request.send().await.map_err(error)?;
     let status = response.status();
     if !status.is_success() {

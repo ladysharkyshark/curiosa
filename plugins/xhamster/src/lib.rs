@@ -88,6 +88,8 @@ impl Plugin for XHamster {
         let number = cursor.map_or(Ok(1), |cursor| cursor.parse().map_err(|_| Error::NotFound))?;
         let page = page(&creator::videos_url(&id, number)?).await?;
         let (items, more) = list::page(&page)?;
+        // Only the pages of users have this.
+        let more = more || page["maxVideoPages"].as_u64() > Some(number.into());
         Ok(VideoPage { items, next: more.then(|| (number + 1).to_string()) })
     }
 

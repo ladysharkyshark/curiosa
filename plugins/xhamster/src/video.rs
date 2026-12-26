@@ -100,9 +100,15 @@ pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
 /// The first page of them. Replies are in the same list.
 pub fn comments(page: &Value) -> Result<Vec<Comment>> {
     let Some(items) = page["commentsComponent"]["commentsList"]["items"].as_array() else {
-        // Someone can turn them off for a video.
-        let off = page["videoEntity"]["isCommentsDisabled"] == true;
-        return if off { Ok(vec![]) } else { Err(Error::SiteChanged("no comments".into())) };
+        let threads = &page["commentsThreadsComponent"];
+        return if page["videoEntity"]["isCommentsDisabled"] == true || threads["total"] == 0 {
+            Ok(vec![])
+        } else if threads.is_object() {
+            // A newer kind of page, which loads them later. How is not known yet.
+            Err(Error::Unsupported)
+        } else {
+            Err(Error::SiteChanged("no comments".into()))
+        };
     };
     let read = |item: &Value| {
         Some(Comment {
@@ -145,6 +151,14 @@ mod tests {
         let comments = comments(&page).unwrap();
         assert_eq!((comments[0].author.as_str(), comments[0].likes), ("Sample User 2", Some(5)));
         assert_eq!(comments[1].parent.as_ref(), Some(&comments[0].id));
+    }
+
+    #[test]
+    fn says_when_comments_cannot_be_read() {
+        let page = |total: u32| json!({ "commentsThreadsComponent": { "total": total } });
+        assert_eq!(comments(&page(0)), Ok(vec![]));
+        assert_eq!(comments(&page(2)), Err(Error::Unsupported));
+        assert!(matches!(comments(&json!({})), Err(Error::SiteChanged(_))));
     }
 
     #[test]

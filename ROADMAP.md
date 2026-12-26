@@ -153,6 +153,8 @@ How it is built:
 - A plugin describes itself with a function, so there is no separate manifest to keep in step. The
   repos of step 6 can generate theirs from it.
 - One call gets a video's details and streams, because both sites have them on the same page.
+- Some sites have quirks that the plugins can't hide. xHamster shows unrelated videos when a search finds
+  nothing, and on some videos its comments are loaded in a way that we don't know yet.
 - Every call runs in a new instance without cookies, so that a plugin can't leak or mix up anything
   between calls. Accounts (step 6) will need an exception for imported cookies.
 - Search covers every section of a site at once, and the app doesn't show that they exist.
@@ -160,6 +162,7 @@ How it is built:
   old compiled plugins are kept for tests.
 - `cargo run -p curiosa-core --example check -- FOLDER` tries the plugins on the real sites. It
   prints no titles, names or addresses.
+- The addresses of MP4 files on both sites contain the visitor's IP address. Never log or share them.
 
 ## 4. The Linux app
 

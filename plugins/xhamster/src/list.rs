@@ -12,11 +12,10 @@ pub fn number<T: TryFrom<u64>>(value: &Value) -> Option<T> {
 }
 
 /// The videos on a page with a list, and whether another page follows.
+///
+/// When a search finds nothing, the site shows unrelated videos. Nothing on the page tells them from
+/// results, so we show them too. `correction` and `matchedType` look like they do, but don't.
 pub fn page(page: &Value) -> Result<(Vec<VideoItem>, bool)> {
-    // The site shows other videos instead of saying that it found nothing.
-    if page["correction"] == true && page["entity"].get("matchedType") == Some(&Value::Null) {
-        return Ok((vec![], false));
-    }
     // A search, the front page or a channel, a creator, and a user.
     let lists = [
         &page["searchResult"],
@@ -155,13 +154,14 @@ mod tests {
     }
 
     #[test]
-    fn hides_what_the_site_shows_when_it_finds_nothing() {
+    fn keeps_results_without_a_matching_category() {
         let mut results: Value =
             serde_json::from_str(include_str!("../tests/search.json")).unwrap();
         results["correction"] = true.into();
-        assert_eq!(page(&results).unwrap().0.len(), 3);
         results["entity"]["matchedType"] = Value::Null;
-        assert_eq!(page(&results), Ok((vec![], false)));
+        assert_eq!(page(&results).unwrap().0.len(), 3);
+        let nothing = json!({ "searchResult": { "videoThumbProps": [] } });
+        assert_eq!(page(&nothing), Ok((vec![], false)));
     }
 
     #[test]
