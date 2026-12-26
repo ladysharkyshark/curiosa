@@ -560,7 +560,7 @@ impl Player {
 
     /// Shows the video in a part of a window, from the next frame of the window on.
     ///
-    /// Returns whether its surface now waits for that frame. Then [`Self::release`] has to follow.
+    /// Returns whether [`Self::settle`] has to follow after that frame.
     pub fn place(
         &self,
         display: &Result<Arc<Display>, Error>,
@@ -591,18 +591,22 @@ impl Player {
         if screen.visible && screen.area == area {
             return false;
         }
-        let resized = (screen.area.width, screen.area.height) != (area.width, area.height);
-        if resized {
-            screen.stage.hold();
-            set_size(&screen.sink, area);
+        // A new size applies immediately, but the position and the hole in the window only change
+        // with the next frame. So the video grows before that frame and shrinks after it, because
+        // it may be too large for the hole, but never too small: the desktop would be visible.
+        let mut larger = area;
+        if screen.visible {
+            larger.width = area.width.max(screen.area.width);
+            larger.height = area.height.max(screen.area.height);
         }
+        set_size(&screen.sink, larger);
         screen.stage.move_to(area.x, area.y);
-        if resized || !screen.visible {
+        if !screen.visible {
             screen.stage.show();
         }
         screen.area = area;
         screen.visible = true;
-        resized
+        larger != area
     }
 
     /// Moves the video to another window. GStreamer's sink cannot change its window, so this makes a
@@ -639,9 +643,10 @@ impl Player {
         Ok(())
     }
 
-    pub fn release(&self) {
+    /// Gives the video its final size, after the frame that [`Self::place`] prepared.
+    pub fn settle(&self) {
         if let Some(screen) = &self.control().screen {
-            screen.stage.release();
+            set_size(&screen.sink, screen.area);
             screen.stage.flush();
         }
     }

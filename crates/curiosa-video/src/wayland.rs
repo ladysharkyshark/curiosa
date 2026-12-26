@@ -121,7 +121,9 @@ impl Stage {
         let subsurface =
             display.subcompositor.get_subsurface(&surface, &parent, &display.queue, ());
         subsurface.place_below(&parent);
-        // Frames appear when they are ready, instead of when Iced draws.
+        // Frames appear when they are ready, instead of when Iced draws. This must stay on: turning
+        // it off for a moment while resizing would keep the sizes in step with the window, but then
+        // the compositor can hold back a frame for good, and GStreamer waits for it forever.
         subsurface.set_desync();
         let nothing = display.compositor.create_region(&display.queue, ());
         surface.set_input_region(Some(&nothing));
@@ -182,16 +184,6 @@ impl Stage {
     /// Moves the surface, together with the next frame of the window.
     pub fn move_to(&self, x: i32, y: i32) {
         self.subsurface.set_position(x, y);
-    }
-
-    /// Holds back every change to the surface until the next frame of the window.
-    pub fn hold(&self) {
-        self.subsurface.set_sync();
-    }
-
-    /// Ends [`Self::hold`].
-    pub fn release(&self) {
-        self.subsurface.set_desync();
     }
 
     pub fn show(&self) {

@@ -145,11 +145,11 @@ impl graphics::Compositor for Compositor {
                 video.hide(surface.id);
             }
         }
-        let mut held = Vec::new();
+        let mut unsettled = Vec::new();
         for Placement { player, bounds, app_scale } in &renderer.placements {
             let area = area(*bounds, viewport.logical_size(), *app_scale);
             if player.place(&self.display, surface.id, &*surface.window, area) {
-                held.push(player);
+                unsettled.push(player);
             }
             surface.videos.push(Arc::downgrade(player));
         }
@@ -162,8 +162,8 @@ impl graphics::Compositor for Compositor {
             background_color,
             on_pre_present,
         );
-        for player in held {
-            player.release();
+        for player in unsettled {
+            player.settle();
         }
         result
     }

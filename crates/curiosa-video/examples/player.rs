@@ -50,7 +50,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         background_color: Color::TRANSPARENT,
         ..theme::default(theme)
     })
-    .window(window::Settings { transparent: true, ..Default::default() })
+    .window(window::Settings {
+        transparent: true,
+        // For rules about this window in the compositor's settings.
+        platform_specific: window::settings::PlatformSpecific {
+            application_id: "curiosa-video-demo".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
     .run()?;
     Ok(())
 }

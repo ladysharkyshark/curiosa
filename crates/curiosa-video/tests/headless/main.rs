@@ -30,6 +30,7 @@ const TESTS: &[(&str, Test)] = &[
     ("controls", |videos| exits("controls", videos)),
     ("missing_file", |videos| exits("missing_file", videos)),
     ("resize", |videos| exits("resize", videos)),
+    ("resize_while_loading", resize_while_loading),
     ("create_and_drop", |videos| exits("create_and_drop", videos)),
     ("close_window", |videos| exits("close_window", videos)),
     ("exit_while_playing", |videos| exits("exit_while_playing", videos)),
@@ -208,6 +209,16 @@ fn hidden(videos: &Path) {
     expect_colours(&weston, &[((400, 300), BLACK)]);
     app.wait_for("shown");
     expect_colours(&weston, &[((400, 300), GREEN)]);
+}
+
+/// The first frames arrive while the size still changes. The video must not get stuck.
+fn resize_while_loading(videos: &Path) {
+    for _ in 0..15 {
+        let weston = Weston::fullscreen();
+        let app = App::start("resize_while_loading", &weston, videos);
+        app.wait_for("settled");
+        expect_colours(&weston, &[((400, 100), GREEN), ((400, 500), GREEN)]);
+    }
 }
 
 /// The connection breaks while a video plays. Iced then drops its connection before the video.

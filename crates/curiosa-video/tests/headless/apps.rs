@@ -71,6 +71,10 @@ pub fn run(name: &str) {
             ]
             .into()
         }),
+        "resize_while_loading" => app(|app| {
+            let smaller = 50u32.saturating_sub(app.step) * 5;
+            container(app.video()).width(800 - smaller).into()
+        }),
         "create_and_drop" => app(App::video),
         "exit_while_playing" => app(App::video),
         "compositor_dies" => app(App::video),
@@ -153,7 +157,7 @@ impl App {
 
     fn subscription(&self) -> Subscription<Message> {
         let step = match self.name.as_str() {
-            "resize" => 10,
+            "resize" | "resize_while_loading" => 10,
             "create_and_drop" => 150,
             "exit_while_playing" => 700,
             "hidden" => 3000,
@@ -190,6 +194,7 @@ impl App {
                     ("hidden", 1) => println!("hidden"),
                     ("hidden", 2) => println!("shown"),
                     ("resize", 500) | ("exit_while_playing", 2) => return iced::exit(),
+                    ("resize_while_loading", 50) => println!("settled"),
                     ("create_and_drop", 1..=30) => {
                         // Sometimes there is no video in between.
                         self.video = (self.step % 3 != 0).then(load);
