@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
+use curiosa_core::Answer;
 use curiosa_core::types::RequestError;
-use curiosa_core::{Core, SiteVideo};
 use iced::Task;
 use iced::widget::image::Handle;
 
@@ -35,9 +35,9 @@ impl Pictures {
     /// Loads a picture that becomes visible, if that has not been tried yet.
     pub fn load(
         &mut self,
-        core: &Core,
-        video: &SiteVideo,
+        site: &str,
         url: String,
+        get: impl FnOnce() -> Answer<'static, Vec<u8>, RequestError>,
     ) -> Task<(String, Option<Handle>)> {
         self.clock += 1;
         if let Some(picture) = self.pictures.get_mut(&url) {
@@ -51,8 +51,8 @@ impl Pictures {
             self.pictures.retain(|_, picture| picture.used > limit);
         }
         self.pictures.insert(url.clone(), Picture { handle: None, used: self.clock });
-        let bytes = core.thumbnail(video);
-        let site = video.site.clone();
+        let bytes = get();
+        let site = site.to_owned();
         Task::future(async move {
             let result = match bytes.await {
                 Ok(bytes) => tokio::task::spawn_blocking(move || decode(&bytes))

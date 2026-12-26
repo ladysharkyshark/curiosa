@@ -36,6 +36,11 @@ fn main() {
     test.watch();
     test.go_back();
     test.explain_problems();
+    test.filter();
+    test.look_at_library();
+    test.change_settings();
+    test.lock();
+    test.be_incognito();
     test.close();
     check_library(folder.path());
     println!("test app ... ok");
@@ -51,6 +56,7 @@ fn check_library(folder: &Path) {
     // Twice 10 seconds forward.
     assert!(history[0].progress.position >= Duration::from_secs(20), "{:?}", history[0].progress);
     assert_eq!(library.subscriptions().unwrap().len(), 1);
+    assert_eq!(library.playlists().unwrap()[0].videos, 1);
 }
 
 struct Test {
@@ -166,6 +172,8 @@ impl Test {
         self.run("wtype", &["qsp"]);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("menus", |p| share(p, is_green) > 0.3);
+        // Adds it to "Watch later".
+        self.click(270, 761);
         self.run("wtype", &["qp"]);
         // The top half of the video is outside then.
         self.run("wlrctl", &["pointer", "scroll", "300", "0"]);
@@ -215,6 +223,71 @@ impl Test {
         self.expect("searched from a video", |p| has(p, is_red) && has(p, is_blue));
     }
 
+    fn filter(&mut self) {
+        // The length, and then one of the choices.
+        self.click(540, 100);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect("choices for the length", |p| has(p, is_blue));
+        self.click(540, 190);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("filtered", |p| has(p, is_blue) && has(p, is_red));
+    }
+
+    /// The page in the menu that is at this height.
+    fn open(&mut self, y: i32, what: &str) {
+        self.click(100, y);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect(what, |p| is_pink(p.get_pixel(5, y as u32 * 5 / 4).0));
+    }
+
+    fn look_at_library(&mut self) {
+        self.open(94, "home with a video to carry on");
+        self.open(138, "subscriptions");
+        self.open(182, "playlists");
+        self.open(226, "history");
+    }
+
+    fn change_settings(&mut self) {
+        self.open(772, "settings, sites");
+        self.click(360, 114);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect("settings, privacy", |_| true);
+        self.run("wtype", &["?"]);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect("settings, keys", |_| true);
+    }
+
+    fn lock(&mut self) {
+        self.click(360, 114);
+        std::thread::sleep(Duration::from_millis(300));
+        self.click(697, 196);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["secret"]);
+        self.click(360, 312);
+        self.run("wtype", &["secret"]);
+        self.expect("new password", |_| true);
+        self.run("wtype", &["-k", "Return"]);
+        std::thread::sleep(Duration::from_secs(3));
+        self.expect("password is set", |_| true);
+        self.run("wtype", &["l"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.expect("locked", |p| is_menu(p.get_pixel(1500, 900).0));
+        self.run("wtype", &["wrong", "-k", "Return"]);
+        std::thread::sleep(Duration::from_secs(3));
+        self.expect("still locked", |p| is_menu(p.get_pixel(1500, 900).0));
+        self.run("wtype", &["secret", "-k", "Return"]);
+        self.expect("unlocked", |p| !is_menu(p.get_pixel(1500, 900).0));
+    }
+
+    fn be_incognito(&mut self) {
+        self.open(94, "home before incognito");
+        self.run("wtype", &["-k", "Escape"]);
+        self.click(100, 728);
+        self.expect("incognito", |p| p.get_pixel(5, 5).0 == [0x0b, 0x0a, 0x10]);
+        self.click(100, 728);
+        self.expect("not incognito", |p| is_menu(p.get_pixel(5, 5).0) && has(p, is_blue));
+    }
+
     fn close(&mut self) {
         assert!(self.app.try_wait().unwrap().is_none(), "the app stopped");
         self.weston.assert_alive();
@@ -238,6 +311,10 @@ fn is_red([r, g, b]: Rgb) -> bool {
 
 fn is_green([r, g, b]: Rgb) -> bool {
     g > 200 && r < 60 && b < 60
+}
+
+fn is_pink([r, g, b]: Rgb) -> bool {
+    [r, g, b] == [0xff, 0xa3, 0xb5]
 }
 
 /// The colour behind the menu.

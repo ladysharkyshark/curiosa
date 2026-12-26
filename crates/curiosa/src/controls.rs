@@ -136,6 +136,9 @@ impl Watch {
 
         let play = if playing { Icon::Pause } else { Icon::Play };
         let play = look::icon_button(play, 24.0, white).on_press(watch(Message::TogglePlay));
+        let next = self
+            .has_next
+            .then(|| look::icon_button(Icon::SkipNext, 24.0, white).on_press(crate::Message::Next));
         let time = text(format!("{} / {}", words::time(position), words::time(duration)));
         let mute = if video.muted() { Icon::Mute } else { Icon::Volume };
         let mute = look::icon_button(mute, 22.0, white).on_press(watch(Message::ToggleMute));
@@ -161,7 +164,7 @@ impl Watch {
             words_button(quality.next().unwrap_or_else(|| "Quality".into()), Message::ToggleMenu);
         let full = if fullscreen { Icon::LeaveFullscreen } else { Icon::Fullscreen };
         let full = look::icon_button(full, 22.0, white).on_press(crate::Message::Fullscreen);
-        let buttons = row![play, time, mute, volume, space::horizontal()]
+        let buttons = row![play, next, time, mute, volume, space::horizontal()]
             .push(subtitles)
             .push(speed)
             .push(quality)

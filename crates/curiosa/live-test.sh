@@ -23,6 +23,8 @@ NIRI
 
 # Nothing of the session around it can be reached, so nothing appears or makes a sound there.
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET PIPEWIRE_REMOTE DBUS_SESSION_BUS_ADDRESS
+# It also has a library of its own, so that it adds nothing to the real history.
+export XDG_DATA_HOME=$folder/data
 export XDG_RUNTIME_DIR=$folder PULSE_SERVER=unix:/nonexistent
 export GST_PLUGIN_FEATURE_RANK=pulsesink:NONE,pipewiresink:NONE,alsasink:NONE,openalsink:NONE,jackaudiosink:NONE
 # The compositor draws on the CPU, and cannot use buffers from a real GPU.
@@ -58,8 +60,11 @@ for _ in $(seq 40); do wlrctl pointer scroll -400 0; done
 sleep 1
 # The first cards take turns between the sites.
 for column in 1 2; do
-  click $((column * 316 - 150)) 150
+  click $((column * 349 + 45)) 220
   sleep 25; step "video-$column"
+  # Subscribes, which looks at the creator's videos.
+  wtype s
+  sleep 8; step "subscribed-$column"
   wtype -k Right -k Right -k Right
   sleep 15; step "video-$column-later"
   wtype f

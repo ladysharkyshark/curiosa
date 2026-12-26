@@ -112,7 +112,7 @@ impl Site for Fake {
     }
 
     fn creator_videos(&self, id: String, cursor: Option<String>) -> Answer<'_, VideoPage> {
-        assert_eq!(id, "someone");
+        assert!(["someone", "somebody"].contains(&id.as_str()));
         self.page("creator", cursor)
     }
 
@@ -121,7 +121,7 @@ impl Site for Fake {
         let creator = Creator {
             item: CreatorItem {
                 id: id.clone(),
-                name: "Someone".into(),
+                name: if id == "someone" { "Someone" } else { "Somebody" }.into(),
                 avatar: Some(format!("https://{site}.test/7.png")),
             },
             url: format!("https://{site}.test/creator/{id}"),

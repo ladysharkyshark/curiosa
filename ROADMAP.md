@@ -183,13 +183,13 @@ How it is built:
 
 Done when: it can replace the two websites for everyday watching, without an account.
 
-A first, plain version exists since 2026-12-26: home, search and video pages of all sites together, and
-the player with a quality menu, speed and keys. The design is still to come, and so are:
+Since 2026-12-26 the app has its design, and pages for everything above. What the sites' searches
+can't filter is said above the results. The app lock only hides the app: it encrypts nothing. Still
+missing, or not tried:
 
-- Pages for what the core can do since 2026-12-26: history, carrying on, subscriptions, playlists,
-  comments, sorting and filtering, incognito, settings, export and import. The player already
-  continues where it was, and remembers the volume.
+- Trying all of it with the real sites, and the dialogs for export and import on a real desktop.
 - More than the videos of a creator. Both plugins offer it already.
+- Previews when the mouse is over a card.
 
 ## 5. Downloads
 

@@ -3,37 +3,101 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use curiosa_core::types::VideoPage;
-use curiosa_core::{CallError, Core, Feed, FeedState, PageRequest, SiteVideo, What};
-use iced::widget::{button, column, container, row, sensor, text};
+use curiosa_core::types::{Creator, CreatorItem, VideoPage};
+use curiosa_core::{
+    CallError, Core, Feed, FeedState, Library, PageRequest, Progress, SiteCreator, SiteVideo, What,
+};
+use iced::widget::{column, container, row, sensor, text};
 use iced::{Center, Fill, Task, task};
 
 use crate::card::{self, Names};
+use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, Message, words};
+use crate::{Element, Message, filters, watch, words};
+
+/// How wide the page has to be for two videos to carry on with.
+const TWO_UNFINISHED: f32 = 720.0;
+const AVATAR: f32 = 132.0;
 
 /// A feed that is on a page of the app.
 pub struct List {
     pub id: u64,
     pub scroll: f32,
     feed: Feed,
+    /// The only site to search, if someone chose one.
+    site: Option<String>,
     /// How many pages have arrived.
     pages: usize,
     /// By site. Loading stops when these are dropped.
     loading: HashMap<String, task::Handle>,
+    /// Only on the start page.
+    unfinished: Vec<(Arc<SiteVideo>, Progress)>,
+    /// Only on the page of a creator.
+    creator: Option<About>,
+}
+
+/// What is above the videos of a creator.
+struct About {
+    creator: SiteCreator,
+    /// After it was loaded.
+    details: Option<Creator>,
+    subscribed: bool,
 }
 
 impl List {
-    /// Starts to load the first page of every site.
-    pub fn new(id: u64, what: What, core: &Core) -> (Self, Task<Message>) {
-        let feed = core.feed(what);
-        let mut list = Self { id, scroll: 0.0, feed, pages: 0, loading: HashMap::new() };
-        let task = list.more(core);
+    /// Starts to load the first page of every site, or only of one.
+    pub fn new(id: u64, what: What, site: Option<String>, core: &Core) -> (Self, Task<Message>) {
+        let mut feed = core.feed(what.clone());
+        if site.is_some() {
+            feed = Feed::new(what.clone(), site.clone());
+        }
+        let mut list = Self {
+            id,
+            scroll: 0.0,
+            feed,
+            site,
+            pages: 0,
+            loading: HashMap::new(),
+            unfinished: vec![],
+            creator: None,
+        };
+        list.refresh(core.library());
+        let mut task = list.more(core);
+        if let What::Creator { site, id: creator, name } = what {
+            let details = core.creator(&site, creator.clone());
+            let details = Task::perform(details, move |result| {
+                Message::About(id, result.map(Box::new).map_err(Arc::new))
+            });
+            let item = CreatorItem { id: creator, name, avatar: None };
+            let creator = SiteCreator { site, item };
+            list.creator = Some(About { creator, details: None, subscribed: false });
+            list.refresh(core.library());
+            task = Task::batch([task, details]);
+        }
         (list, task)
     }
 
     pub fn what(&self) -> &What {
         self.feed.what()
+    }
+
+    pub fn site(&self) -> Option<&String> {
+        self.site.as_ref()
+    }
+
+    /// Asks the library again, because other pages can change it.
+    pub fn refresh(&mut self, library: &Library) {
+        if *self.what() == What::Home {
+            let unfinished = watch::log_problem(library.unfinished(None));
+            let unfinished = unfinished.into_iter().flat_map(|page| page.rows);
+            let unfinished = unfinished.filter(|watched| !watched.gone).take(2);
+            self.unfinished =
+                unfinished.map(|watched| (Arc::new(watched.video), watched.progress)).collect();
+        }
+        if let Some(About { creator, subscribed, .. }) = &mut self.creator {
+            let now = library.is_subscribed(&creator.site, &creator.item.id);
+            *subscribed = watch::log_problem(now).unwrap_or(false);
+        }
     }
 
     /// Loads the next page of every site that has one.
@@ -78,24 +142,61 @@ impl List {
         self.feed.loaded(site, result, self.scroll == 0.0);
     }
 
+    /// Takes what a site says about the creator, and returns their picture's site and address.
+    pub fn about(
+        &mut self,
+        result: Result<Box<Creator>, Arc<CallError>>,
+    ) -> Option<(String, String)> {
+        let about = self.creator.as_mut()?;
+        match result {
+            Ok(details) => {
+                // The ID stays the one that the videos were found with.
+                about.creator.item =
+                    CreatorItem { id: about.creator.item.id.clone(), ..details.item.clone() };
+                about.details = Some(*details);
+            }
+            // If it matters, loading the videos fails too.
+            Err(error) => log::info!("{}", words::error(&about.creator.site, &error)),
+        }
+        let avatar = about.creator.item.avatar.clone()?;
+        Some((about.creator.site.clone(), avatar))
+    }
+
+    /// The creator, and whether someone follows them.
+    pub fn creator(&self) -> Option<(&SiteCreator, bool)> {
+        self.creator.as_ref().map(|about| (&about.creator, about.subscribed))
+    }
+
     /// Remembers that a card was visible.
     pub fn shown(&mut self, card: &Arc<SiteVideo>) {
         self.feed.shown(card);
     }
 
-    pub fn view<'a>(&'a self, width: f32, names: &'a Names, pictures: &'a Pictures) -> Element<'a> {
+    pub fn view<'a>(
+        &'a self,
+        width: f32,
+        core: &'a Core,
+        names: &'a Names,
+        pictures: &'a Pictures,
+    ) -> Element<'a> {
         // Problems with a first page are at the top, and later ones where the page would be.
         let failed = |first| {
             self.feed.sites().filter_map(move |(site, state)| match state {
                 FeedState::Failed(error) if self.feed.failed_first(site) == first => {
-                    Some(self.failure(site, name(names, site), error))
+                    let retry = Message::Retry(self.id, site.to_owned());
+                    let retry = filters::link("Try again", retry);
+                    Some(look::notice(&words::error(name(names, site), error), Some(retry)))
                 }
                 _ => None,
             })
         };
         let any = |test: fn(&FeedState) -> bool| self.feed.sites().any(|(_, state)| test(state));
         let footer: Element<'_> = if self.feed.sites().next().is_none() {
-            text("There are no plugins, so there are no sites to show.").into()
+            if core.sites().is_empty() {
+                text("There are no plugins, so there are no sites to show.").into()
+            } else {
+                text("All sites are turned off in the settings.").into()
+            }
         } else if any(|state| matches!(state, FeedState::Loading)) {
             let loading =
                 self.feed.sites().filter(|(_, state)| matches!(state, FeedState::Loading));
@@ -114,33 +215,97 @@ impl List {
         } else {
             text("").into()
         };
-        let title = match self.what() {
-            What::Creator { name, .. } => Some(text(name).size(22)),
-            _ => None,
+        let top: Option<Element<'_>> = match self.what() {
+            What::Home => self.carry_on(width, pictures),
+            What::Search(search) => {
+                let missing: Vec<_> = self
+                    .feed
+                    .sites()
+                    .filter_map(|(id, _)| Some((id, search.missing(core.site(id)?.info()))))
+                    .collect();
+                Some(filters::view(search, self.site.as_ref(), names, &missing, width))
+            }
+            What::Creator { .. } => self
+                .creator
+                .as_ref()
+                .map(|about| about.view(names, pictures, !core.library().incognito())),
         };
+        // Without anything in them, they would still have space around them.
+        let failures = |first| {
+            let mut failed = failed(first).peekable();
+            failed.peek().is_some().then(|| column(failed).spacing(8))
+        };
+        let (above, below) = (failures(true), failures(false));
         column![
-            title,
-            column(failed(true)).spacing(8),
+            top,
+            above,
             card::grid(self.feed.videos(), width, names, pictures),
-            column(failed(false)).spacing(8),
+            below,
             container(footer).center_x(Fill).padding(20),
         ]
         .spacing(16)
         .into()
     }
 
-    fn failure<'a>(&self, site: &str, name: &str, error: &CallError) -> Element<'a> {
-        let words = text(words::error(name, error)).width(Fill);
-        let retry = Message::Retry(self.id, site.to_owned());
-        let retry = button("Try again").on_press(retry).style(button::secondary);
-        container(row![words, retry].spacing(10).align_y(Center))
-            .padding(10)
-            .width(Fill)
-            .style(container::bordered_box)
+    /// The videos that someone did not finish.
+    fn carry_on<'a>(&'a self, width: f32, pictures: &'a Pictures) -> Option<Element<'a>> {
+        if self.unfinished.is_empty() {
+            return None;
+        }
+        let count = if width < TWO_UNFINISHED { 1 } else { 2 };
+        let cards = self.unfinished.iter().take(count);
+        let cards = cards.map(|(card, progress)| card::unfinished(card, *progress, pictures));
+        let title = look::heading("Carry on watching", 26.0);
+        let new = container(look::heading("New", 26.0)).padding(iced::padding::top(8));
+        Some(column![title, row(cards).spacing(20), new].spacing(12).into())
+    }
+}
+
+impl About {
+    fn view<'a>(&'a self, names: &'a Names, pictures: &'a Pictures, keeps: bool) -> Element<'a> {
+        let item = &self.creator.item;
+        let details = self.details.as_ref();
+        let facts = [
+            Some(format!("On {}", name(names, &self.creator.site))),
+            details.and_then(|details| details.videos).map(|videos| format!("{videos} videos")),
+            details
+                .and_then(|details| details.subscribers)
+                .map(|subscribers| format!("{} subscribers there", words::count(subscribers))),
+        ];
+        let facts = facts.into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let description = details.and_then(|details| details.description.as_deref());
+        let description = description.map(|words| text(words).width(Fill));
+        let copy = details.map(|details| {
+            look::action(Icon::Link, "Copy link").on_press(Message::Copy(details.url.clone()))
+        });
+        let actions = row![subscribe(&self.creator, self.subscribed, keeps), copy].spacing(14);
+        let about = column![
+            look::heading(&item.name, 38.0),
+            text(facts).style(text::secondary),
+            description,
+            container(actions).padding(iced::padding::top(6)),
+        ];
+        let picture = item.avatar.as_deref();
+        let picture = picture.map(|url| card::picture(Some(url), AVATAR, AVATAR, pictures));
+        let head = row![picture, about.spacing(4).width(Fill)].spacing(22).align_y(Center);
+        column![head, look::heading("Videos", 22.0)]
+            .spacing(22)
+            .padding(iced::padding::top(24))
             .into()
     }
 }
 
-fn name<'a>(names: &'a Names, site: &'a str) -> &'a str {
+/// `keeps` says whether the library takes new subscriptions.
+pub fn subscribe<'a>(creator: &SiteCreator, subscribed: bool, keeps: bool) -> look::Button<'a> {
+    let (words, font) =
+        if subscribed { ("Subscribed", look::MEDIUM) } else { ("Subscribe", look::BOLD) };
+    look::filled(words, font)
+        .style(if subscribed { look::secondary } else { look::primary })
+        .on_press_maybe(
+            (keeps || subscribed).then(|| Message::Subscribe(creator.clone(), !subscribed)),
+        )
+}
+
+pub fn name<'a>(names: &'a Names, site: &'a str) -> &'a str {
     names.get(site).map_or(site, String::as_str)
 }

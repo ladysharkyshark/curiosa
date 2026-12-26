@@ -5,28 +5,42 @@
 mod card;
 mod controls;
 mod discussion;
+mod filters;
+mod history;
 mod list;
+mod lock;
 mod look;
+mod menu;
 mod pictures;
+mod playlists;
+mod settings;
+mod subscriptions;
 mod watch;
 mod words;
 
+use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
-use curiosa_core::types::{CommentPage, Link, Video, VideoPage};
-use curiosa_core::{CallError, Core, Search, SiteVideo, What};
+use curiosa_core::types::{CommentPage, Creator, Link, Video, VideoPage};
+use curiosa_core::{CallError, Checked, Core, LibraryError, Search, SiteCreator, SiteVideo, What};
+use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{
-    button, column, container, image, operation, responsive, row, scrollable, stack, text,
-    text_input,
+    column, container, image, operation, responsive, row, scrollable, stack, text, text_input,
 };
 use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, theme, window};
 
 use card::Names;
+use history::History;
 use list::List;
+use lock::Lock;
 use look::Icon;
 use pictures::Pictures;
+use playlists::Playlists;
+use settings::Settings;
+use subscriptions::Subscriptions;
 use watch::{Sound, Watch};
 
 type Element<'a> = curiosa_video::Element<'a, Message>;
@@ -34,11 +48,14 @@ type Element<'a> = curiosa_video::Element<'a, Message>;
 const SCROLL: &str = "page";
 const SEARCH: &str = "search";
 const PADDING: f32 = 24.0;
-/// The menu at the left.
-const MENU: f32 = 206.0;
-const SMALL_MENU: f32 = 52.0;
 /// Narrower windows only show the menu's icons.
 const NARROW: f32 = 900.0;
+/// How often it looks for new videos of the creators that someone follows.
+const CHECK: Duration = Duration::from_secs(60 * 60);
+/// The same when someone opens the page with them.
+const CHECK_NOW: Duration = Duration::from_secs(10 * 60);
+/// How long the window is not in use before it locks, if someone wants that.
+const AWAY: Duration = Duration::from_secs(5 * 60);
 
 /// Opens the window, and returns when it is closed. With words, it starts with a search.
 pub fn run(core: Core, words: &str) -> iced::Result {
@@ -49,7 +66,7 @@ pub fn run(core: Core, words: &str) -> iced::Result {
         // Without the title of the video, because others can see it in lists of windows.
         .title("Curiosa")
         .subscription(App::subscription)
-        .theme(|_: &App| look::theme())
+        .theme(|app: &App| look::theme(app.core.library().incognito()))
         .settings(iced::Settings {
             fonts: look::FONTS.map(Into::into).to_vec(),
             default_font: look::FONT,
@@ -88,12 +105,64 @@ struct App {
     searching: bool,
     /// Something to tell, until the next page.
     notices: Vec<String>,
+    /// What plays after this video.
+    queue: VecDeque<Arc<SiteVideo>>,
+    /// How many videos of the subscriptions are new.
+    new: u32,
+    /// Hides everything until someone types the password.
+    lock: Option<Lock>,
+    /// Since when another window is in use. This clock also goes on while the computer sleeps.
+    away: Option<SystemTime>,
 }
 
 enum Page {
     List(Box<List>),
     /// With the ID of the video.
     Watch(Box<Watch>, String),
+    Subscriptions(Box<Subscriptions>),
+    Playlists(Box<Playlists>),
+    History(Box<History>),
+    Settings(Box<Settings>),
+}
+
+impl Page {
+    fn scroll(&mut self) -> &mut f32 {
+        match self {
+            Self::List(page) => &mut page.scroll,
+            Self::Watch(page, _) => &mut page.scroll,
+            Self::Subscriptions(page) => &mut page.scroll,
+            Self::Playlists(page) => &mut page.scroll,
+            Self::History(page) => &mut page.scroll,
+            Self::Settings(page) => &mut page.scroll,
+        }
+    }
+
+    /// Where in the menu it is.
+    fn place(&self) -> Option<Place> {
+        match self {
+            Self::List(list) => (*list.what() == What::Home).then_some(Place::Home),
+            Self::Watch(..) => None,
+            Self::Subscriptions(_) => Some(Place::Subscriptions),
+            Self::Playlists(_) => Some(Place::Playlists),
+            Self::History(_) => Some(Place::History),
+            Self::Settings(_) => Some(Place::Settings),
+        }
+    }
+
+    /// Whether the field for searching is always above it.
+    fn has_search(&self) -> bool {
+        matches!(self, Self::List(list) if !matches!(list.what(), What::Creator { .. }))
+    }
+}
+
+/// A page that the menu opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Home,
+    Subscriptions,
+    Playlists,
+    History,
+    Settings,
 }
 
 #[derive(Debug, Clone)]
@@ -105,7 +174,9 @@ enum Message {
     Creator(String, String, String),
     /// The site that knows the address that was typed, and what is there.
     Found(Option<(String, Link)>),
-    Home,
+    Go(Place),
+    /// Searches with other filters, and perhaps only one site.
+    Filter(Search, Option<String>),
     /// Goes to the field for searching.
     OpenSearch,
     Back,
@@ -116,7 +187,19 @@ enum Message {
     Shown(Arc<SiteVideo>),
     Hidden,
     Picture(String, Option<image::Handle>),
+    /// The site and address of a creator's picture that is visible.
+    Avatar(String, String),
+    /// What a site says about a creator.
+    About(u64, Result<Box<Creator>, Arc<CallError>>),
+    /// Follows a creator, or stops that.
+    Subscribe(SiteCreator, bool),
     Open(Arc<SiteVideo>),
+    /// Plays the playlist that is open.
+    PlayAll {
+        shuffled: bool,
+    },
+    /// Plays the next video of it.
+    Next,
     Details(u64, Result<Arc<Video>, Arc<CallError>>),
     Comments(u64, Result<CommentPage, Arc<CallError>>),
     Reload,
@@ -124,6 +207,20 @@ enum Message {
     ScrollUp,
     Copy(String),
     Watch(watch::Message),
+    Subscriptions(subscriptions::Message),
+    Playlists(playlists::Message),
+    History(history::Message),
+    Settings(settings::Message),
+    Lock(lock::Message),
+    /// Whether the window is in use.
+    Focused(bool),
+    /// Locks if the window was not in use for long enough.
+    CheckAway,
+    /// Looks for new videos of the creators that someone follows.
+    Check,
+    Checked(Arc<Result<Checked, LibraryError>>),
+    /// Goes incognito, or leaves that.
+    ToggleIncognito,
     Fullscreen,
     Key(keyboard::Event),
 }
@@ -133,7 +230,11 @@ impl App {
         let failed = core.failed().iter();
         let failed =
             failed.map(|(file, error)| format!("{} doesn't work: {error}", file.display()));
-        let settings = core.library().settings();
+        let library = core.library();
+        if settings::starts_incognito(library) {
+            watch::log_problem(library.set_incognito(true));
+        }
+        let settings = library.settings();
         let sites = core.sites().iter().map(|site| site.info());
         let mut app = Self {
             notices: failed.collect(),
@@ -146,9 +247,16 @@ impl App {
             sound: Sound { volume: settings.volume, muted: settings.muted },
             fullscreen: false,
             searching: false,
+            queue: VecDeque::new(),
+            new: 0,
+            lock: None,
+            away: None,
         };
-        let task = if words.is_empty() { app.list(What::Home) } else { app.search(words.into()) };
-        (app, task)
+        app.count_new();
+        let page = if words.is_empty() { app.list(What::Home) } else { app.search(words.into()) };
+        let check = app.check(CHECK);
+        let lock = app.lock();
+        (app, Task::batch([page, check, lock]))
     }
 
     fn id(&mut self) -> u64 {
@@ -178,7 +286,7 @@ impl App {
     }
 
     fn list(&mut self, what: What) -> Task<Message> {
-        let (list, load) = List::new(self.id(), what, &self.core);
+        let (list, load) = List::new(self.id(), what, None, &self.core);
         Task::batch([self.push(Page::List(Box::new(list))), load])
     }
 
@@ -196,25 +304,120 @@ impl App {
         self.list(What::Search(Search::new(words)))
     }
 
+    /// Searches for what was typed. The filters of the search before stay.
+    fn submit(&mut self) -> Task<Message> {
+        let words = self.typed.trim().to_owned();
+        if words.is_empty() {
+            return Task::none();
+        }
+        if let Some(Page::List(list)) = self.pages.last()
+            && let What::Search(search) = list.what()
+            && !words.contains("://")
+        {
+            let (search, site) = (Search { words, ..search.clone() }, list.site().cloned());
+            let (list, load) = List::new(self.id(), What::Search(search), site, &self.core);
+            return Task::batch([self.push(Page::List(Box::new(list))), load]);
+        }
+        self.search(words)
+    }
+
     fn open(
         &mut self,
         site: (String, String),
         video: String,
         item: Option<curiosa_core::types::VideoItem>,
     ) -> Task<Message> {
-        let (watch, load) = Watch::new(self.id(), site, &video, item, &self.core);
+        let (mut watch, load) = Watch::new(self.id(), site, &video, item, &self.core);
+        watch.has_next = !self.queue.is_empty();
         Task::batch([self.push(Page::Watch(Box::new(watch), video)), load])
+    }
+
+    fn open_card(&mut self, card: &SiteVideo) -> Task<Message> {
+        let site = self.named(card.site.clone());
+        self.open(site, card.item.id.clone(), Some(card.item.clone()))
+    }
+
+    /// Plays the next video of the queue in place of this one.
+    fn next(&mut self) -> Task<Message> {
+        let Some(card) = self.queue.pop_front() else { return Task::none() };
+        if matches!(self.pages.last(), Some(Page::Watch(..))) {
+            self.pages.pop();
+        }
+        self.open_card(&card)
+    }
+
+    fn go(&mut self, place: Place) -> Task<Message> {
+        let library = self.core.library();
+        let page = match place {
+            Place::Home => {
+                self.typed.clear();
+                self.pages.clear();
+                return self.list(What::Home);
+            }
+            _ if self.pages.last().and_then(Page::place) == Some(place) => {
+                return self.scroll(0.0);
+            }
+            Place::Subscriptions => Page::Subscriptions(Box::default()),
+            Place::Playlists => Page::Playlists(Box::new(Playlists::new(library))),
+            Place::History => Page::History(Box::default()),
+            Place::Settings => Page::Settings(Box::default()),
+        };
+        let task = self.push(page);
+        self.refresh();
+        let check =
+            if place == Place::Subscriptions { self.check(CHECK_NOW) } else { Task::none() };
+        Task::batch([task, check])
+    }
+
+    /// Lets the visible page read the library again.
+    fn refresh(&mut self) {
+        self.count_new();
+        let library = self.core.library();
+        match self.pages.last_mut() {
+            Some(Page::List(list)) => list.refresh(library),
+            Some(Page::Watch(watch, _)) => watch.refresh(),
+            Some(Page::Subscriptions(page)) => page.refresh(library),
+            Some(Page::Playlists(page)) => page.refresh(library),
+            Some(Page::History(page)) => page.refresh(library),
+            Some(Page::Settings(_)) | None => {}
+        }
+    }
+
+    fn count_new(&mut self) {
+        let subscriptions = watch::log_problem(self.core.library().subscriptions());
+        self.new = subscriptions.iter().flatten().map(|creator| creator.new).sum();
+    }
+
+    /// Looks for new videos of the creators that were not checked for this long.
+    fn check(&self, age: Duration) -> Task<Message> {
+        if self.core.library().incognito() {
+            return Task::none();
+        }
+        let check = self.core.check_subscriptions(age);
+        Task::perform(check, |checked| Message::Checked(Arc::new(checked)))
+    }
+
+    fn toggle_incognito(&mut self) -> Task<Message> {
+        let library = self.core.library().clone();
+        let incognito = library.incognito();
+        if incognito {
+            // Before it remembers again, so that nothing of this is left.
+            self.pages.clear();
+            self.queue.clear();
+            self.pictures = Pictures::default();
+            self.typed.clear();
+        }
+        watch::log_problem(library.set_incognito(!incognito));
+        let settings = library.settings();
+        self.sound = Sound { volume: settings.volume, muted: settings.muted };
+        self.refresh();
+        if incognito { self.list(What::Home) } else { Task::none() }
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Typed(words) => self.typed = words,
-            Message::Submit => {
-                let words = self.typed.trim().to_owned();
-                if !words.is_empty() {
-                    return self.search(words);
-                }
-            }
+            Message::Submit => return self.submit(),
             Message::Search(words) => return self.search(words),
             Message::Creator(site, id, name) => {
                 return self.list(What::Creator { site, id, name });
@@ -230,21 +433,23 @@ impl App {
             Message::Found(None) => {
                 self.notices = vec!["This is not an address that Curiosa knows.".into()];
             }
-            Message::Home => {
-                self.typed.clear();
-                self.pages.clear();
-                return self.list(What::Home);
+            Message::Go(place) => return self.go(place),
+            Message::Filter(search, site) => {
+                self.pages.pop();
+                let (list, load) = List::new(self.id(), What::Search(search), site, &self.core);
+                return Task::batch([self.push(Page::List(Box::new(list))), load]);
             }
             Message::OpenSearch => {
                 self.searching = true;
                 return Task::batch([operation::focus(SEARCH), operation::select_all(SEARCH)]);
             }
+            Message::Back if self.lock.is_some() => {}
             Message::Back => return self.back(),
-            Message::Scrolled(y) => match self.pages.last_mut() {
-                Some(Page::List(list)) => list.scroll = y,
-                Some(Page::Watch(watch, _)) => watch.scroll = y,
-                None => {}
-            },
+            Message::Scrolled(y) => {
+                if let Some(page) = self.pages.last_mut() {
+                    *page.scroll() = y;
+                }
+            }
             Message::Page(id, site, result) => {
                 if let Some(list) = self.list_with(id) {
                     list.loaded(&site, result);
@@ -267,16 +472,46 @@ impl App {
                     list.shown(&card);
                 }
                 if let Some(url) = card.item.thumbnail.clone() {
-                    let load = self.pictures.load(&self.core, &card, url);
+                    let core = &self.core;
+                    let load = self.pictures.load(&card.site, url, || core.thumbnail(&card));
                     return load.map(|(url, handle)| Message::Picture(url, handle));
                 }
+            }
+            Message::Avatar(site, url) => return self.avatar(&site, url),
+            Message::About(id, result) => {
+                if let Some(list) = self.list_with(id) {
+                    let avatar = list.about(result);
+                    return avatar.map_or_else(Task::none, |(site, url)| self.avatar(&site, url));
+                }
+            }
+            Message::Subscribe(creator, follow) => {
+                let library = self.core.library();
+                watch::log_problem(if follow {
+                    library.subscribe(&creator)
+                } else {
+                    library.unsubscribe(&creator.site, &creator.item.id)
+                });
+                self.refresh();
+                // Only what appears after the first check is new.
+                return if follow { self.check(CHECK) } else { Task::none() };
             }
             Message::Hidden => {}
             Message::Picture(url, handle) => self.pictures.loaded(&url, handle),
             Message::Open(card) => {
-                let site = self.named(card.site.clone());
-                return self.open(site, card.item.id.clone(), Some(card.item.clone()));
+                self.queue.clear();
+                return self.open_card(&card);
             }
+            Message::PlayAll { shuffled } => {
+                if let Some(Page::Playlists(page)) = self.pages.last_mut() {
+                    let mut videos = page.videos(self.core.library());
+                    if shuffled {
+                        fastrand::shuffle(&mut videos);
+                    }
+                    self.queue = videos.into();
+                    return self.next();
+                }
+            }
+            Message::Next => return self.next(),
             Message::Details(id, result) => {
                 let sound = self.sound;
                 // One behind another page is loaded again when it is visible again.
@@ -300,10 +535,119 @@ impl App {
             Message::ScrollUp => return self.scroll(0.0),
             Message::Copy(url) => return clipboard::write(url),
             Message::Watch(message) => return self.watch(message),
+            Message::Subscriptions(message) => {
+                if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
+                    page.update(message, self.core.library());
+                    self.count_new();
+                }
+            }
+            Message::Playlists(message) => {
+                if let Some(Page::Playlists(page)) = self.pages.last_mut() {
+                    let naming = matches!(message, playlists::Message::Name(_));
+                    page.update(message, self.core.library());
+                    if naming {
+                        return operation::focus(playlists::NAME);
+                    }
+                }
+            }
+            Message::History(message) => {
+                if let Some(Page::History(page)) = self.pages.last_mut() {
+                    page.update(message, self.core.library());
+                }
+            }
+            Message::Settings(message) => {
+                if let Some(Page::Settings(page)) = self.pages.last_mut() {
+                    let task = page.update(message, self.core.library());
+                    self.count_new();
+                    return task;
+                }
+            }
+            Message::Lock(message) => return self.update_lock(message),
+            Message::Focused(focused) => {
+                let task = if focused { self.check_away() } else { Task::none() };
+                self.away = (!focused).then(SystemTime::now);
+                return task;
+            }
+            Message::CheckAway => return self.check_away(),
+            Message::Check => return self.check(CHECK),
+            Message::Checked(checked) => self.checked(&checked),
+            Message::ToggleIncognito => return self.toggle_incognito(),
             Message::Fullscreen => return self.set_fullscreen(!self.fullscreen),
             Message::Key(event) => return self.key(event),
         }
         Task::none()
+    }
+
+    /// Hides everything, if there is a password.
+    fn lock(&mut self) -> Task<Message> {
+        if self.lock.is_some() || !lock::is_set(self.core.library()) {
+            return Task::none();
+        }
+        if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
+            watch.pause();
+        }
+        self.lock = Some(Lock::default());
+        operation::focus(lock::PASSWORD)
+    }
+
+    fn update_lock(&mut self, message: lock::Message) -> Task<Message> {
+        let Some(lock) = &mut self.lock else { return Task::none() };
+        match message {
+            lock::Message::Typed(words) => lock.typed(words),
+            lock::Message::Submit => return lock.submit(self.core.library()),
+            lock::Message::Checked(false) => lock.failed(),
+            lock::Message::Checked(true) => {
+                self.lock = None;
+                let y = self.pages.last_mut().map_or(0.0, |page| *page.scroll());
+                // The page was gone in the meantime.
+                return self.scroll(y);
+            }
+        }
+        Task::none()
+    }
+
+    fn check_away(&mut self) -> Task<Message> {
+        let away = self.away.and_then(|since| since.elapsed().ok());
+        // Someone can watch a video next to other windows.
+        let playing =
+            matches!(self.pages.last(), Some(Page::Watch(watch, _)) if watch.is_playing());
+        let long = away.is_some_and(|away| away >= AWAY);
+        if long && !playing && lock::locks_away(self.core.library()) {
+            return self.lock();
+        }
+        Task::none()
+    }
+
+    /// Loads the picture of a creator.
+    fn avatar(&mut self, site: &str, url: String) -> Task<Message> {
+        let core = &self.core;
+        let load = self.pictures.load(site, url.clone(), || core.image(site, url));
+        load.map(|(url, handle)| Message::Picture(url, handle))
+    }
+
+    /// Shows what a check of the subscriptions found.
+    fn checked(&mut self, checked: &Result<Checked, LibraryError>) {
+        let checked = match checked {
+            Ok(checked) => checked,
+            Err(error) => {
+                log::info!("the subscriptions were not checked: {error}");
+                return;
+            }
+        };
+        log::info!("{} new videos, {} failed", checked.new, checked.failed.len());
+        self.count_new();
+        if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
+            page.refresh(self.core.library());
+            self.notices.clear();
+            if let Some((creator, error)) = checked.failed.first() {
+                let site = self.core.site_name(&creator.site);
+                self.notices.push(format!(
+                    "{} of your creators couldn't be checked. {}",
+                    checked.failed.len(),
+                    words::error(site, error)
+                ));
+            }
+        }
     }
 
     /// The ID of a site with its name.
@@ -316,6 +660,7 @@ impl App {
     fn watch(&mut self, message: watch::Message) -> Task<Message> {
         let Some(Page::Watch(watch, _)) = self.pages.last_mut() else { return Task::none() };
         let save = matches!(message, watch::Message::Volume(_) | watch::Message::ToggleMute);
+        let ended = matches!(message, watch::Message::Video(Event::State(State::Ended)));
         let task = watch.update(message, &mut self.sound, &self.core);
         if save {
             let Sound { volume, muted } = self.sound;
@@ -326,6 +671,9 @@ impl App {
             if let Err(error) = result {
                 log::warn!("{error}");
             }
+        }
+        if ended && !self.queue.is_empty() {
+            return self.next();
         }
         task
     }
@@ -341,21 +689,20 @@ impl App {
         if self.pages.len() < 2 {
             return Task::none();
         }
-        self.pages.pop();
+        if let Some(Page::Watch(..)) = self.pages.pop() {
+            self.queue.clear();
+        }
         self.searching = false;
         self.notices.clear();
         let window = if self.fullscreen { self.set_fullscreen(false) } else { Task::none() };
-        let y = match self.pages.last() {
-            Some(Page::List(list)) => {
-                self.typed = match list.what() {
-                    What::Search(search) => search.words.clone(),
-                    _ => String::new(),
-                };
-                list.scroll
-            }
-            Some(Page::Watch(watch, _)) => watch.scroll,
-            None => 0.0,
-        };
+        if let Some(Page::List(list)) = self.pages.last() {
+            self.typed = match list.what() {
+                What::Search(search) => search.words.clone(),
+                _ => String::new(),
+            };
+        }
+        self.refresh();
+        let y = self.pages.last_mut().map_or(0.0, |page| *page.scroll());
         Task::batch([window, self.scroll(y), self.reload()])
     }
 
@@ -383,6 +730,9 @@ impl App {
         let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
             return Task::none();
         };
+        if self.lock.is_some() {
+            return Task::none();
+        }
         if modifiers.alt() && key == Key::Named(Named::ArrowLeft) {
             return self.back();
         }
@@ -398,7 +748,7 @@ impl App {
             if self.fullscreen {
                 return self.set_fullscreen(false);
             }
-            if self.searching && matches!(self.pages.last(), Some(Page::Watch(..))) {
+            if self.searching {
                 self.searching = false;
                 return operate(unfocus());
             }
@@ -406,6 +756,33 @@ impl App {
         }
         if key.as_ref() == Key::Character("/") && !self.fullscreen {
             return self.update(Message::OpenSearch);
+        }
+        match key.as_ref() {
+            Key::Character("i") => return self.toggle_incognito(),
+            Key::Character("l") => return self.lock(),
+            Key::Character("n") => return self.next(),
+            Key::Character("s") => {
+                let creator = match self.pages.last() {
+                    Some(Page::List(list)) => {
+                        list.creator().map(|(creator, subscribed)| (creator.clone(), subscribed))
+                    }
+                    Some(Page::Watch(watch, _)) => {
+                        watch.creator().map(|creator| (creator, watch.subscribed))
+                    }
+                    _ => None,
+                };
+                return creator.map_or_else(Task::none, |(creator, subscribed)| {
+                    self.update(Message::Subscribe(creator, !subscribed))
+                });
+            }
+            Key::Character("?") if !self.fullscreen => {
+                let task = self.go(Place::Settings);
+                if let Some(Page::Settings(page)) = self.pages.last_mut() {
+                    page.tab = settings::Tab::Keys;
+                }
+                return task;
+            }
+            _ => {}
         }
         let volume = self.sound.volume;
         let message = match key.as_ref() {
@@ -420,7 +797,6 @@ impl App {
             Key::Character(">") => watch::Message::ChangeSpeed(1),
             Key::Character("c") => watch::Message::ToggleSubtitles,
             Key::Character("q") => watch::Message::ToggleMenu,
-            Key::Character("s") => watch::Message::ToggleSubscribed,
             Key::Character("p") => watch::Message::TogglePlaylists,
             _ => return Task::none(),
         };
@@ -428,20 +804,44 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let back = iced::event::listen_with(|event, _, _| match event {
+        let window = iced::event::listen_with(|event, _, _| match event {
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => {
                 Some(Message::Back)
             }
+            iced::Event::Window(window::Event::Focused) => Some(Message::Focused(true)),
+            iced::Event::Window(window::Event::Unfocused) => Some(Message::Focused(false)),
             _ => None,
         });
         let watch = match self.pages.last() {
             Some(Page::Watch(watch, _)) => watch.subscription().map(Message::Watch),
             _ => Subscription::none(),
         };
-        Subscription::batch([keyboard::listen().map(Message::Key), back, watch])
+        let dragging = matches!(self.pages.last(), Some(Page::Playlists(page)) if page.dragging());
+        let drop = if dragging {
+            // Also where there is no video.
+            iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    Some(Message::Playlists(playlists::Message::Drop))
+                }
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
+        let away = if self.away.is_some() {
+            iced::time::every(Duration::from_secs(20)).map(|_| Message::CheckAway)
+        } else {
+            Subscription::none()
+        };
+        let check = iced::time::every(CHECK).map(|_| Message::Check);
+        let keys = keyboard::listen().map(Message::Key);
+        Subscription::batch([keys, window, watch, drop, away, check])
     }
 
     fn view(&self) -> Element<'_> {
+        if let Some(lock) = &self.lock {
+            return lock.view();
+        }
         if self.fullscreen
             && let Some(Page::Watch(watch, _)) = self.pages.last()
         {
@@ -449,49 +849,14 @@ impl App {
         }
         responsive(move |size| {
             let small = size.width < NARROW;
-            row![self.menu(small), self.content()].into()
+            row![menu::view(self, small), self.content()].into()
         })
         .into()
     }
 
-    /// Where one can go, at the left of every page.
-    fn menu(&self, small: bool) -> Element<'_> {
-        let watching = matches!(self.pages.last(), Some(Page::Watch(..)));
-        let home =
-            matches!(self.pages.last(), Some(Page::List(list)) if *list.what() == What::Home);
-        let item = |icon, name: &'static str, message, chosen: bool| {
-            let color = if chosen {
-                |theme: &Theme| theme.extended_palette().primary.base.text
-            } else {
-                |theme: &Theme| theme.palette().text
-            };
-            let name = (!small).then(|| {
-                let font = if chosen { look::BOLD } else { look::FONT };
-                text(name).size(17).font(font)
-            });
-            let content = row![look::icon(icon, 20.0, color)].push(name).spacing(12);
-            button(content.align_y(Center).height(Fill))
-                .padding([0.0, 16.0])
-                .width(Fill)
-                .height(look::HEIGHT)
-                .style(if chosen { look::chosen } else { look::plain })
-                .on_press(message)
-        };
-        let name = (!small).then(|| container(look::name(34.0)).padding([12.0, 16.0]));
-        let back = (self.pages.len() > 1).then(|| item(Icon::Back, "Back", Message::Back, false));
-        let search = watching.then(|| item(Icon::Search, "Search", Message::OpenSearch, false));
-        let items = column![name, item(Icon::Home, "Home", Message::Home, home), search, back];
-        container(items)
-            .width(if small { SMALL_MENU } else { MENU })
-            .height(Fill)
-            .padding([6.0, 0.0])
-            .style(look::panel)
-            .into()
-    }
-
     fn content(&self) -> Element<'_> {
-        let watching = matches!(self.pages.last(), Some(Page::Watch(..)));
-        let search = (!watching || self.searching).then(|| {
+        let has_search = self.pages.last().is_some_and(Page::has_search);
+        let search = (has_search || self.searching).then(|| {
             let field = text_input("Search every site, or paste an address", &self.typed)
                 .id(SEARCH)
                 .on_input(Message::Typed)
@@ -499,30 +864,31 @@ impl App {
                 .size(17)
                 .padding(0)
                 .style(look::field);
-            let icon = look::icon(Icon::Search, 20.0, |theme| theme.palette().text);
-            container(row![icon, field].spacing(10).align_y(Center))
-                .padding([0.0, 14.0])
-                .center_y(look::HEIGHT)
-                .style(look::panel)
-                .into()
+            look::with_icon(Icon::Search, field)
         });
-        let notices = self.notices.iter().map(|notice| {
-            container(text(notice)).padding([10, 14]).width(Fill).style(look::panel).into()
-        });
-        let top: Vec<Element<'_>> = search.into_iter().chain(notices).collect();
-        let top = (!top.is_empty()).then(|| column(top).spacing(8).padding([14.0, PADDING]));
+        let incognito = (has_search && self.core.library().incognito()).then(incognito_banner);
+        let notices = self.notices.iter().map(|notice| look::notice(notice, None));
+        let top: Vec<Element<'_>> = search.into_iter().chain(incognito).chain(notices).collect();
+        let top = (!top.is_empty()).then(|| column(top).spacing(10).padding([14.0, PADDING]));
         let page = responsive(move |size| {
             let width = size.width - 2.0 * PADDING;
-            let (page, padding, bar) = match self.pages.last() {
-                Some(Page::List(list)) => {
-                    (list.view(width, &self.names, &self.pictures), PADDING, None)
-                }
+            let (names, pictures) = (&self.names, &self.pictures);
+            let (mut padding, mut bar) = (PADDING, None);
+            let page = match self.pages.last() {
+                Some(Page::List(list)) => list.view(width, &self.core, names, pictures),
                 Some(Page::Watch(watch, _)) => {
-                    let page = watch.view(size.width, size.height, &self.names, &self.pictures);
+                    padding = 0.0;
                     let height = Watch::video_height(size.width, size.height);
-                    (page, 0.0, watch.shows_bar(height).then(|| watch.bar()).flatten())
+                    bar = watch.shows_bar(height).then(|| watch.bar()).flatten();
+                    watch.view(size.width, size.height, names, pictures)
                 }
-                None => (text("").into(), 0.0, None),
+                Some(Page::Subscriptions(page)) => page.view(width, names, pictures),
+                Some(Page::Playlists(page)) => {
+                    page.view(width, !self.core.library().incognito(), names, pictures)
+                }
+                Some(Page::History(page)) => page.view(names, pictures),
+                Some(Page::Settings(page)) => page.view(width, &self.core),
+                None => text("").into(),
             };
             let page = scrollable(container(page).padding([0.0, padding]).width(Fill))
                 .id(SCROLL)
@@ -539,4 +905,24 @@ impl App {
             .style(|theme: &Theme| container::background(theme.palette().background))
             .into()
     }
+}
+
+/// Says what incognito means, in a colour that nobody can miss.
+fn incognito_banner<'a>() -> Element<'a> {
+    let words = column![
+        text("You're incognito.").font(look::BOLD),
+        text(
+            "Curiosa won't remember searches, videos or positions. The sites and your provider \
+             still see your connection."
+        ),
+    ];
+    let leave =
+        look::filled("Leave", look::BOLD).style(look::chosen).on_press(Message::ToggleIncognito);
+    container(row![words.width(Fill), leave].spacing(20).align_y(Center))
+        .padding([12, 18])
+        .style(|theme: &Theme| {
+            let primary = theme.extended_palette().primary.base;
+            container::background(primary.color).color(primary.text)
+        })
+        .into()
 }

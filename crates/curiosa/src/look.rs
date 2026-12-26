@@ -1,9 +1,13 @@
 //! Colours, fonts, icons and the shapes of small things.
 
+use iced::overlay::menu;
 use iced::theme::Palette;
 use iced::theme::palette::{Extended, Pair};
-use iced::widget::{Svg, button, container, row, scrollable, slider, svg, text, text_input};
-use iced::{Border, Center, Color, Fill, Font, Theme, border, color, font};
+use iced::widget::{
+    Svg, button, column, container, pick_list, row, scrollable, slider, space, svg, text,
+    text_input,
+};
+use iced::{Border, Center, Color, Fill, Font, Shadow, Theme, border, color, font};
 
 use crate::{Element, Message};
 
@@ -27,32 +31,38 @@ pub const TEXT: f32 = 16.0;
 /// As high as buttons and fields are.
 pub const HEIGHT: f32 = 44.0;
 
-/// The app's colours. The green is behind everything, because skin stands out against it.
-pub fn theme() -> Theme {
+/// The app's colours. The green is behind everything, because skin stands out against it. Incognito,
+/// it is nearly black, so that one can always see it.
+pub fn theme(incognito: bool) -> Theme {
+    let ground = if incognito { color!(0x17151d) } else { color!(0x14322b) };
+    let panel = if incognito { color!(0x0b0a10) } else { color!(0x1c4138) };
     let palette = Palette {
-        background: color!(0x14322b),
+        background: ground,
         text: color!(0xf6ece6),
         primary: color!(0xffa3b5),
         success: color!(0xb3c9bf),
         warning: color!(0xffd27a),
         danger: color!(0xffd27a),
     };
-    let panel = color!(0x1c4138);
     let muted = color!(0xb3c9bf);
-    Theme::custom_with_fn("Curiosa", palette, move |palette| {
-        let mut colors = Extended::generate(palette);
-        let on_primary = color!(0x2b1219);
-        let panel = Pair { color: panel, text: palette.text };
-        colors.background.weakest = panel;
-        colors.background.weaker = panel;
-        colors.background.weak = panel;
-        for primary in [&mut colors.primary.base, &mut colors.primary.strong] {
-            *primary = Pair { color: palette.primary, text: on_primary };
-        }
-        // Iced uses this as the colour of less important text.
-        colors.secondary.base = Pair { color: muted, text: palette.background };
-        colors
-    })
+    Theme::custom_with_fn(
+        if incognito { "Incognito" } else { "Curiosa" },
+        palette,
+        move |palette| {
+            let mut colors = Extended::generate(palette);
+            let on_primary = color!(0x2b1219);
+            let panel = Pair { color: panel, text: palette.text };
+            colors.background.weakest = panel;
+            colors.background.weaker = panel;
+            colors.background.weak = panel;
+            for primary in [&mut colors.primary.base, &mut colors.primary.strong] {
+                *primary = Pair { color: palette.primary, text: on_primary };
+            }
+            // Iced uses this as the colour of less important text.
+            colors.secondary.base = Pair { color: muted, text: palette.background };
+            colors
+        },
+    )
 }
 
 /// The colour of areas that are a little above the ground.
@@ -86,14 +96,21 @@ macro_rules! icons {
 icons! {
     Add "add"
     Back "back"
+    DragIndicator "drag_indicator"
     Fullscreen "fullscreen"
+    History "history"
     Home "home"
+    Incognito "incognito"
     LeaveFullscreen "leave_fullscreen"
     Link "link"
     Mute "mute"
     Pause "pause"
     Play "play"
+    Playlists "playlists"
     Search "search"
+    Settings "settings"
+    SkipNext "skip_next"
+    Subscriptions "subscriptions"
     Volume "volume"
 }
 
@@ -186,6 +203,32 @@ fn slider_style(color: Color, radius: f32) -> slider::Style {
     }
 }
 
+pub fn choices(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
+    let palette = theme.extended_palette();
+    let hovered = !matches!(status, pick_list::Status::Active);
+    let text = if hovered { palette.primary.base.color } else { palette.background.base.text };
+    pick_list::Style {
+        text_color: text,
+        placeholder_color: palette.secondary.base.color,
+        handle_color: palette.secondary.base.color,
+        background: panel_color(theme).into(),
+        border: Border::default(),
+    }
+}
+
+/// What a list of [`choices`] opens.
+pub fn menu(theme: &Theme) -> menu::Style {
+    let palette = theme.extended_palette();
+    menu::Style {
+        background: panel_color(theme).into(),
+        border: Border { color: palette.background.base.color, width: 2.0, ..Default::default() },
+        text_color: palette.background.base.text,
+        selected_text_color: palette.primary.base.text,
+        selected_background: palette.primary.base.color.into(),
+        shadow: Shadow::default(),
+    }
+}
+
 /// For the page that is open in the menu.
 pub fn chosen(theme: &Theme, _: button::Status) -> button::Style {
     let primary = theme.extended_palette().primary.base;
@@ -222,4 +265,60 @@ pub fn scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style
     style.vertical_rail.scroller.background =
         if hovered { palette.primary.base.color } else { palette.background.weak.color }.into();
     style
+}
+
+/// A thin bar that says how far something is.
+pub fn progress<'a>(part: f32) -> Element<'a> {
+    let part = (part.clamp(0.0, 1.0) * 1000.0) as u16;
+    let bar = |portion, style: fn(&Theme) -> container::Style| {
+        // A portion of 0 would be as wide as its content.
+        (portion > 0)
+            .then(|| container(space()).width(iced::FillPortion(portion)).height(4).style(style))
+    };
+    row![]
+        .push(bar(part, |theme| container::background(theme.palette().primary)))
+        .push(bar(1000 - part, |theme| {
+            container::background(theme.palette().text.scale_alpha(0.15))
+        }))
+        .into()
+}
+
+pub fn heading<'a>(
+    words: impl text::IntoFragment<'a>,
+    size: f32,
+) -> text::Text<'a, Theme, curiosa_video::Renderer> {
+    text(words).size(size).font(BOLD).line_height(1.1)
+}
+
+/// Says something, with the first sentence in bold, and perhaps a button for it.
+pub fn notice<'a>(words: &str, button: Option<Button<'a>>) -> Element<'a> {
+    let (first, more) = crate::words::split(words);
+    let words = row![text(first.to_owned()).font(BOLD)]
+        .push((!more.is_empty()).then(|| text(more.to_owned())))
+        .spacing(4)
+        .wrap();
+    let content = row![container(words).width(Fill)].push(button).spacing(18).align_y(Center);
+    container(content).padding([4, 16]).width(Fill).style(panel).into()
+}
+
+/// A button that is only words.
+pub fn words_button<'a>(words: &'a str) -> Button<'a> {
+    button(container(text(words)).center_y(Fill)).height(HEIGHT).padding(0).style(plain)
+}
+
+/// A field with an icon in front of it.
+pub fn with_icon<'a>(which: Icon, field: impl Into<Element<'a>>) -> Element<'a> {
+    let icon = icon(which, 20.0, |theme| theme.palette().text);
+    let content = row![icon, field.into()].spacing(10).align_y(Center);
+    container(content).padding([0, 14]).center_y(HEIGHT).style(panel).into()
+}
+
+/// Asks before something that can't be undone.
+pub fn question<'a>(words: &str, yes: &'a str, delete: Message, cancel: Message) -> Element<'a> {
+    let (first, more) = crate::words::split(words);
+    let words = column![text(first.to_owned()).font(BOLD), text(more.to_owned())].width(Fill);
+    let cancel = words_button("Cancel").on_press(cancel);
+    let delete = filled(yes, BOLD).style(primary).on_press(delete);
+    let content = row![words, cancel, delete].spacing(18).align_y(Center);
+    container(content).padding([10, 16]).width(Fill).style(panel).into()
 }

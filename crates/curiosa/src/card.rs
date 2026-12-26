@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use curiosa_core::SiteVideo;
+use curiosa_core::{Progress, SiteVideo};
 use iced::widget::{button, column, container, image, row, sensor, space, stack, text};
-use iced::{ContentFit, Fill, Theme, padding};
+use iced::{Center, ContentFit, Fill, Theme, padding};
 
 use crate::pictures::Pictures;
 use crate::{Element, Message, look, words};
@@ -45,14 +45,7 @@ fn view<'a>(
 ) -> Element<'a> {
     let item = &card.item;
     let height = width * 9.0 / 16.0;
-    let url = item.thumbnail.as_deref();
-    let picture: Element<'_> = match url.and_then(|url| pictures.get(url)) {
-        Some(handle) => {
-            image(handle).content_fit(ContentFit::Cover).width(width).height(height).into()
-        }
-        None => space().into(),
-    };
-    let picture = container(picture).width(width).height(height).style(look::panel);
+    let picture = picture(item.thumbnail.as_deref(), width, height, pictures);
 
     let duration = item.duration.map(|seconds| {
         let words = words::time(Duration::from_secs(u64::from(seconds)));
@@ -80,14 +73,92 @@ fn view<'a>(
         .padding(0)
         .on_press_with(|| Message::Open(card.clone()))
         .style(look::plain);
-    match url {
-        Some(url) => sensor(card_view)
-            .key_ref(url)
+    seen(card, card_view)
+}
+
+/// A picture, or an area where it will be.
+pub fn picture<'a>(
+    url: Option<&str>,
+    width: f32,
+    height: f32,
+    pictures: &'a Pictures,
+) -> Element<'a> {
+    let picture: Element<'_> = match url.and_then(|url| pictures.get(url)) {
+        Some(handle) => {
+            image(handle).content_fit(ContentFit::Cover).width(width).height(height).into()
+        }
+        None => space().into(),
+    };
+    container(picture).width(width).height(height).style(look::panel).into()
+}
+
+/// Loads the picture of a video when this becomes visible.
+pub fn seen<'a>(card: &'a Arc<SiteVideo>, view: impl Into<Element<'a>>) -> Element<'a> {
+    match &card.item.thumbnail {
+        Some(url) => sensor(view)
+            .key_ref(url.as_str())
             .anticipate(400)
             .on_show(|_| Message::Shown(card.clone()))
             // Without this, it is not reported when it becomes visible again.
             .on_hide(Message::Hidden)
             .into(),
-        None => card_view.into(),
+        None => view.into(),
     }
+}
+
+/// A video that someone can carry on with, which is as wide as it can be.
+pub fn unfinished<'a>(
+    card: &'a Arc<SiteVideo>,
+    progress: Progress,
+    pictures: &'a Pictures,
+) -> Element<'a> {
+    let item = &card.item;
+    let line = |words: &'a str| text(words).wrapping(text::Wrapping::None);
+    let title =
+        container(line(&item.title).size(TITLE).font(look::BOLD).line_height(LINE)).clip(true);
+    let creator = item.creator.as_ref().map_or("", |creator| &creator.name);
+    let length = item.duration.map(|seconds| Duration::from_secs(u64::from(seconds)));
+    let left = length.map(|length| {
+        text(format!("{} left", words::length(length.saturating_sub(progress.position))))
+    });
+    let bar = length.map(|length| {
+        look::progress(progress.position.as_secs_f32() / length.as_secs_f32().max(1.0))
+    });
+    let about = column![title, line(creator).style(text::secondary), space::vertical(), left, bar];
+    let content = row![
+        picture(item.thumbnail.as_deref(), 190.0, 107.0, pictures),
+        about.width(Fill).height(107).padding([10, 14]),
+    ];
+    let view = button(content)
+        .padding(0)
+        .width(Fill)
+        .on_press_with(|| Message::Open(card.clone()))
+        .style(look::secondary);
+    seen(card, view)
+}
+
+/// A video with its picture at the left, for lists. `more` is below the names.
+pub fn line<'a>(
+    card: &'a Arc<SiteVideo>,
+    gone: bool,
+    more: Option<Element<'a>>,
+    names: &'a Names,
+    pictures: &'a Pictures,
+) -> Element<'a> {
+    let item = &card.item;
+    let site = names.get(&card.site).unwrap_or(&card.site);
+    let creator = item.creator.as_ref().map(|creator| creator.name.as_str());
+    let gone = gone.then_some("no longer on the site");
+    let facts = creator.into_iter().chain([site.as_str()]).chain(gone);
+    let facts = text(facts.collect::<Vec<_>>().join(", ")).style(text::secondary);
+    let title = text(&item.title).size(TITLE).font(look::BOLD).line_height(LINE);
+    let title = container(title.wrapping(text::Wrapping::None)).clip(true);
+    let about = column![title, facts, more].width(Fill);
+    let picture = picture(item.thumbnail.as_deref(), 142.0, 80.0, pictures);
+    let view = button(row![picture, about].spacing(16).align_y(Center))
+        .padding(0)
+        .width(Fill)
+        .on_press_with(|| Message::Open(card.clone()))
+        .style(look::plain);
+    seen(card, view)
 }

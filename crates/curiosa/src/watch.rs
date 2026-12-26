@@ -16,7 +16,7 @@ use crate::card::{self, Names};
 use crate::discussion::Discussion;
 use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, PADDING, words};
+use crate::{Element, PADDING, list, words};
 
 /// How far the video moves before the library remembers it. Closing the page does that too.
 const SAVE: Duration = Duration::from_secs(5);
@@ -57,7 +57,6 @@ pub enum Message {
     /// The ID of a track.
     Subtitles(Option<String>),
     ToggleSubtitles,
-    ToggleSubscribed,
     /// Opens or closes the list of playlists.
     TogglePlaylists,
     /// Adds the video to a playlist, or takes it out.
@@ -91,9 +90,11 @@ pub struct Watch {
     /// Where it was the last time, until some seconds after that.
     pub carried: Option<Duration>,
     /// Whether someone follows the creator.
-    subscribed: bool,
+    pub subscribed: bool,
     playlists: Option<Playlists>,
     pub discussion: Discussion,
+    /// Whether another video follows this one.
+    pub has_next: bool,
 }
 
 /// The list to choose playlists for the video from.
@@ -148,6 +149,7 @@ impl Watch {
             subscribed: false,
             playlists: None,
             discussion: Discussion::default(),
+            has_next: false,
         };
         (watch, task)
     }
@@ -217,7 +219,7 @@ impl Watch {
             stream = best_stream(&media.streams, self.library.settings().max_height);
         }
         self.details = Details::Ready(details);
-        self.look_up();
+        self.refresh();
         self.play(stream, sound);
         if self.discussion.is_new() {
             return self.discussion.more(self.id, &self.site, &self.video, core);
@@ -225,8 +227,19 @@ impl Watch {
         Task::none()
     }
 
+    pub fn is_playing(&self) -> bool {
+        let state = self.player.as_ref().map(|player| player.video.state());
+        matches!(state, Some(State::Playing | State::Buffering | State::Loading))
+    }
+
+    pub fn pause(&self) {
+        if let Some(player) = &self.player {
+            player.video.pause();
+        }
+    }
+
     /// Asks the library about the creator and the playlists.
-    fn look_up(&mut self) {
+    pub fn refresh(&mut self) {
         let subscribed = self
             .creator()
             .map(|creator| self.library.is_subscribed(&creator.site, &creator.item.id));
@@ -239,7 +252,7 @@ impl Watch {
         }
     }
 
-    fn creator(&self) -> Option<SiteCreator> {
+    pub fn creator(&self) -> Option<SiteCreator> {
         let item = self.item.as_ref()?.creator.clone()?;
         Some(SiteCreator { site: self.site.clone(), item })
     }
@@ -308,21 +321,12 @@ impl Watch {
         core: &Core,
     ) -> Task<crate::Message> {
         match message {
-            Message::ToggleSubscribed => {
-                let Some(creator) = self.creator() else { return Task::none() };
-                log_problem(if self.subscribed {
-                    self.library.unsubscribe(&creator.site, &creator.item.id)
-                } else {
-                    self.library.subscribe(&creator)
-                });
-                self.look_up();
-            }
             Message::TogglePlaylists => {
                 self.playlists = match self.playlists {
                     Some(_) => None,
                     None => Some(Playlists { all: vec![], chosen: vec![], name: String::new() }),
                 };
-                self.look_up();
+                self.refresh();
             }
             Message::Put(playlist, put) => {
                 let Some(video) = self.as_item() else { return Task::none() };
@@ -331,7 +335,7 @@ impl Watch {
                 } else {
                     self.library.remove_from_playlist(playlist, &self.site, &self.video)
                 });
-                self.look_up();
+                self.refresh();
             }
             Message::PlaylistName(name) => {
                 if let Some(playlists) = &mut self.playlists {
@@ -347,7 +351,7 @@ impl Watch {
                     let added = created.and_then(|id| self.library.add_to_playlist(id, &video));
                     log_problem(added);
                 }
-                self.look_up();
+                self.refresh();
             }
             Message::MoreComments => {
                 return self.discussion.more(self.id, &self.site, &self.video, core);
@@ -436,8 +440,7 @@ impl Watch {
                 self.moved = Instant::now();
             }
             // These don't need a player.
-            Message::ToggleSubscribed
-            | Message::TogglePlaylists
+            Message::TogglePlaylists
             | Message::Put(..)
             | Message::PlaylistName(_)
             | Message::CreatePlaylist
@@ -535,18 +538,8 @@ impl Watch {
 
         // Nothing is added while it is incognito.
         let keeps = !self.library.incognito();
-        let subscribe = creator.map(|_| {
-            let (words, font) = if self.subscribed {
-                ("Subscribed", look::MEDIUM)
-            } else {
-                ("Subscribe", look::BOLD)
-            };
-            look::filled(words, font)
-                .style(if self.subscribed { look::secondary } else { look::primary })
-                .on_press_maybe(
-                    (keeps || self.subscribed).then_some(watch(Message::ToggleSubscribed)),
-                )
-        });
+        let subscribe =
+            self.creator().map(|creator| list::subscribe(&creator, self.subscribed, keeps));
         let playlists = look::action(Icon::Add, "Add to playlist")
             .on_press_maybe(keeps.then_some(watch(Message::TogglePlaylists)));
         let copy = look::action(Icon::Link, "Copy link")
@@ -603,7 +596,7 @@ impl Drop for Watch {
 }
 
 /// The video goes on without the library.
-fn log_problem<T>(result: Result<T, LibraryError>) -> Option<T> {
+pub fn log_problem<T>(result: Result<T, LibraryError>) -> Option<T> {
     result.inspect_err(|error| log::warn!("{error}")).ok()
 }
 

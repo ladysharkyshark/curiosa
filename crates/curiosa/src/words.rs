@@ -1,14 +1,25 @@
 //! Words that only this app needs. The others are in the core.
 
 use curiosa_core::types::{Timestamp, VideoItem};
-use curiosa_core::words::count;
-pub use curiosa_core::words::{ago, error, time};
+use std::time::Duration;
+
+pub use curiosa_core::words::{ago, count, error, time};
 use curiosa_video::ErrorKind;
 
 /// The time as sites give it.
 pub fn now() -> Timestamp {
     let now = std::time::SystemTime::UNIX_EPOCH.elapsed();
     now.map_or(0, |time| time.as_secs())
+}
+
+/// `18 min` or `2 h 18 min`.
+pub fn length(length: Duration) -> String {
+    let minutes = length.as_secs().div_ceil(60);
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
 }
 
 /// What there is to say about a video, below its title.

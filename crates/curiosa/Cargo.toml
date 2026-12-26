@@ -12,14 +12,18 @@ publish = false
 workspace = true
 
 [dependencies]
+argon2 = "0.6"
 curiosa-core = { path = "../curiosa-core" }
 curiosa-video = { path = "../curiosa-video", features = ["image", "svg"] }
 env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
+fastrand = "2"
 futures = "0.3"
 gstreamer = "0.25.4"
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "image-without-codecs", "svg", "tokio", "wayland", "web-colors", "wgpu"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system"] }
 log = "0.4"
+rfd = { version = "0.18", default-features = false, features = ["wayland", "xdg-portal"] }
 tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
