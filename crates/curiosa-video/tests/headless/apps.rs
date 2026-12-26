@@ -3,7 +3,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use curiosa_video::{Element, ErrorKind, Event, State, Video, video};
 use gstreamer as gst;
@@ -147,6 +147,11 @@ pub fn run(name: &str) {
             container(app.video()).width(800 - smaller).into()
         }),
         "create_and_drop" => app(App::video),
+        "stuck" => {
+            gst::init().unwrap();
+            stuck::register();
+            app(App::video)
+        }
         "exit_while_playing" => app(App::video),
         "compositor_dies" => app(App::video),
         "close_window" => close_window(),
@@ -179,6 +184,7 @@ fn load() -> Video {
                 .build()
         }
         "hdr" => Video::new(&uri("hdr.mkv")),
+        "stuck" => Video::new("stuck://video"),
         "cropped" => Video::new(&uri("halves.webm")),
         "subtitles" => Video::new(&uri("subtitles.mkv")),
         // Dropping it while it loads must not hang.
@@ -405,6 +411,14 @@ impl App {
                         self.video = (self.step % 3 != 0).then(load);
                     }
                     ("create_and_drop", _) => return iced::exit(),
+                    ("stuck", 10) => {
+                        assert!(stuck::started());
+                        let start = Instant::now();
+                        self.video = None;
+                        let seconds = start.elapsed().as_secs_f32();
+                        assert!((1.9..4.0).contains(&seconds), "{seconds} s");
+                    }
+                    ("stuck", 20) => return iced::exit(),
                     (_, 600) => panic!("too slow"),
                     _ => {}
                 }
@@ -599,4 +613,91 @@ fn close_window() -> iced::Result {
     .subscription(|_| iced::time::every(Duration::from_millis(200)).map(|_| Message::Step))
     .style(style)
     .run()
+}
+
+/// A source that never stops, like GStreamer when it deadlocks.
+mod stuck {
+    use std::sync::LazyLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use gstreamer as gst;
+    use gstreamer::glib;
+    use gstreamer::prelude::*;
+    use gstreamer::subclass::prelude::*;
+
+    static STARTED: AtomicBool = AtomicBool::new(false);
+
+    pub fn started() -> bool {
+        STARTED.load(Ordering::Relaxed)
+    }
+
+    pub fn register() {
+        gst::Element::register(None, "stucksrc", gst::Rank::PRIMARY, Stuck::static_type()).unwrap();
+    }
+
+    glib::wrapper! {
+        pub struct Stuck(ObjectSubclass<Source>)
+            @extends gst::Element, gst::Object, @implements gst::URIHandler;
+    }
+
+    #[derive(Default)]
+    pub struct Source;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Source {
+        const NAME: &'static str = "CuriosaTestStuck";
+        type Type = Stuck;
+        type ParentType = gst::Element;
+        type Interfaces = (gst::URIHandler,);
+    }
+
+    impl ObjectImpl for Source {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().set_element_flags(gst::ElementFlags::SOURCE);
+            let pad = gst::Pad::builder(gst::PadDirection::Src).name("src").build();
+            self.obj().add_pad(&pad).unwrap();
+        }
+    }
+
+    impl GstObjectImpl for Source {}
+
+    impl ElementImpl for Source {
+        fn metadata() -> Option<&'static gst::subclass::ElementMetadata> {
+            static METADATA: LazyLock<gst::subclass::ElementMetadata> = LazyLock::new(|| {
+                gst::subclass::ElementMetadata::new("Stuck", "Source", "Never stops", "Curiosa")
+            });
+            Some(&METADATA)
+        }
+
+        fn change_state(
+            &self,
+            change: gst::StateChange,
+        ) -> Result<gst::StateChangeSuccess, gst::StateChangeError> {
+            match change {
+                gst::StateChange::ReadyToPaused => STARTED.store(true, Ordering::Relaxed),
+                gst::StateChange::PausedToReady => loop {
+                    std::thread::park();
+                },
+                _ => {}
+            }
+            self.parent_change_state(change)
+        }
+    }
+
+    impl URIHandlerImpl for Source {
+        const URI_TYPE: gst::URIType = gst::URIType::Src;
+
+        fn protocols() -> &'static [&'static str] {
+            &["stuck"]
+        }
+
+        fn uri(&self) -> Option<String> {
+            Some("stuck://video".into())
+        }
+
+        fn set_uri(&self, _: &str) -> Result<(), glib::Error> {
+            Ok(())
+        }
+    }
 }

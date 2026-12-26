@@ -44,6 +44,7 @@ const TESTS: &[(&str, Test)] = &[
     ("resize", |videos| exits("resize", videos)),
     ("resize_while_loading", resize_while_loading),
     ("create_and_drop", |videos| exits("create_and_drop", videos)),
+    ("stuck", |videos| exits("stuck", videos)),
     ("close_window", |videos| exits("close_window", videos)),
     ("exit_while_playing", |videos| exits("exit_while_playing", videos)),
     ("compositor_dies", compositor_dies),

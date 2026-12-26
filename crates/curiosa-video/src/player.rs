@@ -140,7 +140,7 @@ pub enum Memory {
 /// A video from a file or the internet.
 ///
 /// It loads once the widget for it is visible, and stops when it is dropped. Dropping it waits until
-/// GStreamer has stopped.
+/// GStreamer has stopped, but not longer than 2 seconds.
 ///
 /// The methods return immediately, and what they lead to is reported by [`Self::events`]. They can be
 /// called at any time: before the video has loaded, they apply as soon as it has.
@@ -283,6 +283,9 @@ struct Events {
     waker: Option<Waker>,
     closed: bool,
 }
+
+/// How long dropping a video waits for GStreamer. It normally takes a fraction of this.
+const STOP: Duration = Duration::from_secs(2);
 
 /// If nobody listens to the events, only this many are kept.
 const MAX_EVENTS: usize = 64;
@@ -584,23 +587,32 @@ impl Video {
 
 impl Drop for Video {
     fn drop(&mut self) {
-        self.subtitle_file = None;
         {
             let mut control = self.player.control();
             control.closed = true;
             if let Some(screen) = control.screen.take() {
                 screen.stage.hide();
             }
-            // Waits until GStreamer's threads for this video have stopped.
-            let _ = self.player.pipeline.set_state(gst::State::Null);
         }
-        if let Some(bus) = self.player.pipeline.bus() {
-            // The bus refuses messages once the pipeline has stopped.
-            bus.set_flushing(false);
-            let _ = bus.post(gst::message::Application::new(gst::Structure::new_empty(CLOSE)));
-        }
-        if let Some(bus) = self.bus.take() {
-            let _ = bus.join();
+        // GStreamer 1.28.9 can deadlock if a video is closed in the moment when it finds out the type
+        // of the file: its thread and the one that stops it wait for each other. So another thread stops
+        // it, and the app goes on without it if that never ends. Everything that the thread uses
+        // belongs to it, also our surface, because the sink owns that.
+        let (player, file, bus) = (self.player.clone(), self.subtitle_file.take(), self.bus.take());
+        let (finished, wait) = std::sync::mpsc::channel::<()>();
+        let stop = move || {
+            player.stop();
+            drop(file);
+            if let Some(bus) = bus {
+                let _ = bus.join();
+            }
+            drop(player);
+            drop(finished);
+        };
+        match std::thread::Builder::new().name("curiosa-video-stop".into()).spawn(stop) {
+            // An error means that it finished, or that it takes too long.
+            Ok(_) => _ = wait.recv_timeout(STOP),
+            Err(_) => self.player.stop(),
         }
         let mut events = self.player.events();
         events.closed = true;
@@ -768,6 +780,16 @@ impl Player {
             .or(control.seeking)
             .or_else(|| query().map(Duration::from))
             .unwrap_or_default()
+    }
+
+    /// Waits until GStreamer's threads for this video have stopped, and ends [`Self::listen`].
+    fn stop(&self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+        if let Some(bus) = self.pipeline.bus() {
+            // The bus refuses messages once the pipeline has stopped.
+            bus.set_flushing(false);
+            let _ = bus.post(gst::message::Application::new(gst::Structure::new_empty(CLOSE)));
+        }
     }
 
     /// `control` does not have to be locked.
