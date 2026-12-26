@@ -55,6 +55,28 @@
         mesonFlags = [ "-Dwayland=enabled" "-Dmpegtsdemux=enabled" ];
       };
 
+      # The same for gst-plugins-good.
+      patchedHls = pkgs.stdenv.mkDerivation {
+        pname = "gst-curiosa-hls";
+        inherit (pkgs.gst_all_1.gst-plugins-good) version src;
+        patches = pkgs.gst_all_1.gst-plugins-good.patches ++ [ ./nix/hls-start-race.patch ];
+        nativeBuildInputs = [ pkgs.meson pkgs.ninja pkgs.pkg-config pkgs.python3 ];
+        buildInputs = [
+          pkgs.gst_all_1.gstreamer
+          pkgs.gst_all_1.gst-plugins-base
+          pkgs.libGL # Meson wants this and the next three, but nothing here uses them.
+          pkgs.libx11
+          pkgs.libxcb
+          pkgs.wayland
+          pkgs.libsoup_3
+          pkgs.libxml2
+          pkgs.nettle
+        ];
+        postPatch = "patchShebangs .";
+        mesonAutoFeatures = "disabled";
+        mesonFlags = [ "-Dadaptivedemux2=enabled" "-Dhls-crypto=nettle" ];
+      };
+
       mkDevShell = extraPackages: pkgs.mkShell {
         packages = [
           rust
@@ -121,7 +143,9 @@
         "${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld";
 
       gstreamer = [
-        patched # Before gst-plugins-bad, which has the same plugins.
+        # Before the others, which have the same plugins.
+        patched
+        patchedHls
         pkgs.gst_all_1.gstreamer
         pkgs.gst_all_1.gst-plugins-base
         pkgs.gst_all_1.gst-plugins-good # MP4 and HTTP.

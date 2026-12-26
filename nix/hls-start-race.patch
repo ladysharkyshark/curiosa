@@ -1,0 +1,21 @@
+Opening an HLS video rarely aborted the whole app: "gst_adaptive_demux2_stream_mark_prepared: assertion
+failed: (stream->pending_cb_id == 0)". A stream waits for its playlist, and is then started a second
+time, once the demuxer runs. That schedules the next step. If the playlist arrives before that step
+runs, this function wanted to schedule it too.
+
+GStreamer's main branch still has this (2026-12-26).
+
+--- a/ext/adaptivedemux2/gstadaptivedemux-stream.c
++++ b/ext/adaptivedemux2/gstadaptivedemux-stream.c
+@@ -1833,7 +1833,10 @@
+   g_cond_broadcast (&stream->prepare_cond);
+   g_mutex_unlock (&stream->prepare_lock);
+ 
+-  g_assert (stream->pending_cb_id == 0);
++  /* It can be started again while it waits. Then the call is already there. */
++  if (stream->pending_cb_id != 0)
++    return;
++
+   stream->pending_cb_id =
+       gst_adaptive_demux_loop_call (demux->priv->scheduler_task,
+       (GSourceFunc) gst_adaptive_demux2_stream_load_a_fragment,
