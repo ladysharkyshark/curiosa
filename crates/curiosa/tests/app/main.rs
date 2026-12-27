@@ -62,6 +62,7 @@ fn main() {
     test.use_account();
     test.set_up_site(folder.path());
     test.lock();
+    test.tell_the_site(folder.path());
     test.be_incognito();
     test.close();
     check_library(folder.path());
@@ -87,7 +88,8 @@ fn check_library(folder: &Path) {
     let library = Library::open(&folder.join("library.db")).unwrap();
     let history = library.history("", None).unwrap().rows;
     // The one that needs a paid account did not play.
-    assert_eq!(history.len(), 2);
+    let [last, history @ ..] = &history[..] else { panic!("the history is empty") };
+    assert_eq!((last.video.site.as_str(), history.len()), ("gamma", 2));
     assert!(history.iter().all(|watched| watched.video.item.id.starts_with("kiss-")));
     // It may have started again in the corner after its end.
     assert!(history[0].progress.position > Duration::from_secs(1), "{:?}", history[0].progress);
@@ -570,6 +572,14 @@ impl Test {
         self.expect("copied subscriptions", |_| true);
     }
 
+    fn wait_until(&self, what: &str, test: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !test() {
+            assert!(start.elapsed() < Duration::from_secs(20), "never happened: {what}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     /// Replaces what is in the focused field, and confirms it.
     fn fill(&self, words: &str) {
         self.run("wtype", &["-M", "ctrl", "-k", "a", "-m", "ctrl", words, "-k", "Return"]);
@@ -607,8 +617,28 @@ impl Test {
         self.press(10);
         self.expect("tells the site", |_| true);
         assert!(core().sends_watched("gamma") && !core().sends_favourites("gamma"));
+        self.press(11);
+        self.expect("tells the site about likes too", |_| true);
+        assert!(core().sends_favourites("gamma"));
         self.run("wtype", &["-k", "Escape"]);
         std::thread::sleep(Duration::from_millis(300));
+    }
+
+    fn tell_the_site(&mut self, folder: &Path) {
+        self.open(94, "home before telling a site");
+        self.run("wtype", &["/"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["https://gamma.test/video/a-2", "-k", "Return"]);
+        self.expect("video of the site that wants to know", |p| share(p, is_green) > 0.2);
+        std::thread::sleep(Duration::from_secs(1));
+        self.click(814, 710);
+        std::thread::sleep(Duration::from_millis(300));
+        self.expect("liked", |_| true);
+        self.run("wtype", &["-k", "space"]);
+        self.wait_until("the site knows", || {
+            let told = fake::told(folder);
+            told.contains("likes a-2: true") && told.contains("watched a-2")
+        });
     }
 
     fn lock(&mut self) {

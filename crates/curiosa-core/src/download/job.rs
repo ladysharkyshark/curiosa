@@ -230,7 +230,7 @@ impl Running {
     }
 
     async fn attempt(&mut self, parts: &[PathBuf; 3], skip: usize) -> Result<(), JobError> {
-        let site = self.core.site(&self.job.site).ok_or(CallError::NoPlugin)?;
+        let site = self.core.media_site(&self.job.site).ok_or(CallError::NoPlugin)?;
         let video = self.core.video(&self.job.site, self.job.video.clone()).await?;
         let media = video.media.as_ref().map_err(Clone::clone)?;
         let mut choices = choices(&*site, &media.streams).await?;

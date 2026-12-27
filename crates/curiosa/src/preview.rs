@@ -80,6 +80,9 @@ impl Preview {
         if let Some(address) = core.site(&self.card.site).and_then(|site| site.address()) {
             builder = builder.header("Referer", &format!("{address}/"));
         }
+        if let Some(login) = core.media_authorization(&self.card.site, url) {
+            builder = builder.header("Authorization", &login);
+        }
         match builder.build() {
             Ok(video) => {
                 video.set_muted(true);

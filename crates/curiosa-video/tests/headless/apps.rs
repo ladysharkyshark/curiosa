@@ -175,9 +175,12 @@ pub fn run(name: &str) {
         }),
         "hidden" => app(|app| if app.step == 1 { space().into() } else { app.video() }),
         "controls" | "retry" | "early_speed" => app(App::video),
-        "headers" | "missing_file" | "subtitles" | "subtitle_file" | "missing_subtitle_file" => {
-            app(App::video)
-        }
+        "headers"
+        | "login"
+        | "missing_file"
+        | "subtitles"
+        | "subtitle_file"
+        | "missing_subtitle_file" => app(App::video),
         "resize" => app(|app| {
             // A different size and place every time, including nothing at all.
             let (width, x, y) = (app.step * 37 % 800, app.step * 13 % 300, app.step * 7 % 200);
@@ -246,6 +249,16 @@ fn load() -> Video {
                 .header("User-Agent", USER_AGENT)
                 .build()
         }
+        "login" => {
+            let server = serve(folder.clone().into(), USER_AGENT);
+            Video::builder(&format!("{server}/green.webm"))
+                // It would play from there, but that can be another server.
+                .subtitles(&format!("{server}/moved/en.srt"))
+                .header("Referer", REFERER)
+                .header("User-Agent", USER_AGENT)
+                .header("Authorization", LOGIN)
+                .build()
+        }
         "hdr" => Video::new(&uri("hdr.mkv")),
         "stuck" => Video::new("stuck://video"),
         "cropped" => Video::new(&uri("halves.webm")),
@@ -266,6 +279,7 @@ fn load() -> Video {
 
 const REFERER: &str = "https://curiosa.example/";
 const USER_AGENT: &str = "curiosa-test";
+const LOGIN: &str = "Bearer made-up";
 
 /// Serves the files in a folder over HTTP, but only to requests with exactly the right headers.
 /// `agent` is the start of the `User-Agent`.
@@ -286,9 +300,12 @@ fn serve(folder: PathBuf, agent: &'static str) -> String {
             };
             let allowed = values("Referer") == [REFERER]
                 && matches!(values("User-Agent")[..], [value] if value.starts_with(agent));
+            let allowed = allowed && (name() != "login" || values("Authorization") == [LOGIN]);
             println!("{first}, allowed: {allowed}");
-            let (status, body) = if allowed {
-                let file = first.split(' ').nth(1).unwrap().trim_start_matches('/');
+            let file = first.split(' ').nth(1).unwrap().trim_start_matches('/');
+            let (status, body) = if let Some(file) = file.strip_prefix("moved/") {
+                (&*format!("301 Moved Permanently\r\nLocation: /{file}"), Vec::new())
+            } else if allowed {
                 ("200 OK", std::fs::read(folder.join(file)).unwrap())
             } else {
                 ("403 Forbidden", Vec::new())
@@ -430,6 +447,7 @@ impl App {
             Message::Video(Event::SubtitlesFailed(error)) if self.name == "headers" => {
                 panic!("{error}");
             }
+            Message::Video(Event::SubtitlesFailed(_)) if self.name == "login" => self.failed = true,
             Message::Video(event) if self.name.contains("subtitle") => {
                 return self.subtitles(event);
             }

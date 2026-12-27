@@ -102,6 +102,7 @@ impl Site for Fake {
                 item: item(&id),
                 url: format!("https://fake.test/{id}"),
                 description: None,
+                favourite: None,
                 performers: vec![performer("Ann"), performer("Bo")],
                 tags: vec!["one".into(), "two".into()],
                 related: vec![],

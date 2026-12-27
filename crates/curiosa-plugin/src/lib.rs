@@ -42,6 +42,7 @@
 //!             item: VideoItem::new(id, title),
 //!             url,
 //!             description: None,
+//!             favourite: None,
 //!             performers: vec![],
 //!             tags: vec![],
 //!             related: vec![],

@@ -105,6 +105,8 @@ icons! {
     Home "home"
     Incognito "incognito"
     LeaveFullscreen "leave_fullscreen"
+    Like "like"
+    Liked "liked"
     Link "link"
     Mute "mute"
     Pause "pause"

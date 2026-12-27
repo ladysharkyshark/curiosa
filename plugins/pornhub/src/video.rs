@@ -152,6 +152,7 @@ pub fn video(
         url,
         // Its own is the same text for every video.
         description: None,
+        favourite: None,
         performers: performers
             .into_iter()
             .filter_map(|link| creator(link, first(link, "img")))

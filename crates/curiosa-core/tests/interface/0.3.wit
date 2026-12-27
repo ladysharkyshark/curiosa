@@ -167,6 +167,8 @@ interface types {
         performers: list<creator-item>,
         tags: list<string>,
         related: list<video-item>,
+        /// Whether it is one of their favourites on the site, if the site says so.
+        favourite: option<bool>,
         /// Separate, so that a premium video still has a page.
         media: result<media, error>,
     }

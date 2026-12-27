@@ -29,8 +29,8 @@ work on them.
 | Plugins | WebAssembly components with a WIT interface, run by wasmtime |
 | HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |
 | Plugin repos | Git repos with an index and signed `.wasm` files, read over HTTPS. See [docs/plugin-repos.md](docs/plugin-repos.md) |
-| First sites | PornHub and xHamster |
-| Accounts | Optional and view-only, by importing cookies from a browser |
+| First sites | PornHub and xHamster, then Lewdex, a library of someone's own videos on their own server |
+| Accounts | Optional, by importing cookies from a browser or with a token. View-only, unless someone lets a site know what they watch and like |
 | Checks such as Cloudflare's | You pass them in your own browser, and the core reuses its clearance cookie. No web view in the Linux app, no automatic solving |
 | Telemetry | None of ours. Reporting views to a site is off by default |
 | Licence | Apache-2.0 |
@@ -266,7 +266,9 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
   that is, and keeps them if the site knows. `cookie-scoop` reads them. It leaves out cookies that
   belong to a container or a partition. On Android, a web view has to deliver them.
 - A site with a login gets it with every request to `site-hosts`, but not while incognito. Pictures and
-  streams never get it, because they come from other hosts.
+  streams don't get it, because they come from other hosts, unless the plugin has `media-login`. Even
+  then, no other host gets it. The player sends it with `media_authorization`, and follows no redirects
+  then.
 - Instead of cookies, a site can use a token that someone makes there and pastes into the app. A plugin
   asks for that with `token-page`, the address where tokens are made. The plugin doesn't see the token.
 - Every site has a page in the settings, with the plugin's settings, the login and the plugin's version.
@@ -288,6 +290,9 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
   long each time, up to a day. The library remembers that.
 - That wasn't enough. Since 2026-12-27, one page has the new videos of everyone someone follows on
   PornHub, and the client copies the current Firefox. What is known is in [docs/sites.md](docs/sites.md).
+- If someone wants that, `sends.rs` tells the site how far they watched, every 15 seconds and when the
+  video stops. The page of a video has a button to like it then. Not while incognito, and progress not
+  while the history is paused.
 - Not known yet: how PornHub and xHamster mark a paid account, and how xHamster splits up a long list of
   followed channels.
 - `cargo run -p curiosa-core --example outline -- HOST /path` shows how a page looks to someone who is
@@ -337,4 +342,4 @@ to download the video and feed the player.
 
 ## Not planned
 
-Getting around region blocks or age checks, liking and commenting, a CLI, and any hosted service.
+Getting around region blocks or age checks, commenting, a CLI, and any hosted service.

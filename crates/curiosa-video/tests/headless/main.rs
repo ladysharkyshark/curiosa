@@ -42,6 +42,7 @@ const TESTS: &[(&str, Test)] = &[
     ("missing_file", missing_file),
     ("retry", |videos| exits("retry", videos)),
     ("headers", |videos| exits("headers", videos)),
+    ("login", |videos| exits("login", videos)),
     ("joined_hls", |videos| joined_hls("joined_hls", videos)),
     ("joined_hls_agent", |videos| joined_hls("joined_hls_agent", videos)),
     ("early_speed", |videos| exits("early_speed", videos)),

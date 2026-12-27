@@ -87,6 +87,7 @@ pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
         },
         url,
         description: text(&entity["description"]),
+        favourite: None,
         performers: performers
             .filter_map(|person| creator(&person["url"], &person["name"], &person["thumbUrl"]))
             .collect(),

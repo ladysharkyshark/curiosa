@@ -11,6 +11,7 @@ mod common {
 
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use common::repo::plugin;
 use curiosa_core::types::{Error, Header, HomeSection, Query, RequestError, VideoItem};
@@ -62,7 +63,7 @@ impl Fetch for Net {
 async fn core(id: &str, library: Library) -> (Core, Arc<Net>) {
     let net = Arc::<Net>::default();
     let runtime = Runtime::new().unwrap();
-    let plugin = runtime.load(plugin(id, 1, ("", "")), net.clone()).await.unwrap();
+    let plugin = runtime.load(plugin(id, 1, ("", "media.test")), net.clone()).await.unwrap();
     (Core::with_sites(vec![Arc::new(plugin)], library), net)
 }
 
@@ -207,13 +208,69 @@ async fn logs_in_with_a_token() {
     assert!(core.library().logins().unwrap().is_empty());
 }
 
+/// Someone's own server has their pictures and videos behind the login too.
+#[tokio::test]
+async fn pictures_and_streams_get_the_login() {
+    let (core, net) = core("server", Library::in_memory().unwrap()).await;
+    core.change_plugin_setting("server", "server", server(HOME)).unwrap();
+    let picture = format!("{HOME}/a");
+    core.image("server", picture.clone()).await.unwrap();
+    assert_eq!(net.asked(), [(picture.clone(), None)]);
+    assert_eq!(core.media_authorization("server", &picture), None);
+
+    core.log_in_with_token("server", "s3cret").await.unwrap();
+    net.asked();
+    let login = Some("Bearer s3cret".to_owned());
+    core.image("server", picture.clone()).await.unwrap();
+    assert_eq!(net.asked(), [(picture.clone(), login.clone())]);
+    assert_eq!(core.media_authorization("server", &picture), login);
+    // Media can also come from here.
+    let elsewhere = "https://media.test/a".to_owned();
+    core.image("server", elsewhere.clone()).await.unwrap();
+    assert_eq!(net.asked(), [(elsewhere.clone(), None)]);
+    assert_eq!(core.media_authorization("server", &elsewhere), None);
+
+    core.library().set_incognito(true).unwrap();
+    assert_eq!(core.media_authorization("server", &picture), None);
+}
+
 #[tokio::test]
 async fn sends_only_what_someone_turned_on() {
-    let (core, _) = core("server", Library::in_memory().unwrap()).await;
-    let on = |settings: &mut curiosa_core::Settings| settings.send_watched = vec!["server".into()];
+    let (core, net) = core("server", Library::in_memory().unwrap()).await;
+    core.change_plugin_setting("server", "server", server(HOME)).unwrap();
+    core.log_in_with_token("server", "s3cret").await.unwrap();
+    net.asked();
+    let watch = async |position, stopped| {
+        let time = Duration::from_secs;
+        core.watched_to("server", "1", time(position), Some(time(600)), stopped).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        net.asked().into_iter().map(|(url, _)| url).collect::<Vec<_>>()
+    };
+    assert!(watch(10, true).await.is_empty());
+    assert!(core.set_favourite("server", "1", true).await.is_err());
+
+    let on = |settings: &mut curiosa_core::Settings| {
+        settings.send_watched = vec!["server".into()];
+        settings.send_favourites = vec!["server".into()];
+    };
     core.library().change_settings(on).unwrap();
-    // The test plugin can't do that, and nobody is logged in.
-    assert!(!core.sends_watched("server") && !core.sends_favourites("server"));
+    assert_eq!(watch(20, false).await, [format!("{HOME}/a?watched-1=20/600")]);
+    // Too soon, but the end always counts.
+    assert!(watch(25, false).await.is_empty());
+    assert_eq!(watch(26, true).await, [format!("{HOME}/a?watched-1=26/600")]);
+    core.set_favourite("server", "1", false).await.unwrap();
+    let login = Some("Bearer s3cret".into());
+    assert_eq!(net.asked(), [(format!("{HOME}/a?like-1=false"), login)]);
+
+    core.library().change_settings(|settings| settings.history_paused = true).unwrap();
+    assert!(watch(30, true).await.is_empty());
+    core.library().change_settings(|settings| settings.history_paused = false).unwrap();
+    core.library().set_incognito(true).unwrap();
+    assert!(watch(40, true).await.is_empty());
+    assert!(core.set_favourite("server", "1", true).await.is_err());
+    core.library().set_incognito(false).unwrap();
+    core.library().log_out("server").unwrap();
+    assert!(watch(50, true).await.is_empty() && net.asked().is_empty());
 }
 
 #[tokio::test]

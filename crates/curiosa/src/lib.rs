@@ -244,6 +244,8 @@ enum Message {
     /// Plays the next video of it.
     Next,
     Details(u64, Result<Arc<Video>, Arc<CallError>>),
+    /// The site took a like for the video of this page, or took it back, or not.
+    Liked(u64, bool, Result<(), Arc<CallError>>),
     Comments(u64, Result<CommentPage, Arc<CallError>>),
     Reload,
     /// Back to the top of the page.
@@ -729,6 +731,12 @@ impl App {
                     return watch.loaded(result, sound, &core);
                 }
             }
+            Message::Liked(id, like, Err(error)) => {
+                if let Some(watch) = self.watch_with(id) {
+                    self.notices = vec![watch.not_liked(like, &error)];
+                }
+            }
+            Message::Liked(_, _, Ok(())) => {}
             Message::Comments(id, result) => {
                 if let Some(watch) = self.watch_with(id) {
                     watch.discussion.loaded(result);

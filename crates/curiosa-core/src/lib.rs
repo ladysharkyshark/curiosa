@@ -45,6 +45,7 @@ mod plugin_settings;
 mod plugins;
 mod repo;
 mod search;
+mod sends;
 mod site;
 mod stream;
 #[cfg(test)]

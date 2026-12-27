@@ -11,6 +11,7 @@ use crate::plugin::Runtime;
 use crate::plugin_settings::has_server;
 use crate::plugins::Loaded;
 use crate::repo::OWN_KEY;
+use crate::sends::Sends;
 use crate::types::{CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
 use crate::{
     Answer, Browser, CallError, Cookies, Library, LibraryError, PluginError, Search, Setup, Site,
@@ -30,6 +31,7 @@ pub(crate) struct Inner {
     pub(crate) library: Library,
     pub(crate) downloads: Downloads,
     pub(crate) paces: Paces,
+    pub(crate) sends: Sends,
     /// Those of the sites that someone is logged in to, by ID.
     pub(crate) cookies: Mutex<HashMap<String, Cookies>>,
 }
@@ -65,8 +67,14 @@ impl Core {
     }
 
     fn new(loaded: Loaded, library: Library) -> Self {
-        let (downloads, paces) = (Downloads::default(), Paces::default());
-        Self(Arc::new(Inner { loaded, library, downloads, paces, cookies: Mutex::default() }))
+        Self(Arc::new(Inner {
+            loaded,
+            library,
+            downloads: Downloads::default(),
+            paces: Paces::default(),
+            sends: Sends::default(),
+            cookies: Mutex::default(),
+        }))
     }
 
     /// History, subscriptions, playlists and settings.
@@ -214,7 +222,7 @@ impl Core {
     /// Downloads the picture of a creator, or another one that a site named. For videos, use
     /// [`thumbnail`](Self::thumbnail).
     pub fn image(&self, site: &str, url: String) -> Answer<'static, Vec<u8>, RequestError> {
-        match self.site(site) {
+        match self.media_site(site) {
             Some(site) => Box::pin(async move { site.image(&url).await }),
             None => Box::pin(async { Err(RequestError::Network("there is no plugin".into())) }),
         }

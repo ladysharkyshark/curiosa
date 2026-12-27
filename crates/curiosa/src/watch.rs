@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use curiosa_core::types::{self, Stream, VideoItem};
 use curiosa_core::{
-    CallError, Core, DownloadState, Library, LibraryError, Playlist, PlaylistId, SiteCreator,
-    SiteVideo, best_stream,
+    CallError, Core, DownloadState, LibraryError, Playlist, PlaylistId, SiteCreator, SiteVideo,
+    best_stream,
 };
 use curiosa_video::{Event, State, Video, VideoBuilder};
 use iced::widget::{column, container, row, space, text, text_input};
@@ -68,12 +68,14 @@ pub enum Message {
     /// Shows or hides the replies to the comment with this ID.
     Replies(String),
     Download,
+    /// Adds the video to the favourites on the site, or takes it out.
+    Like(bool),
 }
 
 pub struct Watch {
     pub id: u64,
     pub scroll: f32,
-    library: Library,
+    core: Core,
     site: String,
     pub site_name: String,
     /// The video's ID, which the library uses too.
@@ -97,6 +99,8 @@ pub struct Watch {
     pub carried: Option<Duration>,
     /// Whether someone follows the creator.
     pub subscribed: bool,
+    /// Whether it is one of someone's favourites on the site, once that is known.
+    liked: Option<bool>,
     playlists: Option<Playlists>,
     /// What the download of this video does, if there is one.
     download: Option<DownloadState>,
@@ -143,7 +147,7 @@ impl Watch {
         let mut watch = Self {
             id,
             scroll: 0.0,
-            library: core.library().clone(),
+            core: core.clone(),
             site: site.0,
             site_name: site.1,
             video: video.to_owned(),
@@ -159,6 +163,7 @@ impl Watch {
             menu_open: false,
             carried: None,
             subscribed: false,
+            liked: None,
             playlists: None,
             download: None,
             file: None,
@@ -183,7 +188,7 @@ impl Watch {
 
     /// Closes the video, but remembers where it was.
     pub fn stop(&mut self) {
-        self.save_position();
+        self.save_position(true);
         self.player = None;
         self.menu_open = false;
     }
@@ -221,10 +226,10 @@ impl Watch {
             .map(|item| Arc::new(SiteVideo { site: self.site.clone(), item: item.clone() }));
         self.related = related.collect();
         self.item = Some(details.item.clone());
-        let stream = details
-            .media
-            .as_ref()
-            .map_or(0, |media| best_stream(&media.streams, self.library.settings().max_height));
+        self.liked = details.favourite;
+        let stream = details.media.as_ref().map_or(0, |media| {
+            best_stream(&media.streams, self.core.library().settings().max_height)
+        });
         let plays = details.media.is_ok();
         self.details = Details::Ready(details);
         self.refresh(core);
@@ -254,7 +259,7 @@ impl Watch {
     fn open_in_library(&mut self) {
         let Some(video) = self.as_item() else { return };
         // After going back to this page, it already has a position.
-        if let Some(position) = log_problem(self.library.open_video(&video)).flatten()
+        if let Some(position) = log_problem(self.core.library().open_video(&video)).flatten()
             && self.position.is_zero()
         {
             self.position = position;
@@ -278,11 +283,11 @@ impl Watch {
         self.refresh_download(core);
         let subscribed = self
             .creator()
-            .map(|creator| self.library.is_subscribed(&creator.site, &creator.item.id));
+            .map(|creator| self.core.library().is_subscribed(&creator.site, &creator.item.id));
         self.subscribed = log_problem(subscribed.transpose()).flatten().unwrap_or(false);
         if let Some(playlists) = &mut self.playlists {
-            let all = log_problem(self.library.playlists()).unwrap_or_default();
-            let chosen = log_problem(self.library.playlists_with(&self.site, &self.video));
+            let all = log_problem(self.core.library().playlists()).unwrap_or_default();
+            let chosen = log_problem(self.core.library().playlists_with(&self.site, &self.video));
             playlists.all = all;
             playlists.chosen = chosen.unwrap_or_default();
         }
@@ -294,7 +299,7 @@ impl Watch {
             download.video.site == self.site && download.video.item.id == self.video
         });
         self.download = same.next().map(|download| download.state);
-        let file = self.as_item().map(|video| self.library.downloaded(&video));
+        let file = self.as_item().map(|video| self.core.library().downloaded(&video));
         self.file = log_problem(file.transpose()).flatten().flatten();
     }
 
@@ -309,11 +314,11 @@ impl Watch {
         Some(SiteVideo { site: self.site.clone(), item })
     }
 
-    /// Remembers in the library where the video is.
-    fn save_position(&mut self) {
+    /// Remembers where the video is, also on the site if someone wants that.
+    fn save_position(&mut self, stopped: bool) {
         let Some(player) = self.player.as_ref().filter(|player| player.worked) else { return };
         let length = player.video.duration();
-        let result = self.library.watched_to(&self.site, &self.video, self.position, length);
+        let result = self.core.watched_to(&self.site, &self.video, self.position, length, stopped);
         self.seen = log_problem(result).unwrap_or(self.seen);
         self.saved = self.position;
     }
@@ -366,6 +371,9 @@ impl Watch {
         for header in &stream.headers {
             builder = builder.header(&header.name, &header.value);
         }
+        if let Some(login) = self.core.media_authorization(&self.site, &stream.url) {
+            builder = builder.header("Authorization", &login);
+        }
         // The video crate takes one file.
         if let Some(subtitle) = media.subtitles.first() {
             builder = builder.subtitles(&subtitle.url);
@@ -390,9 +398,9 @@ impl Watch {
             Message::Put(playlist, put) => {
                 let Some(video) = self.as_item() else { return Task::none() };
                 log_problem(if put {
-                    self.library.add_to_playlist(playlist, &video)
+                    self.core.library().add_to_playlist(playlist, &video)
                 } else {
-                    self.library.remove_from_playlist(playlist, &self.site, &self.video)
+                    self.core.library().remove_from_playlist(playlist, &self.site, &self.video)
                 });
                 self.refresh(core);
             }
@@ -406,8 +414,9 @@ impl Watch {
                 let Some(playlists) = &mut self.playlists else { return Task::none() };
                 let name = std::mem::take(&mut playlists.name);
                 if !name.trim().is_empty() {
-                    let created = self.library.create_playlist(name.trim());
-                    let added = created.and_then(|id| self.library.add_to_playlist(id, &video));
+                    let created = self.core.library().create_playlist(name.trim());
+                    let added =
+                        created.and_then(|id| self.core.library().add_to_playlist(id, &video));
                     log_problem(added);
                 }
                 self.refresh(core);
@@ -423,9 +432,23 @@ impl Watch {
                 }
                 self.refresh_download(core);
             }
+            Message::Like(like) => {
+                // As if it was done, because waiting for the site would look broken.
+                self.liked = Some(like);
+                let (id, answer) = (self.id, core.set_favourite(&self.site, &self.video, like));
+                return Task::perform(answer, move |result| {
+                    crate::Message::Liked(id, like, result.map_err(Arc::new))
+                });
+            }
             message => self.control(message, sound),
         }
         Task::none()
+    }
+
+    /// Takes back a like that the site didn't take. Returns what to tell.
+    pub fn not_liked(&mut self, like: bool, error: &CallError) -> String {
+        self.liked = Some(!like);
+        words::error(&self.site_name, error)
     }
 
     /// What the player does.
@@ -462,7 +485,7 @@ impl Watch {
                     if change >= SAVE || stopped && !change.is_zero() {
                         let size = video.size();
                         log::info!("{}: at {} s, {size:?}", self.site, self.position.as_secs());
-                        self.save_position();
+                        self.save_position(stopped);
                     }
                 }
             }
@@ -516,7 +539,8 @@ impl Watch {
             | Message::CreatePlaylist
             | Message::MoreComments
             | Message::Replies(_)
-            | Message::Download => {}
+            | Message::Download
+            | Message::Like(_) => {}
         }
     }
 
@@ -609,11 +633,16 @@ impl Watch {
         let mut others = others.peekable();
 
         // Nothing is added while it is incognito.
-        let keeps = !self.library.incognito();
+        let keeps = !self.core.library().incognito();
         let subscribe =
             self.creator().map(|creator| list::subscribe(&creator, self.subscribed, keeps));
         let playlists = look::action(Icon::Add, "Add to playlist")
             .on_press_maybe(keeps.then_some(watch(Message::TogglePlaylists)));
+        let like = self.core.sends_favourites(&self.site).then_some(self.liked).flatten();
+        let like = like.map(|liked| {
+            let (icon, words) = if liked { (Icon::Liked, "Liked") } else { (Icon::Like, "Like") };
+            look::action(icon, words).on_press(watch(Message::Like(!liked)))
+        });
         let copy = look::action(Icon::Link, "Copy link")
             .on_press(crate::Message::Copy(details.url.clone()));
         let (words, works): (String, _) = match &self.download {
@@ -636,6 +665,7 @@ impl Watch {
             .push(playlists)
             .push(download)
             .push(copy)
+            .push(like)
             .spacing(18)
             .align_y(Center)
             .wrap();
@@ -680,7 +710,7 @@ fn load(id: u64, site: &str, video: &str, core: &Core) -> (Details, Task<crate::
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        self.save_position();
+        self.save_position(true);
     }
 }
 

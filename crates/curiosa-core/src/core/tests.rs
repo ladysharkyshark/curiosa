@@ -96,6 +96,7 @@ impl Site for Fake {
                 item,
                 url: String::new(),
                 description: None,
+                favourite: None,
                 performers: vec![],
                 tags: vec![],
                 related: vec![],

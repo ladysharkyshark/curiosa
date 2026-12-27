@@ -173,6 +173,8 @@ impl VideoBuilder {
     /// The subtitles get it too, also from another server. With HLS and DASH, every header is sent
     /// for the first playlist, but only `Referer`, `User-Agent` and `Cookie` for the rest. If the
     /// first one is in a `data:` URI, only `Referer` and `User-Agent` are sent.
+    ///
+    /// With `Authorization`, redirects fail, because GStreamer could send it to another server.
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.0.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
         self.headers.0.push((name.into(), value.into()));
@@ -242,6 +244,9 @@ impl Headers {
                 source.set_property("user-agent", value);
             } else {
                 extra.set(name.as_str(), value);
+            }
+            if name.eq_ignore_ascii_case("authorization") {
+                source.set_property("automatic-redirect", false);
             }
         }
         source.set_property("extra-headers", extra);

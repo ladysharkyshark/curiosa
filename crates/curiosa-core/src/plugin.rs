@@ -210,13 +210,14 @@ pub struct Plugin {
     code: Arc<Code>,
     /// Where the plugin itself may connect.
     hosts: Arc<Hosts>,
-    /// Where pictures and streams may come from. They never get the login.
+    /// Where pictures and streams may come from.
     media: Arc<Hosts>,
     info: Arc<Info>,
     build: u64,
     /// A value for every setting, except for a server that nobody entered.
     settings: Arc<SettingValues>,
-    /// Goes to `site_hosts` with every request.
+    /// Goes to `site_hosts` with every request, and with those for pictures and streams if the plugin
+    /// has `MEDIA_LOGIN`.
     login: Option<Cookies>,
 }
 
@@ -519,7 +520,7 @@ impl Plugin {
             url: self.media.check(url)?,
             headers,
             body: vec![],
-            cookies: Cookies::default(),
+            cookies: self.media_login(),
         };
         let picture = async {
             let (_, response) = http::send(&*self.code.fetch, &self.media, request).await?;
@@ -544,10 +545,17 @@ impl Plugin {
             url: self.media.check(url)?,
             headers: headers.cloned().collect(),
             body: vec![],
-            cookies: Cookies::default(),
+            cookies: self.media_login(),
         };
         let (url, response) = http::send(&*self.code.fetch, &self.media, request).await?;
         Ok((url.into(), response))
+    }
+
+    /// The login for pictures and streams, or nothing. Whatever it has only goes to the hosts that it is
+    /// from, so media hosts get none of it.
+    fn media_login(&self) -> Cookies {
+        let needed = self.info.features.contains(Features::MEDIA_LOGIN);
+        self.login.clone().filter(|_| needed).unwrap_or_default()
     }
 
     fn needs(&self, feature: Features) -> Result<(), CallError> {

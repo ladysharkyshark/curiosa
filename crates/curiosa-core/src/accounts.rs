@@ -7,7 +7,7 @@ use crate::core::log_problem;
 use crate::hosts::Hosts;
 use crate::http::Token;
 use crate::library::{Login, Secret};
-use crate::types::{Account, CreatorPage, Error, VideoPage};
+use crate::types::{Account, CreatorPage, Error, Features, VideoPage};
 use crate::{
     Answer, CallError, Cookie, Cookies, Core, Engine, Library, LibraryError, Site, SiteCreator,
 };
@@ -275,6 +275,22 @@ impl Core {
         };
         let site = self.site(site)?.logged_in(cookies.clone())?;
         Some(LoggedIn { site, login, cookies, library: self.library().clone() })
+    }
+
+    /// The site for downloading pictures and streams: with the login if they need it.
+    pub(crate) fn media_site(&self, site: &str) -> Option<Arc<dyn Site>> {
+        let plain = self.site(site)?;
+        let needed = plain.info().features.contains(Features::MEDIA_LOGIN);
+        let login = if needed { self.login(site) } else { None };
+        Some(login.map_or(plain, |login| login.site))
+    }
+
+    /// The `Authorization` header that a player has to send for a stream or a preview, for sites where
+    /// people log in with a token. Don't log it, and don't let it follow a redirect to another server.
+    pub fn media_authorization(&self, site: &str, url: &str) -> Option<String> {
+        let needed = self.site(site)?.info().features.contains(Features::MEDIA_LOGIN);
+        let url = url::Url::parse(url).ok().filter(|_| needed)?;
+        self.login(site)?.cookies.authorization(&url)
     }
 
     /// For what only accounts have.

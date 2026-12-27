@@ -149,6 +149,18 @@ pub fn asked(folder: &Path, words: &str) -> usize {
     asked.lines().filter(|line| *line == words).count()
 }
 
+/// Has a line for everything that someone let a site know.
+const TOLD: &str = "told";
+
+pub fn told(folder: &Path) -> String {
+    std::fs::read_to_string(folder.join(TOLD)).unwrap_or_default()
+}
+
+fn add_line(file: &Path, line: &str) {
+    let mut file = std::fs::OpenOptions::new().append(true).create(true).open(file).unwrap();
+    writeln!(file, "{line}").unwrap();
+}
+
 /// With this file in its folder, no site has details of videos.
 pub const OFFLINE: &str = "offline";
 
@@ -234,10 +246,7 @@ impl Fake {
             return after(site, Err(CallError::Site(Error::Blocked(Block::AgeCheck))));
         }
         if cursor.is_none() {
-            let mut options = std::fs::OpenOptions::new();
-            let file = options.append(true).create(true).open(self.folder.join(ASKED));
-            let mut file = file.unwrap();
-            writeln!(file, "{words}").unwrap();
+            add_line(&self.folder.join(ASKED), words);
         }
         let page: usize = cursor.map_or(0, |cursor| cursor.parse().unwrap());
         let items = page * PAGE..(page + 1) * PAGE;
@@ -312,6 +321,16 @@ impl Site for Fake {
         after(&self.info.id, Ok(CreatorPage { items, next: None, missing: vec![] }))
     }
 
+    fn report_watched(&self, video: String, position: u32, _: Option<u32>) -> Answer<'_, ()> {
+        add_line(&self.folder.join(TOLD), &format!("watched {video} to {position}"));
+        after(&self.info.id, Ok(()))
+    }
+
+    fn set_favourite(&self, video: String, favourite: bool) -> Answer<'_, ()> {
+        add_line(&self.folder.join(TOLD), &format!("likes {video}: {favourite}"));
+        after(&self.info.id, Ok(()))
+    }
+
     fn comments(&self, _: String, cursor: Option<String>) -> Answer<'_, CommentPage> {
         let page = cursor.as_deref().unwrap_or("first");
         let comment = |id: &str, parent: Option<&str>| Comment {
@@ -351,6 +370,7 @@ impl Site for Fake {
             item: item(site, "details", number),
             url: format!("https://{site}.test/video/{id}"),
             description: Some("What the uploader wrote.".into()),
+            favourite: self.info.features.contains(Features::SET_FAVOURITE).then_some(false),
             performers: vec![CreatorItem {
                 id: "someone".into(),
                 name: "Someone".into(),

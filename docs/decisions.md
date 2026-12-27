@@ -14,7 +14,10 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 
 **Accounts**
 
-- Accounts are view-only. Curiosa never likes, comments or subscribes on a site.
+- Accounts are view-only, with one exception that is off until someone turns it on for a site: Curiosa can
+  tell it what they watch, and which videos they like there. It never comments or subscribes.
+- Lewdex is the first site with that. PornHub and xHamster should get it too.
+- Someone's own server has to use HTTPS.
 - Someone logs in with their normal browser, and Curiosa copies the cookies. It never sees a password.
 - A login is used for everything on that site: home, search and videos. Incognito never uses it. The one
   exception is xHamster's home, search and creator pages, because a login there hides the other

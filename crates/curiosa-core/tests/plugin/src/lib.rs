@@ -64,7 +64,14 @@ impl Plugin for Test {
             login_values: vec!["user".into()],
             token_page: has_server.then(|| "/tokens".into()),
             settings,
-            features: Features::SEARCH | Features::ACCOUNT | Features::SUBSCRIPTIONS,
+            features: Features::SEARCH
+                | Features::ACCOUNT
+                | Features::SUBSCRIPTIONS
+                | if has_server {
+                    Features::MEDIA_LOGIN | Features::REPORT_WATCHED | Features::SET_FAVOURITE
+                } else {
+                    Features::empty()
+                },
             sorts: vec![],
             filters: vec![],
         }
@@ -178,6 +185,17 @@ impl Plugin for Test {
                 missing: vec!["channels".into()],
             },
         })
+    }
+
+    async fn report_watched(video: String, position: u32, duration: Option<u32>) -> Result<()> {
+        let address = ServerOptions::read().server;
+        let what = format!("{video}={position}/{}", duration.unwrap_or(0));
+        Request::get(format!("{address}/a?watched-{what}")).send().await.map(drop)
+    }
+
+    async fn set_favourite(video: String, favourite: bool) -> Result<()> {
+        let address = ServerOptions::read().server;
+        Request::get(format!("{address}/a?like-{video}={favourite}")).send().await.map(drop)
     }
 
     async fn video(_: String) -> Result<Video> {
