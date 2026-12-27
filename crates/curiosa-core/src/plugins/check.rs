@@ -279,7 +279,7 @@ impl Core {
         if loaded.check_author(&offer.id, &offer.key, row, repo).is_err() {
             // Others may have a plugin with the same ID, but where it is from, this is news.
             let home = row.is_some_and(|row| row.repo == repo);
-            let ours = repo == OWN_REPO && loaded.key.is_some();
+            let ours = repo == OWN_REPO;
             return match (ours, home) {
                 (true, _) => Err(RepoError::Blocked(Blocked::NotOurs)),
                 (false, true) => Err(PluginError::OtherKey.into()),

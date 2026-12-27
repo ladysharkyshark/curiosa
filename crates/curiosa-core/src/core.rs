@@ -49,7 +49,7 @@ impl Core {
             Some(fetch) => fetch.clone(),
             None => Arc::new(Browser::new()?),
         };
-        let setup = Setup { key: setup.key.or(OWN_KEY.map(Into::into)), ..setup };
+        let setup = Setup { key: setup.key.or_else(|| Some(OWN_KEY.into())), ..setup };
         let loaded = Loaded::load(setup, runtime, fetch, &library).await;
         Ok(Self::new(loaded, library))
     }

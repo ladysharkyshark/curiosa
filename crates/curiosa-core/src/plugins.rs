@@ -747,7 +747,7 @@ impl Core {
                 let IndexPlugin { id, name, key, .. } = plugin.clone();
                 let blocked = loaded.check_author(&id, &key, row, &repo.address).err();
                 let there = row.is_some() || loaded.bundled.contains_key(&id);
-                // As long as we have no key, our own plugins can't be updated either.
+                // A wrong key in our own repo is a problem of the installed plugin, not another offer.
                 let is_ours = repo.address == OWN_REPO && blocked == Some(Blocked::NotOurs);
                 if there && (blocked.is_none() || is_ours) {
                     continue;

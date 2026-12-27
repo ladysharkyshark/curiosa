@@ -16,8 +16,9 @@ pub const API: &str = "0.2";
 /// The repo with our own plugins.
 pub const OWN_REPO: &str = "https://github.com/ladysharkyshark/curiosa-plugins";
 
-/// The key that our own plugins are signed with, as minisign prints it. It doesn't exist yet.
-pub const OWN_KEY: Option<&str> = None;
+/// The key that our own plugins are signed with, as minisign prints it. Apps only take
+/// updates that are signed with the key they know, so this can't change.
+pub const OWN_KEY: &str = "U0yRY5ghJemd2RPDZfQ5xWX/NCj/L0AwzvRkwa78BLYmCgkRFKnoXw8U";
 
 /// The name of the index in a repo.
 pub const INDEX_FILE: &str = "index.json";
@@ -292,6 +293,12 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A typing mistake would refuse every update of our own plugins.
+    #[test]
+    fn our_own_key_can_be_read() {
+        assert!(PublicKey::from_base64(OWN_KEY).is_ok());
+    }
 
     /// If this fails, the interface changed. See "Format" in `docs/plugin-repos.md`.
     #[test]
