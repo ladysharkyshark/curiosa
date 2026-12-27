@@ -10,6 +10,7 @@ use crate::adaptive;
 use crate::hosts::Hosts;
 use crate::http::{self, Cookies, Fetch, Response};
 use crate::plugin_log::{self, Call};
+use crate::plugin_settings::{self, SettingValues};
 use crate::stream;
 use crate::types::{
     Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, Info, Link,
@@ -73,6 +74,9 @@ pub enum LoadError {
     /// Not `www.example.com` or `*.example.com`.
     #[error("the plugin wants access to {0:?}, which is not a host")]
     Host(String),
+    /// It describes settings that can't work.
+    #[error("the plugin's settings have a mistake: {0}")]
+    Settings(String),
 }
 
 /// Why a plugin gave no result.
@@ -96,6 +100,9 @@ pub enum CallError {
     /// There is no plugin for this site, or it is turned off.
     #[error("there is no plugin for this site")]
     NoPlugin,
+    /// The plugin needs the address of a server, and nobody entered one in its settings.
+    #[error("the address of the server is missing in the settings")]
+    NoServer,
     /// This needs an account, and nobody is logged in, or the library is incognito.
     #[error("not logged in to this site")]
     LoggedOut,
@@ -158,23 +165,26 @@ impl Runtime {
             component,
             fetch,
             clock,
-            hosts: Arc::default(),
             login_values: vec![],
             target: plugin_log::target("new"),
         };
 
         // Without any hosts, it has no network yet.
         let info = code.info().await?;
-        code.hosts = Arc::new(Hosts::new(&info.site_hosts).map_err(LoadError::Host)?);
+        plugin_settings::check_info(&info).map_err(LoadError::Settings)?;
+        let hosts = Hosts::new(&info.site_hosts).map_err(LoadError::Host)?;
         code.login_values = info.login_values.clone();
         code.target = plugin_log::target(&info.id);
         let media = info.media_hosts.iter().chain(&info.site_hosts);
         let media = Hosts::new(media).map_err(LoadError::Host)?;
+        let settings = plugin_settings::values(&info.settings, &SettingValues::new());
         Ok(Plugin {
             code: Arc::new(code),
+            hosts: Arc::new(hosts),
             media: Arc::new(media),
             info: Arc::new(info),
             build: build.finish(),
+            settings: Arc::new(settings),
             login: None,
         })
     }
@@ -187,10 +197,14 @@ impl Runtime {
 #[derive(Clone)]
 pub struct Plugin {
     code: Arc<Code>,
+    /// Where the plugin itself may connect.
+    hosts: Arc<Hosts>,
     /// Where pictures and streams may come from. They never get the login.
     media: Arc<Hosts>,
     info: Arc<Info>,
     build: u64,
+    /// A value for every setting, except for a server that nobody entered.
+    settings: Arc<SettingValues>,
     /// Goes to `site_hosts` with every request.
     login: Option<Cookies>,
 }
@@ -200,7 +214,6 @@ struct Code {
     component: bindings::PluginPre<State>,
     fetch: Arc<dyn Fetch>,
     clock: Arc<Clock>,
-    hosts: Arc<Hosts>,
     /// The names of the login's cookies that the plugin may see.
     login_values: Vec<String>,
     /// For the log.
@@ -210,6 +223,9 @@ struct Code {
 /// Runs one of the plugin's async functions, in a new instance.
 macro_rules! call {
     ($plugin:expr, $function:ident $(, $argument:expr)*) => {{
+        if $plugin.needs_server() {
+            return Err(CallError::NoServer);
+        }
         let code = &$plugin.code;
         let log = Call::new(code.target.clone());
         let timed = log.start(
@@ -218,7 +234,7 @@ macro_rules! call {
         );
         let call = async {
             let _running = code.clock.run();
-            let mut store = code.store($plugin.login.clone(), log);
+            let mut store = $plugin.store($plugin.login.clone(), log);
             let instance = code.component.instantiate_async(&mut store).await?;
             let site = instance.curiosa_plugin_site();
             let call = async |accessor: &Accessor<State>| {
@@ -239,7 +255,13 @@ macro_rules! call {
 }
 
 impl Code {
-    fn store(&self, login: Option<Cookies>, log: Call) -> Store<State> {
+    fn store(
+        &self,
+        hosts: Arc<Hosts>,
+        settings: Arc<SettingValues>,
+        login: Option<Cookies>,
+        log: Call,
+    ) -> Store<State> {
         let state = State {
             fetch: self.fetch.clone(),
             login: login.as_ref().map(|login| login.values(&self.login_values)),
@@ -248,7 +270,8 @@ impl Code {
                 login.as_ref().map_or_else(Default::default, Cookies::engine),
             ),
             cookies: login.unwrap_or_default(),
-            hosts: self.hosts.clone(),
+            hosts,
+            settings,
             log,
             requests: 0,
             ticks: 0,
@@ -271,16 +294,10 @@ impl Code {
 
     async fn info(&self) -> Result<Info, CallError> {
         let _running = self.clock.run();
-        let mut store = self.store(None, Call::new(self.target.clone()));
+        let log = Call::new(self.target.clone());
+        let mut store = self.store(Arc::default(), Arc::default(), None, log);
         let instance = self.component.instantiate_async(&mut store).await?;
         Ok(instance.curiosa_plugin_site().call_get_info(&mut store).await?)
-    }
-
-    async fn parse_url(&self, url: &str) -> Result<Option<Link>, CallError> {
-        let _running = self.clock.run();
-        let mut store = self.store(None, Call::new(self.target.clone()));
-        let instance = self.component.instantiate_async(&mut store).await?;
-        Ok(instance.curiosa_plugin_site().call_parse_url(&mut store, url).await?)
     }
 }
 
@@ -290,14 +307,53 @@ impl Plugin {
         &self.info
     }
 
-    /// Another number for every change of the plugin's file, also if its version stays the same.
+    /// Another number for every change of the plugin's file or settings, also if its version stays the
+    /// same.
     pub fn build(&self) -> u64 {
         self.build
     }
 
     /// Recognises an address that someone pasted.
     pub async fn parse_url(&self, url: &str) -> Result<Option<Link>, CallError> {
-        self.code.parse_url(url).await
+        if self.needs_server() {
+            return Ok(None);
+        }
+        let _running = self.code.clock.run();
+        let mut store = self.store(None, Call::new(self.code.target.clone()));
+        let instance = self.code.component.instantiate_async(&mut store).await?;
+        Ok(instance.curiosa_plugin_site().call_parse_url(&mut store, url).await?)
+    }
+
+    /// The same site with other values for its settings. Those that are missing or don't fit have
+    /// their defaults.
+    pub fn with_settings(&self, saved: &SettingValues) -> Self {
+        let settings = plugin_settings::values(&self.info.settings, saved);
+        let server = plugin_settings::server_of(&settings);
+        // What it returned with other settings can be wrong.
+        let mut build = DefaultHasher::new();
+        (self.build, &settings).hash(&mut build);
+        let hosts = |hosts: &Hosts| Arc::new(hosts.clone().with_server(server));
+        Self {
+            hosts: hosts(&self.hosts),
+            media: hosts(&self.media),
+            build: build.finish(),
+            settings: Arc::new(settings),
+            ..self.clone()
+        }
+    }
+
+    /// The server from the settings, such as `https://192.0.2.1:8443`.
+    pub fn server(&self) -> Option<&str> {
+        plugin_settings::server_of(&self.settings)
+    }
+
+    /// Whether nothing works until someone enters the address of a server.
+    fn needs_server(&self) -> bool {
+        plugin_settings::has_server(&self.info) && self.server().is_none()
+    }
+
+    fn store(&self, login: Option<Cookies>, log: Call) -> Store<State> {
+        self.code.store(self.hosts.clone(), self.settings.clone(), login, log)
     }
 
     /// What the site shows first. `cursor` is the `next` of the page before.
@@ -409,14 +465,31 @@ impl Plugin {
         Ok(page)
     }
 
+    /// Tells the site how far someone watched a video, in seconds.
+    pub async fn report_watched(
+        &self,
+        video: String,
+        position: u32,
+        duration: Option<u32>,
+    ) -> Result<(), CallError> {
+        self.needs(Features::REPORT_WATCHED)?;
+        call!(self, call_report_watched, video, position, duration)
+    }
+
+    /// Adds a video to someone's favourites on the site, or removes it.
+    pub async fn set_favourite(&self, video: String, favourite: bool) -> Result<(), CallError> {
+        self.needs(Features::SET_FAVOURITE)?;
+        call!(self, call_set_favourite, video, favourite)
+    }
+
     /// Downloads a thumbnail or avatar.
     pub async fn image(&self, url: &str) -> Result<Vec<u8>, RequestError> {
         // No AVIF, because the app cannot decode it, and servers send the first type that they have.
         let accept = "image/webp,image/png,image/*;q=0.8,*/*;q=0.5";
         let mut headers = vec![Header { name: "accept".into(), value: accept.into() }];
         // Some servers refuse pictures without it. As in a browser, it only names the site.
-        if let Some(host) = self.info.site_hosts.iter().find(|host| !host.starts_with('*')) {
-            headers.push(Header { name: "referer".into(), value: format!("https://{host}/") });
+        if let Some(value) = site_address(&self.info, self.server()) {
+            headers.push(Header { name: "referer".into(), value: value + "/" });
         }
         let request = http::Request {
             method: Method::Get,
@@ -482,6 +555,7 @@ impl Plugin {
         for item in items {
             self.check(&mut item.thumbnail);
             self.check(&mut item.preview);
+            self.check(&mut item.animation);
             if let Some(creator) = &mut item.creator {
                 self.check_creator(creator);
             }
@@ -493,6 +567,13 @@ impl Plugin {
     }
 }
 
+/// Where a site is: the server from the settings, or else the first of its hosts. Without a slash at
+/// the end.
+pub fn site_address(info: &Info, server: Option<&str>) -> Option<String> {
+    let host = info.site_hosts.iter().find(|host| !host.starts_with('*'));
+    server.map(str::to_owned).or_else(|| Some(format!("https://{}", host?)))
+}
+
 /// What belongs to one call.
 struct State {
     fetch: Arc<dyn Fetch>,
@@ -502,6 +583,7 @@ struct State {
     /// If someone is logged in, the cookies that the plugin may see, by name.
     login: Option<Vec<(String, String)>>,
     hosts: Arc<Hosts>,
+    settings: Arc<SettingValues>,
     log: Call,
     requests: u32,
     ticks: u32,
@@ -589,6 +671,12 @@ impl<T: Send> wit::http::HostWithStore<T> for State {
                 Err(error)
             }
         }
+    }
+}
+
+impl wit::settings::Host for State {
+    fn get(&mut self, id: String) -> Option<wit::types::SettingValue> {
+        self.settings.get(&id).cloned().map(Into::into)
     }
 }
 

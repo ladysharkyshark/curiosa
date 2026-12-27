@@ -35,6 +35,8 @@ impl Fake {
             site_hosts: vec![format!("{id}.test")],
             media_hosts: vec![],
             login_values: vec![],
+            token_page: None,
+            settings: vec![],
             features: Features::HOME
                 | Features::SEARCH
                 | Features::CREATORS
@@ -152,6 +154,8 @@ fn item(site: &str, words: &str, number: usize) -> VideoItem {
         title: format!("Video {number} for {words}, with a title that needs two lines on a card"),
         thumbnail: (number % 10 != 9).then(|| format!("https://{site}.test/{number}.png")),
         preview: Some(format!("file://{}/preview.webm", folder.display())),
+        animation: None,
+        watched: None,
         duration: Some(20 + number as u32 * 97),
         height: Some(if number.is_multiple_of(3) { 2160 } else { 1080 }),
         views: Some(1234 * number as u64),

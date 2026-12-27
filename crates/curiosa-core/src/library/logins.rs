@@ -1,9 +1,11 @@
 //! The accounts that someone is logged in to.
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use super::{Library, Result, answers};
-use crate::http::{Cookie, Engine};
+use crate::http::{Cookie, Engine, Token};
 use crate::types::Account;
 
 /// Someone's account on a site.
@@ -13,6 +15,15 @@ pub struct Login {
     pub site: String,
     /// Who they are there.
     pub account: Account,
+}
+
+/// What a site gets to know who someone is.
+#[derive(Clone, Debug)]
+pub(crate) enum Secret {
+    /// From a browser of this kind.
+    Cookies(Vec<Cookie>, Engine),
+    /// Made on the site.
+    Token(Token),
 }
 
 impl Library {
@@ -37,10 +48,14 @@ impl Library {
         })
     }
 
-    pub(crate) fn log_in(&self, login: &Login, cookies: &[Cookie], engine: Engine) -> Result<()> {
+    pub(crate) fn log_in(&self, login: &Login, secret: &Secret) -> Result<()> {
+        let (cookies, engine, token) = match secret {
+            Secret::Cookies(cookies, engine) => (&cookies[..], *engine, None),
+            Secret::Token(token) => (&[][..], Engine::default(), Some(to_json(token)?)),
+        };
         self.write(|change, _| {
-            let sql = "INSERT OR REPLACE INTO logins (site, name, premium, engine, cookies)
-                       VALUES (?1, ?2, ?3, ?4, ?5)";
+            let sql = "INSERT OR REPLACE INTO logins (site, name, premium, engine, cookies, token)
+                       VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
             let Login { site, account } = login;
             // Another account follows others.
             let other = "DELETE FROM feeds WHERE site = ?1
@@ -54,25 +69,27 @@ impl Library {
                     account.name,
                     account.premium,
                     engine == Engine::Firefox,
-                    to_json(cookies)?
+                    to_json(cookies)?,
+                    token
                 ],
             )?;
             Ok(())
         })
     }
 
-    /// The cookies to send to a site, and what kind of browser they are from. None if it is
-    /// incognito.
-    pub(crate) fn login(&self, site: &str) -> Result<Option<(Vec<Cookie>, Engine)>> {
+    /// What to send to a site. None if it is incognito.
+    pub(crate) fn login(&self, site: &str) -> Result<Option<Secret>> {
         let state = self.lock();
-        if state.incognito { Ok(None) } else { cookies(&state.db, site) }
+        if state.incognito { Ok(None) } else { secret(&state.db, site) }
     }
 
     /// Saves what a site changed, as pairs of the old and the new cookie.
     pub(crate) fn renew_login(&self, site: &str, changes: &[(Cookie, Cookie)]) -> Result<()> {
         self.unless_incognito(|change, _| {
             // Someone logged out in the meantime.
-            let Some((mut cookies, _)) = cookies(change, site)? else { return Ok(()) };
+            let Some(Secret::Cookies(mut cookies, _)) = secret(change, site)? else {
+                return Ok(());
+            };
             for cookie in &mut cookies {
                 // Also finds nothing if they logged in to another account in the meantime.
                 if let Some((_, new)) = changes.iter().find(|(old, _)| old == cookie) {
@@ -86,16 +103,25 @@ impl Library {
     }
 }
 
-fn cookies(db: &Connection, site: &str) -> Result<Option<(Vec<Cookie>, Engine)>> {
-    let mut query = db.prepare_cached("SELECT cookies, engine FROM logins WHERE site = ?1")?;
-    let row = query.query_row([site], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)));
-    let Some((json, firefox)) = row.optional()? else { return Ok(None) };
-    let cookies = serde_json::from_str(&json)
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
-    Ok(Some((cookies, if firefox { Engine::Firefox } else { Engine::Chromium })))
+fn secret(db: &Connection, site: &str) -> Result<Option<Secret>> {
+    let mut query =
+        db.prepare_cached("SELECT cookies, engine, token FROM logins WHERE site = ?1")?;
+    let read = |row: &rusqlite::Row| {
+        if let Some(token) = row.get::<_, Option<String>>("token")? {
+            return Ok(Secret::Token(from_json(&token)?));
+        }
+        let engine = if row.get("engine")? { Engine::Firefox } else { Engine::Chromium };
+        Ok(Secret::Cookies(from_json(&row.get::<_, String>("cookies")?)?, engine))
+    };
+    Ok(query.query_row([site], read).optional()?)
 }
 
-fn to_json(cookies: &[Cookie]) -> Result<String> {
-    let json = serde_json::to_string(cookies);
+fn from_json<T: DeserializeOwned>(json: &str) -> rusqlite::Result<T> {
+    serde_json::from_str(json)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+}
+
+fn to_json(value: &(impl Serialize + ?Sized)) -> Result<String> {
+    let json = serde_json::to_string(value);
     Ok(json.map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?)
 }

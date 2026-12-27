@@ -8,6 +8,7 @@ use crate::download::Downloads;
 use crate::feed::{Feed, PageRequest, What};
 use crate::library::Question;
 use crate::plugin::Runtime;
+use crate::plugin_settings::has_server;
 use crate::plugins::Loaded;
 use crate::repo::OWN_KEY;
 use crate::types::{CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
@@ -74,12 +75,17 @@ impl Core {
     }
 
     /// All sites, also the ones that are turned off in the settings. They change when a plugin is
-    /// installed, updated or removed, see [`plugin_changes`](Self::plugin_changes).
+    /// installed, updated or removed, or its settings change, see [`plugin_changes`](Self::plugin_changes).
     pub fn sites(&self) -> Vec<Arc<dyn Site>> {
-        self.0.loaded.sites()
+        let values = self.library().settings().plugins;
+        let with_settings = |site: Arc<dyn Site>| {
+            let values = values.get(&site.info().id);
+            values.and_then(|values| site.with_settings(values)).unwrap_or(site)
+        };
+        self.0.loaded.sites().into_iter().map(with_settings).collect()
     }
 
-    /// The site with this ID, with the plugin that it has now.
+    /// The site with this ID, with the plugin and the settings that it has now.
     pub fn site(&self, id: &str) -> Option<Arc<dyn Site>> {
         self.sites().into_iter().find(|site| site.info().id == id)
     }
@@ -94,7 +100,8 @@ impl Core {
         &self.0.loaded.failed
     }
 
-    /// A list from all sites that are turned on. Without those that need a login and have none, which
+    /// A list from all sites that are turned on. Without those that need the address of a server and
+    /// have none, and without those that need a login and have none, which
     /// for [`What::Favourites`] is all of them.
     pub fn feed(&self, what: What) -> Feed {
         let off = self.library().settings().sites_off;
@@ -103,6 +110,7 @@ impl Core {
             let favourites = what == What::Favourites;
             let needs_login = favourites || info.features.contains(Features::NEEDS_ACCOUNT);
             !off.contains(&info.id)
+                && (!has_server(info) || site.server().is_some())
                 && (!favourites || info.features.contains(Features::FAVOURITES))
                 && (!needs_login || self.is_logged_in(&info.id))
         });

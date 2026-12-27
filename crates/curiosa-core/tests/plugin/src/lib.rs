@@ -12,18 +12,49 @@ struct Test;
 static ABOUT: [u8; 128] = *b"about this plugin:test|1|||\
     .....................................................................................................";
 
+#[derive(Settings)]
+struct Options {
+    loud: bool,
+    #[setting(name = "Per page", default = 24, min = 10, max = 100)]
+    per_page: u32,
+    greeting: String,
+    order: Order,
+}
+
+#[derive(Choice, Clone, Debug, Default, PartialEq)]
+enum Order {
+    #[default]
+    Newest,
+    MostViewed,
+}
+
+/// Only for plugins with the ID `server`.
+#[derive(Settings)]
+struct ServerOptions {
+    /// Where it is.
+    server: Server,
+}
+
 /// Gets lost if every call has an instance of its own.
 static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 impl Plugin for Test {
+    type Settings = Options;
+
     fn info() -> Info {
         // Otherwise the compiler would only keep the parts.
         let about = std::hint::black_box(&ABOUT);
         let about = str::from_utf8(about).unwrap().split_once(':').unwrap().1;
         let parts: Vec<_> = about.split('|').collect();
         let hosts = |host: &str, more: &str| {
+            let host = if parts[0] == "server" { "" } else { host };
             [host, more].into_iter().filter(|host| !host.is_empty()).map(Into::into).collect()
         };
+        let mut settings = Self::Settings::describe();
+        let has_server = parts[0] == "server";
+        if has_server {
+            settings.extend(ServerOptions::describe());
+        }
         Info {
             id: parts[0].into(),
             name: "Test".into(),
@@ -31,6 +62,8 @@ impl Plugin for Test {
             site_hosts: hosts("www.example.com", parts[2]),
             media_hosts: hosts("*.examplecdn.com", parts[3]),
             login_values: vec!["user".into()],
+            token_page: has_server.then(|| "/tokens".into()),
+            settings,
             features: Features::SEARCH | Features::ACCOUNT | Features::SUBSCRIPTIONS,
             sorts: vec![],
             filters: vec![],
@@ -90,6 +123,20 @@ impl Plugin for Test {
                 let response = Request::get(SITE).send().await?;
                 row.title = response.headers.into_iter().map(|header| header.name).collect();
             }
+            "settings" => {
+                let Options { loud, per_page, greeting, order } = Self::settings();
+                row.title = format!("{loud} {per_page} {greeting:?} {order:?}");
+            }
+            "server" => {
+                let address = ServerOptions::read().server;
+                row.title = Request::get(format!("{address}/a")).send().await?.text();
+                row.thumbnail = Some(format!("{address}/a.png"));
+                row.preview = Some("https://192.0.2.99/a.mp4".into());
+            }
+            "authorization" => {
+                let address = ServerOptions::read().server;
+                Request::get(format!("{address}")).header("Authorization", "a").send().await?;
+            }
             url => row.title = Request::get(url).send().await?.url,
         }
         Ok(VideoPage { items: vec![row], next: cursor })
@@ -97,6 +144,14 @@ impl Plugin for Test {
 
     /// Repeats what it can see of the login.
     async fn account() -> Result<Account> {
+        if Self::info().id == "server" {
+            let address = ServerOptions::read().server;
+            let answer = Request::get(format!("{address}/me")).send_any().await?;
+            if answer.status == 401 {
+                return Err(Error::LoginRequired);
+            }
+            return Ok(Account { name: answer.text(), premium: logged_in() });
+        }
         let page = Request::get(SITE.to_owned() + "/account").send().await?.text();
         if page == "nobody" {
             return Err(Error::LoginRequired);

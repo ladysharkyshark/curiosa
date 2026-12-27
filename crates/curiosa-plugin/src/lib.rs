@@ -10,6 +10,8 @@
 //! struct Example;
 //!
 //! impl Plugin for Example {
+//!     type Settings = ();
+//!
 //!     fn info() -> Info {
 //!         Info {
 //!             id: "example".into(),
@@ -18,6 +20,8 @@
 //!             site_hosts: vec!["www.example.com".into()],
 //!             media_hosts: vec!["*.examplecdn.com".into()],
 //!             login_values: vec![],
+//!             token_page: None,
+//!             settings: Self::Settings::describe(),
 //!             features: Features::empty(),
 //!             sorts: vec![],
 //!             filters: vec![],
@@ -56,6 +60,11 @@
 //! Keep the parsing in functions of their own, so that ordinary tests can run them on saved pages.
 //! Outside of WebAssembly, sending a request panics.
 //!
+//! # Settings
+//!
+//! [`Settings`] explains how a plugin gets options that people can change, such as the address of
+//! their own server.
+//!
 //! # Logging
 //!
 //! The usual macros of the crate [`log`], such as `log::debug!("no list on page {number}")`, write to
@@ -91,6 +100,11 @@
 //! change, so a different file with the same version is refused. Keep the old ones: people whose app
 //! is older or newer than your last plugin may still need them.
 
+// So that the macros also work in this crate.
+extern crate self as curiosa_plugin;
+
+mod settings;
+
 /// Generated from `wit/plugin.wit`.
 #[doc(hidden)]
 #[allow(missing_docs, unsafe_code, clippy::undocumented_unsafe_blocks)]
@@ -109,7 +123,11 @@ pub use bindings::curiosa::plugin::http::{Method, Request, Response};
 pub use bindings::curiosa::plugin::types::*;
 use bindings::curiosa::plugin::{host, http};
 use bindings::exports::curiosa::plugin::site::Guest;
+pub use curiosa_plugin_derive::{Choice, Settings};
 pub use log;
+pub use settings::{Choice, Limits, Server, SettingType, Settings};
+#[doc(hidden)]
+pub use settings::{choice_kind, read_choice, read_setting};
 
 /// What most functions of a plugin return.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -119,7 +137,17 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 /// Functions for something that the site does not have can be left out. Those that are there have to
 /// be listed in [`Info::features`].
 pub trait Plugin {
-    /// What the site is called, where it is, and what it can do.
+    /// What someone can change about this plugin, or `()`.
+    type Settings: Settings;
+
+    /// The values of the settings now. [`info`](Self::info) can't use this, because the app asks for
+    /// that first.
+    fn settings() -> Self::Settings {
+        Self::Settings::read()
+    }
+
+    /// What the site is called, where it is, and what it can do. [`Info::settings`] has to be
+    /// `Self::Settings::describe()`.
     fn info() -> Info;
 
     /// Recognises an address that someone pasted.
@@ -180,6 +208,21 @@ pub trait Plugin {
     /// [`subscriptions`](Self::subscriptions) returns.
     fn new_videos(cursor: Option<String>) -> impl Future<Output = Result<VideoPage>> {
         unsupported(cursor)
+    }
+
+    /// Tells the site how far they watched a video, in seconds. The app calls it while it plays and at
+    /// the end, if they turned that on.
+    fn report_watched(
+        video: String,
+        position: u32,
+        duration: Option<u32>,
+    ) -> impl Future<Output = Result<()>> {
+        unsupported((video, position, duration))
+    }
+
+    /// Adds a video to their favourites on the site, or removes it, if they turned that on.
+    fn set_favourite(video: String, favourite: bool) -> impl Future<Output = Result<()>> {
+        unsupported((video, favourite))
     }
 }
 
@@ -319,6 +362,16 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
         start::<P>();
         P::new_videos(cursor).await
     }
+
+    async fn report_watched(video: String, position: u32, duration: Option<u32>) -> Result<()> {
+        start::<P>();
+        P::report_watched(video, position, duration).await
+    }
+
+    async fn set_favourite(video: String, favourite: bool) -> Result<()> {
+        start::<P>();
+        P::set_favourite(video, favourite).await
+    }
 }
 
 /// The time, for sites that say "3 days ago". `std::time` does not work in a plugin.
@@ -382,8 +435,8 @@ pub fn set_cookie(url: &str, name: &str, value: &str) -> Result<()> {
     Ok(http::set_cookie(url, name, value)?)
 }
 
-/// Whether someone is logged in to the site. If so, the app sends their cookies with every request of
-/// this call, except for [`Request::without_login`]. Plugins only see those that they name in [`Info::login_values`].
+/// Whether someone is logged in to the site. If so, the app sends their cookies or token with every
+/// request of this call, except for [`Request::without_login`]. Plugins only see those that they name in [`Info::login_values`].
 pub fn logged_in() -> bool {
     http::logged_in()
 }
@@ -423,12 +476,14 @@ impl VideoItem {
             title: title.into(),
             thumbnail: None,
             preview: None,
+            animation: None,
             duration: None,
             height: None,
             views: None,
             rating: None,
             uploaded: None,
             creator: None,
+            watched: None,
         }
     }
 }

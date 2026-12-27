@@ -16,7 +16,7 @@ use common::repo::{Net, key, plugin, sign};
 use curiosa_core::types::{Query, VideoPage};
 use curiosa_core::{
     Blocked, CallError, Core, InstalledPlugin, Library, OWN_REPO, PluginError, PluginSource,
-    RepoError, Setup, Site,
+    RepoError, SettingValue, Setup, Site,
 };
 use minisign::KeyPair;
 use tempfile::TempDir;
@@ -475,26 +475,32 @@ async fn someones_own_file_comes_first() {
 
 /// Otherwise the plugin of someone else could use it.
 #[tokio::test]
-async fn the_login_only_stays_with_the_same_author() {
+async fn the_login_and_settings_only_stay_with_the_same_author() {
     let world = World::new();
     let core = world.with_plugin().await;
     let log_in = |site: &str| {
-        sql(&world, &format!("INSERT INTO logins VALUES ('{site}', 'Ann', 0, 0, '[]')"));
+        let columns = "(site, name, premium, engine, cookies)";
+        sql(&world, &format!("INSERT INTO logins {columns} VALUES ('{site}', 'Ann', 0, 0, '[]')"));
+        // The settings can have the address of someone's own server.
+        let text = SettingValue::Text("private".into());
+        let values = [("greeting".into(), text)].into();
+        core.library().change_settings(|s| drop(s.plugins.insert(site.into(), values))).unwrap();
     };
+    let kept = || core.library().settings().plugins.len();
     let logins = || core.library().logins().unwrap().len();
     log_in("a");
     world.publish("a", 2);
     core.check_plugins().await.unwrap();
     assert_eq!((version(&core, "a"), logins()), (Some(2), 1));
     core.go_back("a").await.unwrap();
-    assert_eq!(logins(), 1);
+    assert_eq!((logins(), kept()), (1, 1));
     core.remove_plugin("a").await.unwrap();
-    assert_eq!(logins(), 0);
+    assert_eq!((logins(), kept()), (0, 0));
     // From an own file that is gone now, for example.
     log_in("b");
     world.publish("b", 1);
     install(&core, REPO, "b").await.unwrap();
-    assert_eq!(logins(), 0);
+    assert_eq!((logins(), kept()), (0, 0));
 }
 
 #[tokio::test]

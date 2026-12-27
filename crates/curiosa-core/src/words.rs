@@ -5,6 +5,7 @@ use std::time::Duration;
 use crate::types::{self, Timestamp, VideoItem};
 use crate::{
     AddressError, Blocked, CallError, Copied, IndexError, LoadError, PluginError, RepoError,
+    SettingError,
 };
 
 /// Explains an error of a site, and what helps.
@@ -14,6 +15,9 @@ pub fn error(site: &str, error: &CallError) -> String {
         CallError::Site(error) => error,
         CallError::NoPlugin => {
             return format!("There is no plugin for {site}, or it is turned off.");
+        }
+        CallError::NoServer => {
+            return format!("Enter the address of your {site} server in the settings first.");
         }
         CallError::LoggedOut => return format!("Log in to {site} in the settings to see this."),
         CallError::LoginExpired => {
@@ -44,6 +48,9 @@ pub fn error(site: &str, error: &CallError) -> String {
         Error::SiteChanged(detail) => {
             format!("{site} has changed, and its plugin needs an update ({detail}).")
         }
+        Error::ServerTooOld => format!(
+            "Your {site} server is too old for this plugin. Update the server, then try again."
+        ),
         Error::Request(RequestError::Status(429)) => {
             format!("{site} got too many requests from you. Wait a bit.")
         }
@@ -61,6 +68,27 @@ pub fn error(site: &str, error: &CallError) -> String {
         Error::Request(RequestError::NotAllowed(what)) => {
             format!("The plugin for {site} wanted something that it may not do ({what}).")
         }
+    }
+}
+
+/// Says why a plugin doesn't take a value for a setting.
+pub fn setting_error(error: &SettingError) -> String {
+    match error {
+        SettingError::NoSetting => "The plugin doesn't have this setting any more.".into(),
+        SettingError::WrongKind => "The plugin doesn't take this.".into(),
+        SettingError::Number { min, max } => format!("Enter a whole number from {min} to {max}."),
+        SettingError::Text => "This is too long, or has characters that don't belong here.".into(),
+        SettingError::Address => {
+            "This isn't an address. It looks like https://example.com or https://192.0.2.1:8443."
+                .into()
+        }
+        SettingError::NotHttps => {
+            "The server needs HTTPS. Otherwise, others in the network could read your login.".into()
+        }
+        SettingError::Login => {
+            "The address can't have a user name or password in it. Log in below instead.".into()
+        }
+        SettingError::Library(error) => format!("This couldn't be saved: {error}."),
     }
 }
 

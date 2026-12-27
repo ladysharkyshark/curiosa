@@ -22,6 +22,7 @@ pub use answers::{Asked, Permit, Question};
 pub use downloads::{Download, DownloadId, DownloadState, Job, Saved, SavedFile};
 pub use history::{Progress, Seen, Watched};
 pub use logins::Login;
+pub(crate) use logins::Secret;
 pub use playlists::{Playlist, PlaylistId, PlaylistVideo};
 pub use plugins::{FileRow, InstalledRow, RepoRow};
 pub use settings::Settings;
@@ -44,6 +45,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version6.sql"),
     include_str!("version7.sql"),
     include_str!("version8.sql"),
+    include_str!("version9.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.
@@ -384,11 +386,13 @@ fn read_video(row: &Row) -> rusqlite::Result<(SiteVideo, bool)> {
         title: row.get("title")?,
         thumbnail: row.get("thumbnail")?,
         preview: None,
+        animation: None,
         duration: row.get("duration")?,
         height: row.get("height")?,
         // These would be out of date.
         views: None,
         rating: None,
+        watched: None,
         uploaded: row.get::<_, Option<i64>>("uploaded")?.and_then(|time| time.try_into().ok()),
         creator,
     };

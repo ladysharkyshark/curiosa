@@ -58,6 +58,21 @@ impl fmt::Debug for Cookie {
     }
 }
 
+/// A login that someone made on the site for this app. Whoever has it can use their account.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Token {
+    /// Without spaces.
+    pub secret: String,
+    /// The only server that gets it, such as `https://192.0.2.1:8443`.
+    pub server: String,
+}
+
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Token")
+    }
+}
+
 /// The cookies of one call: those that a site sets, and those of someone's login.
 ///
 /// All clones share them. With a login, the core keeps them from call to call while the app runs, as a
@@ -67,6 +82,7 @@ impl fmt::Debug for Cookie {
 pub struct Cookies {
     jar: Arc<Jar>,
     engine: Engine,
+    token: Option<Arc<Token>>,
 }
 
 /// The kind of browser to look like. Some sites only accept cookies from the kind that got them.
@@ -106,6 +122,18 @@ impl Cookies {
             self.jar.get_all().any(|now| is(&now, cookie) && now.value() == cookie.value)
         };
         self.engine == engine && login.iter().all(has)
+    }
+
+    /// The login of someone who has a token instead of cookies.
+    pub(crate) fn of_token(token: Token) -> Self {
+        Self { token: Some(Arc::new(token)), ..Self::default() }
+    }
+
+    /// The `Authorization` header for an address, for a [`Fetch`] without a client that makes it.
+    pub fn authorization(&self, url: &Url) -> Option<String> {
+        let token = self.token.as_ref()?;
+        let same = url.origin().ascii_serialization() == token.server;
+        same.then(|| format!("Bearer {}", token.secret))
     }
 
     /// The kind of browser that they are from.
@@ -282,7 +310,11 @@ impl Browser {
             Engine::Chromium => &self.chromium,
             Engine::Firefox => &self.firefox,
         };
+        let authorization = request.cookies.authorization(&request.url);
         let mut builder = client.request(method, request.url.as_str());
+        if let Some(authorization) = authorization {
+            builder = builder.header(wreq::header::AUTHORIZATION, authorization);
+        }
         builder = builder.cookie_provider(request.cookies.jar);
         for header in &request.headers {
             builder = builder.header(&header.name, &header.value);
@@ -352,6 +384,9 @@ pub async fn send(
     hosts: &Hosts,
     mut request: Request,
 ) -> Result<(Url, Response), RequestError> {
+    let token = request.cookies.token.is_some();
+    let is_ours =
+        |name: &str| is_ours(name) || token && name.trim().eq_ignore_ascii_case("authorization");
     if let Some(header) = request.headers.iter().find(|header| is_ours(&header.name)) {
         return Err(RequestError::NotAllowed(format!("the header {}", header.name)));
     }
@@ -409,6 +444,18 @@ mod tests {
         assert!(
             sent(&Cookies::of(&[evil], Engine::Firefox), "https://www.example.com/").is_empty()
         );
+    }
+
+    #[test]
+    fn a_token_only_goes_to_its_server() {
+        let token = Token { secret: "s3cret".into(), server: "https://a.test:8443".into() };
+        let cookies = Cookies::of_token(token.clone());
+        let header = |url| cookies.authorization(&Url::parse(url).unwrap());
+        assert_eq!(header("https://a.test:8443/b").unwrap(), "Bearer s3cret");
+        for url in ["https://a.test/", "http://a.test:8443/", "https://b.a.test:8443/"] {
+            assert_eq!(header(url), None, "{url}");
+        }
+        assert!(!format!("{token:?} {cookies:?}").contains("s3cret"));
     }
 
     #[test]

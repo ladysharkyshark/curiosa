@@ -40,6 +40,7 @@ mod library;
 mod masked;
 mod plugin;
 mod plugin_log;
+mod plugin_settings;
 mod plugins;
 mod repo;
 mod search;
@@ -64,6 +65,7 @@ pub use library::{
 };
 pub use masked::masked_url;
 pub use plugin::{CallError, LoadError, Plugin, Runtime};
+pub use plugin_settings::{PluginSetting, SettingError, SettingValue, SettingValues};
 pub use plugins::{
     Blocked, InstalledPlugin, OfferedPlugin, PluginChanges, PluginRepo, PluginSource, Plugins,
     PreparedPlugin, RepoError, Setup, WaitingUpdate,

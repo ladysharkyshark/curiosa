@@ -109,6 +109,8 @@ impl From<ExportedVideo> for SiteVideo {
             title: video.title,
             thumbnail: video.thumbnail,
             preview: None,
+            animation: None,
+            watched: None,
             duration: video.duration,
             height: video.height,
             views: None,

@@ -110,6 +110,8 @@ fn fake_info() -> Info {
         site_hosts: vec![],
         media_hosts: vec![],
         login_values: vec![],
+        token_page: None,
+        settings: vec![],
         features: Features::HOME | Features::CREATORS,
         sorts: vec![],
         filters: vec![],

@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 
 use super::*;
-use crate::library::Login;
+use crate::library::{Login, Secret};
 use crate::testing::item;
 use crate::types::{Account, Comment, CreatorItem, Error, Features, Info, Video};
 use crate::{CallError, Cookies, Engine, Library, PageRequest, Search, Site};
@@ -110,6 +110,8 @@ fn core_in(library: Library) -> (Core, Arc<Counting>) {
         site_hosts: vec![],
         media_hosts: vec![],
         login_values: vec![],
+        token_page: None,
+        settings: vec![],
         features: Features::HOME | Features::SEARCH | Features::CREATORS | Features::COMMENTS,
         sorts: vec![],
         filters: vec![],
@@ -248,7 +250,7 @@ async fn logging_in_or_out_forgets_the_answers() {
     let account = Account { name: "me".into(), premium: false };
     let log_in = || {
         let login = Login { site: "fake".into(), account: account.clone() };
-        library.log_in(&login, &[], Engine::Firefox).unwrap();
+        library.log_in(&login, &Secret::Cookies(vec![], Engine::Firefox)).unwrap();
     };
     let log_out = || library.log_out("fake").unwrap();
     let changes: [&dyn Fn(); 2] = [&log_in, &log_out];

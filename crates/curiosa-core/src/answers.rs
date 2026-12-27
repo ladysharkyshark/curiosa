@@ -13,15 +13,20 @@ use crate::{Answer, Core, LibraryError, What};
 /// An answer that can be kept.
 pub(crate) trait Keep: Clone + Serialize + DeserializeOwned + Send + 'static {
     /// The part that is kept, or `None` for nothing. An empty page can be a mistake of the site or the
-    /// plugin, and asking again is better than showing it for an hour.
-    fn to_keep(&self) -> Option<Self>;
+    /// plugin, and asking again is better than showing it for an hour. `server` is the one that someone
+    /// entered in the plugin's settings.
+    fn to_keep(&self, server: Option<&str>) -> Option<Self>;
 }
 
 impl Keep for VideoPage {
-    fn to_keep(&self) -> Option<Self> {
+    fn to_keep(&self, server: Option<&str>) -> Option<Self> {
         let mut page = self.clone();
+        // Someone's own server can have an address like that, which says nothing about them.
+        let is_theirs = |url: &str| server.is_some_and(|server| url.starts_with(server));
+        let has_ip = |url: &str| !is_theirs(url) && has_ip(url);
         for item in &mut page.items {
             item.preview.take_if(|url| has_ip(url));
+            item.animation.take_if(|url| has_ip(url));
             item.thumbnail.take_if(|url| has_ip(url));
         }
         (!page.items.is_empty()).then_some(page)
@@ -29,13 +34,13 @@ impl Keep for VideoPage {
 }
 
 impl Keep for CommentPage {
-    fn to_keep(&self) -> Option<Self> {
+    fn to_keep(&self, _: Option<&str>) -> Option<Self> {
         (!self.items.is_empty()).then(|| self.clone())
     }
 }
 
 impl Keep for Creator {
-    fn to_keep(&self) -> Option<Self> {
+    fn to_keep(&self, _: Option<&str>) -> Option<Self> {
         Some(self.clone())
     }
 }
@@ -93,7 +98,9 @@ impl Core {
 
     /// Keeps an answer, if that is allowed.
     pub(crate) fn keep<T: Keep>(&self, pending: Option<Pending>, answer: &T) {
-        if let (Some(Pending(asked, permit)), Some(answer)) = (pending, answer.to_keep()) {
+        let Some(Pending(asked, permit)) = pending else { return };
+        let site = self.site(&asked.site);
+        if let Some(answer) = answer.to_keep(site.as_ref().and_then(|site| site.server())) {
             log_problem(self.library().keep(&asked, &answer, permit));
         }
     }

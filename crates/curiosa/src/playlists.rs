@@ -381,6 +381,8 @@ mod tests {
                 title: id.into(),
                 thumbnail: None,
                 preview: None,
+                animation: None,
+                watched: None,
                 duration: None,
                 height: None,
                 views: None,

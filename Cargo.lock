@@ -1284,9 +1284,19 @@ dependencies = [
 name = "curiosa-plugin"
 version = "0.0.0"
 dependencies = [
+ "curiosa-plugin-derive",
  "log",
  "serde_json",
  "wit-bindgen",
+]
+
+[[package]]
+name = "curiosa-plugin-derive"
+version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

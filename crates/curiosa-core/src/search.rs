@@ -99,6 +99,8 @@ mod tests {
             site_hosts: vec![],
             media_hosts: vec![],
             login_values: vec![],
+            token_page: None,
+            settings: vec![],
             features,
             sorts,
             filters: vec![],

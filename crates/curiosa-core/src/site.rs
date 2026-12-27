@@ -1,6 +1,8 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
+use crate::plugin::site_address;
+use crate::plugin_settings::SettingValues;
 use crate::types::{
     Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, Info, Link,
     Query, RequestError, Video, VideoItem, VideoPage,
@@ -35,9 +37,20 @@ pub trait Site: Send + Sync {
     /// What the site is called, and what it can do.
     fn info(&self) -> &Info;
 
-    /// Another number for every change of the plugin, because what the one before returned can be wrong.
+    /// Another number for every change of the plugin or its settings, because what the one before returned can be wrong.
     fn build(&self) -> u64 {
         self.info().version.into()
+    }
+
+    /// The same site with other values for its settings. `None` if it has none.
+    fn with_settings(&self, values: &SettingValues) -> Option<Arc<dyn Site>> {
+        let _ = values;
+        None
+    }
+
+    /// The server that someone entered in the settings, such as `https://192.0.2.1:8443`.
+    fn server(&self) -> Option<&str> {
+        None
     }
 
     /// Recognises an address that someone pasted.
@@ -102,6 +115,21 @@ pub trait Site: Send + Sync {
         unsupported(cursor)
     }
 
+    /// Tells the site how far someone watched a video, in seconds.
+    fn report_watched(
+        &self,
+        video: String,
+        position: u32,
+        duration: Option<u32>,
+    ) -> Answer<'_, ()> {
+        unsupported((video, position, duration))
+    }
+
+    /// Adds a video to someone's favourites on the site, or removes it.
+    fn set_favourite(&self, video: String, favourite: bool) -> Answer<'_, ()> {
+        unsupported((video, favourite))
+    }
+
     /// Downloads a thumbnail or avatar.
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
         Box::pin(async move { Err(RequestError::NotAllowed(url.into())) })
@@ -124,6 +152,14 @@ fn unsupported<'a, T: 'a>(_: impl Sized) -> Answer<'a, T> {
     Box::pin(async { Err(Error::Unsupported.into()) })
 }
 
+impl dyn Site {
+    /// Where the site is: the server from the settings, or else the first of its hosts. Without a
+    /// slash at the end.
+    pub fn address(&self) -> Option<String> {
+        site_address(self.info(), self.server())
+    }
+}
+
 impl Site for Plugin {
     fn info(&self) -> &Info {
         self.info()
@@ -131,6 +167,15 @@ impl Site for Plugin {
 
     fn build(&self) -> u64 {
         self.build()
+    }
+
+    fn with_settings(&self, values: &SettingValues) -> Option<Arc<dyn Site>> {
+        let has = !self.info().settings.is_empty();
+        has.then(|| Arc::new(self.with_settings(values)) as _)
+    }
+
+    fn server(&self) -> Option<&str> {
+        self.server()
     }
 
     fn parse_url<'a>(&'a self, url: &'a str) -> Answer<'a, Option<Link>> {
@@ -180,6 +225,19 @@ impl Site for Plugin {
 
     fn new_videos(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
         Box::pin(self.new_videos(cursor))
+    }
+
+    fn report_watched(
+        &self,
+        video: String,
+        position: u32,
+        duration: Option<u32>,
+    ) -> Answer<'_, ()> {
+        Box::pin(self.report_watched(video, position, duration))
+    }
+
+    fn set_favourite(&self, video: String, favourite: bool) -> Answer<'_, ()> {
+        Box::pin(self.set_favourite(video, favourite))
     }
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {

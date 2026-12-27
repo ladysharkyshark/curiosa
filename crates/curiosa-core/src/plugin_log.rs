@@ -240,6 +240,12 @@ impl Summary for Creator {
     }
 }
 
+impl Summary for () {
+    fn summary(&self) -> String {
+        "done".into()
+    }
+}
+
 impl Summary for Account {
     fn summary(&self) -> String {
         "an account".into()

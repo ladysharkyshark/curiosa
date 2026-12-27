@@ -18,6 +18,8 @@ const SITE: &str = "https://xhamster.com";
 struct XHamster;
 
 impl Plugin for XHamster {
+    type Settings = ();
+
     fn info() -> Info {
         Info {
             id: "xhamster".into(),
@@ -27,6 +29,8 @@ impl Plugin for XHamster {
             // MP4 files redirect to the last one.
             media_hosts: ["*.xhcdn.com", "*.xhmediacdn.com", "*.ahcdn.com"].map(Into::into).into(),
             login_values: vec![],
+            token_page: None,
+            settings: Self::Settings::describe(),
             features: Features::HOME
                 | Features::SEARCH
                 | Features::CREATORS

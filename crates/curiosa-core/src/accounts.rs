@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use crate::core::log_problem;
 use crate::hosts::Hosts;
-use crate::library::Login;
+use crate::http::Token;
+use crate::library::{Login, Secret};
 use crate::types::{Account, CreatorPage, Error, VideoPage};
 use crate::{
     Answer, CallError, Cookie, Cookies, Core, Engine, Library, LibraryError, Site, SiteCreator,
@@ -30,7 +31,7 @@ pub struct Copied {
 /// Why a login does not work.
 #[derive(Debug, thiserror::Error)]
 pub enum LoginError {
-    /// The cookies are not from someone who is logged in.
+    /// The cookies or the token are not from someone who is logged in.
     #[error("nobody is logged in to this site there")]
     NotLoggedIn,
     /// The browser's cookies could not be read.
@@ -101,7 +102,7 @@ impl Core {
             if library.incognito() {
                 return Err(LibraryError::Incognito.into());
             }
-            let hosts = Hosts::new(&site.info().site_hosts).unwrap_or_default();
+            let hosts = Hosts::of(&*site);
             cookies.retain(|cookie| hosts.get_cookies_of(&cookie.domain, cookie.host_only));
             if cookies.is_empty() {
                 return Err(LoginError::NotLoggedIn);
@@ -118,9 +119,56 @@ impl Core {
             let login = Login { site: site.info().id.clone(), account };
             // The next plugin with this ID can be from someone else.
             core.site(&login.site).ok_or(CallError::NoPlugin)?;
-            library.log_in(&login, &cookies, engine)?;
+            library.log_in(&login, &Secret::Cookies(cookies, engine))?;
             Ok(login.account)
         })
+    }
+
+    /// Logs in to a site with a token that someone made on its [page](crate::types::Info::token_page) for
+    /// that, once the site has confirmed it. Only the site itself gets it, and not its plugin.
+    pub fn log_in_with_token(
+        &self,
+        site: &str,
+        token: &str,
+    ) -> Answer<'static, Account, LoginError> {
+        let (core, id, secret) = (self.clone(), site.to_owned(), token.trim().to_owned());
+        Box::pin(async move {
+            let site = core.site(&id).ok_or(CallError::NoPlugin)?;
+            if core.library().incognito() {
+                return Err(LibraryError::Incognito.into());
+            }
+            if core.needs_server(&id) {
+                return Err(CallError::NoServer.into());
+            }
+            let server = site.address().filter(|_| site.info().token_page.is_some());
+            let server = server.ok_or(Error::Unsupported)?;
+            // Anything else can't be in a header.
+            if secret.is_empty() || !secret.bytes().all(|byte| byte.is_ascii_graphic()) {
+                return Err(LoginError::NotLoggedIn);
+            }
+            let token = Token { secret, server };
+            let jar = Cookies::of_token(token.clone());
+            let account = site.logged_in(jar).ok_or(Error::Unsupported)?.account().await;
+            let account = account.map_err(|error| match error {
+                CallError::Site(Error::LoginRequired) => LoginError::NotLoggedIn,
+                error => error.into(),
+            })?;
+            // Someone can have entered another server in the meantime.
+            let now = core.site(&id).ok_or(CallError::NoPlugin)?.address();
+            if now.as_ref() != Some(&token.server) {
+                return Err(CallError::LoggedOut.into());
+            }
+            core.library()
+                .log_in(&Login { site: id, account: account.clone() }, &Secret::Token(token))?;
+            Ok(account)
+        })
+    }
+
+    /// Where someone makes a token for [`log_in_with_token`](Self::log_in_with_token), if the site has
+    /// that. Then its cookies are not of use.
+    pub fn token_page(&self, site: &str) -> Option<String> {
+        let site = self.site(site)?;
+        Some(site.address()? + site.info().token_page.as_ref()?)
     }
 
     /// Logs in to a site with the login of a browser on this computer. Tries all of its profiles.
@@ -133,7 +181,7 @@ impl Core {
         let (core, id, browser) = (self.clone(), site.to_owned(), browser.clone());
         Box::pin(async move {
             let site = core.site(&id).ok_or(CallError::NoPlugin)?;
-            let addresses = Hosts::new(&site.info().site_hosts).unwrap_or_default().addresses();
+            let addresses = Hosts::of(&*site).addresses();
             let mut problem = LoginError::NotLoggedIn;
             for profile in browser.profiles() {
                 let error = match browser.cookies(profile, &addresses).await {
@@ -210,17 +258,20 @@ impl Core {
 
     /// The site with someone's login, unless there is none or the library is incognito.
     pub(crate) fn login(&self, site: &str) -> Option<LoggedIn> {
-        let (login, engine) = self.library().login(site).unwrap_or_else(|error| {
+        let secret = self.library().login(site).unwrap_or_else(|error| {
             log::warn!("could not read the login: {error}");
             None
         })?;
-        let cookies = {
-            let mut kept = self.0.cookies.lock().unwrap_or_else(PoisonError::into_inner);
-            let cookies = kept.entry(site.into()).or_default();
-            if !cookies.go_on_with(&login, engine) {
-                *cookies = Cookies::of(&login, engine);
+        let (login, cookies) = match secret {
+            Secret::Cookies(login, engine) => {
+                let mut kept = self.0.cookies.lock().unwrap_or_else(PoisonError::into_inner);
+                let cookies = kept.entry(site.into()).or_default();
+                if !cookies.go_on_with(&login, engine) {
+                    *cookies = Cookies::of(&login, engine);
+                }
+                (login, cookies.clone())
             }
-            cookies.clone()
+            Secret::Token(token) => (vec![], Cookies::of_token(token)),
         };
         let site = self.site(site)?.logged_in(cookies.clone())?;
         Some(LoggedIn { site, login, cookies, library: self.library().clone() })

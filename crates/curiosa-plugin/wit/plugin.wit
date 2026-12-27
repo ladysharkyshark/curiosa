@@ -19,13 +19,20 @@ interface types {
         name: string,
         /// Higher is newer. Every published change needs a new one.
         version: u32,
-        /// Where `http` may connect, such as `www.example.com` or `*.example.com`.
+        /// Where `http` may connect, such as `www.example.com` or `*.example.com`. A server from the
+        /// settings comes on top of these.
         site-hosts: list<string>,
         /// Where pictures and streams come from. Plugins cannot connect here.
         media-hosts: list<string>,
         /// The login's cookies that `login-value` returns, for sites whose requests have to repeat one
         /// of them, such as the number of the account. Usually none.
         login-values: list<string>,
+        /// If someone logs in with a token instead of cookies: the path of the page where they make
+        /// one, such as `/account`. It is on the server from the settings, or else on the first of
+        /// `site-hosts`. The core sends the token as `Authorization: Bearer`.
+        token-page: option<string>,
+        /// What someone can change about this plugin, in the order in which the app shows it.
+        settings: list<setting>,
         features: features,
         sorts: list<sort>,
         filters: list<filter>,
@@ -38,6 +45,48 @@ interface types {
         account, favourites, subscriptions, new-videos,
         /// Nothing works without an account, so the app doesn't ask the site before someone logs in.
         needs-account,
+        /// Pictures and streams on the site's own hosts need the login too.
+        media-login,
+        /// Someone can let the app tell the site what they watch, and which videos they like. Both are
+        /// off until they turn them on.
+        report-watched, set-favourite,
+    }
+
+    /// An option of the plugin. The app shows it, and the core only takes values that fit.
+    record setting {
+        /// Never changes. Up to 32 of `a-z`, `0-9`, `-` and `_`.
+        id: string,
+        name: string,
+        /// An explanation in a sentence or two, or nothing.
+        description: string,
+        kind: setting-kind,
+    }
+    /// What a setting takes, and its value until someone changes it.
+    variant setting-kind {
+        toggle(bool),
+        number(number-setting),
+        /// Up to 1000 bytes, without line breaks.
+        text(string),
+        choice(choice-setting),
+        /// The address of someone's own server. At most one setting can be this. Until someone enters
+        /// it, the core calls nothing but `get-info`. Then this server is allowed for `http`, pictures
+        /// and streams.
+        server,
+    }
+    record number-setting { default: u32, min: u32, max: u32 }
+    record choice-setting { default: string, options: list<setting-option> }
+    record setting-option { id: string, name: string }
+
+    /// The value of a setting, of the same kind as the setting.
+    variant setting-value {
+        toggle(bool),
+        number(u32),
+        text(string),
+        /// The ID of an option.
+        choice(string),
+        /// Such as `https://example.com` or `https://192.0.2.1:8443`, without a path or a slash at the
+        /// end.
+        server(string),
     }
     enum sort { relevance, newest, most-viewed, top-rated, longest }
 
@@ -65,6 +114,8 @@ interface types {
         thumbnail: option<string>,
         /// A short silent clip, for hovering.
         preview: option<string>,
+        /// An animated picture for hovering, for sites that have no clip.
+        animation: option<string>,
         /// In seconds.
         duration: option<u32>,
         /// The best height, such as 1080.
@@ -74,6 +125,16 @@ interface types {
         rating: option<u8>,
         uploaded: option<timestamp>,
         creator: option<creator-item>,
+        /// What the site's own history says about it, if someone is logged in.
+        watched: option<watched>,
+    }
+    /// Someone started to watch a video on the site. If the site only has a mark for such videos,
+    /// `finished` is true and there is no position.
+    record watched {
+        /// Where they stopped, in seconds.
+        position: option<u32>,
+        /// Whether the site counts it as watched to the end.
+        finished: bool,
     }
     record creator-item { id: string, name: string, avatar: option<string> }
 
@@ -156,11 +217,13 @@ interface types {
         premium-required,
         /// The site changed and the plugin no longer understands it.
         site-changed(string),
+        /// Someone's own server is too old for the plugin.
+        server-too-old,
         request(request-error),
     }
     enum block { age-check, safe-for-work-only, region, challenge }
     variant request-error {
-        /// Not in `site-hosts`, or not HTTPS.
+        /// Not in `site-hosts` or the server from the settings, or not HTTPS.
         not-allowed(string),
         status(u16),
         too-large,
@@ -196,6 +259,14 @@ interface http {
     logged-in: func() -> bool;
     /// One of the login's cookies, if `login-values` names it.
     login-value: func(name: string) -> option<string>;
+}
+
+/// What someone chose for the options in `info.settings`.
+interface settings {
+    use types.{setting-value};
+    /// The value of a setting, or its default. Nothing if there is no such setting, and during
+    /// `get-info`.
+    get: func(id: string) -> option<setting-value>;
 }
 
 interface host {
@@ -234,10 +305,17 @@ interface site {
     /// The videos of all those creators together, the newest first. With it, the app rarely has to ask
     /// for each of them. So every video needs its creator, with the ID that `subscriptions` returns.
     new-videos: async func(cursor: option<string>) -> result<video-page, error>;
+    /// Tells the site how far they watched a video, in seconds. Called while it plays, and at the end.
+    report-watched: async func(
+        video: string, position: u32, duration: option<u32>
+    ) -> result<_, error>;
+    /// Adds a video to their favourites on the site, or removes it.
+    set-favourite: async func(video: string, favourite: bool) -> result<_, error>;
 }
 
 world plugin {
     import http;
+    import settings;
     import host;
     export site;
 }

@@ -12,6 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
+curiosa-plugin-derive = { path = "../curiosa-plugin-derive" }
 log = "0.4"
 serde_json = "1"
 wit-bindgen = "0.64.1"

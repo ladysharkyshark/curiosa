@@ -608,7 +608,7 @@ impl Loaded {
         (version, hosts)
     }
 
-    fn changed(&self) {
+    pub(crate) fn changed(&self) {
         self.changed.send_replace(());
     }
 }

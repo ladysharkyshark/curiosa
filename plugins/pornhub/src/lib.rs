@@ -17,6 +17,8 @@ const SITE: &str = "https://www.pornhub.com";
 struct PornHub;
 
 impl Plugin for PornHub {
+    type Settings = ();
+
     fn info() -> Info {
         Info {
             id: "pornhub".into(),
@@ -25,6 +27,8 @@ impl Plugin for PornHub {
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],
+            token_page: None,
+            settings: Self::Settings::describe(),
             features: Features::HOME
                 | Features::SEARCH
                 | Features::CREATORS

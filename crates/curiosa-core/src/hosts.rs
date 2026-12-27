@@ -1,12 +1,18 @@
 use url::{Host, Url};
 
+use crate::Site;
 use crate::types::RequestError;
 
-/// The hosts that a plugin declares.
-#[derive(Debug, Default)]
-pub struct Hosts(Vec<Pattern>);
+/// The hosts that a plugin declares, and the server that someone entered in its settings.
+#[derive(Clone, Debug, Default)]
+pub struct Hosts {
+    patterns: Vec<Pattern>,
+    /// Only exactly this one, with its port. It can be in the home network, so it must never come
+    /// from the plugin itself.
+    server: Option<Url>,
+}
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Pattern {
     host: String,
     /// It is for the names below `host`, and not for `host` itself.
@@ -27,7 +33,18 @@ impl Hosts {
                 && matches!(Host::parse(host), Ok(Host::Domain(domain)) if domain == host);
             fine.then(|| Pattern { host: host.into(), below }).ok_or_else(|| pattern.clone())
         };
-        patterns.into_iter().map(parse).collect::<Result<_, _>>().map(Self)
+        let patterns = patterns.into_iter().map(parse).collect::<Result<_, _>>()?;
+        Ok(Self { patterns, server: None })
+    }
+
+    /// Everywhere that a site gets someone's cookies.
+    pub fn of(site: &dyn Site) -> Self {
+        Self::new(&site.info().site_hosts).unwrap_or_default().with_server(site.server())
+    }
+
+    /// Also allows a server, by an address that the settings have checked.
+    pub fn with_server(self, server: Option<&str>) -> Self {
+        Self { server: server.and_then(|server| Url::parse(server).ok()), ..self }
     }
 
     /// Parses an address, if [`allow`](Self::allow) allows it.
@@ -36,10 +53,11 @@ impl Hosts {
         allowed.ok_or_else(|| RequestError::NotAllowed(url.into()))
     }
 
-    /// The addresses of the hosts. For `*.example.com`, the one of `example.com`.
+    /// The addresses of the server and the hosts. For `*.example.com`, the one of `example.com`.
     #[cfg(target_os = "linux")]
     pub fn addresses(&self) -> Vec<String> {
-        self.0.iter().map(|pattern| format!("https://{}/", pattern.host)).collect()
+        let hosts = self.patterns.iter().map(|pattern| format!("https://{}/", pattern.host));
+        self.server.iter().map(Url::to_string).chain(hosts).collect()
     }
 
     /// Whether a browser could send a cookie with this domain to one of the hosts.
@@ -47,21 +65,25 @@ impl Hosts {
         let is_below = |name: &str, other: &str| {
             name.strip_suffix(other).is_some_and(|start| start.ends_with('.'))
         };
-        self.0.iter().any(|Pattern { host, below }| {
+        let server = self.server.as_ref().and_then(Url::host_str).map(|host| (host, false));
+        let hosts = self.patterns.iter().map(|pattern| (pattern.host.as_str(), pattern.below));
+        hosts.chain(server).any(|(host, below)| {
             let same = domain == host && (!below || !host_only);
-            same || (*below && is_below(domain, host)) || (!host_only && is_below(host, domain))
+            same || (below && is_below(domain, host)) || (!host_only && is_below(host, domain))
         })
     }
 
-    /// Whether this is an HTTPS address on one of the hosts.
+    /// Whether this is an HTTPS address on one of the hosts or the server.
     pub fn allow(&self, url: &Url) -> bool {
-        let plain = url.scheme() == "https"
-            && url.port().is_none()
-            && url.username().is_empty()
-            && url.password().is_none();
+        let plain =
+            url.scheme() == "https" && url.username().is_empty() && url.password().is_none();
+        if plain && self.server.as_ref().is_some_and(|server| server.origin() == url.origin()) {
+            return true;
+        }
         let Some(Host::Domain(host)) = url.host() else { return false };
         plain
-            && self.0.iter().any(|pattern| match pattern.below {
+            && url.port().is_none()
+            && self.patterns.iter().any(|pattern| match pattern.below {
                 true => host
                     .strip_suffix(pattern.host.as_str())
                     .is_some_and(|rest| rest.len() > 1 && rest.ends_with('.')),
@@ -101,6 +123,30 @@ mod tests {
         assert!(!allow("example.com", "https://example.com:8443/"));
         assert!(!allow("example.com", "https://user@example.com/"));
         assert!(!allow("example.com", "file://example.com/"));
+    }
+
+    #[test]
+    fn allows_exactly_the_server() {
+        let hosts = |server| Hosts::default().with_server(Some(server));
+        let allow = |server, url| hosts(server).allow(&Url::parse(url).unwrap());
+        assert!(allow("https://192.0.2.1:8443", "https://192.0.2.1:8443/a?b"));
+        assert!(allow("https://nas", "https://nas:443/"));
+        for url in [
+            "http://192.0.2.1:8443/",
+            "https://192.0.2.1/",
+            "https://192.0.2.1:8444/",
+            "https://192.0.2.2:8443/",
+            "https://a@192.0.2.1:8443/",
+        ] {
+            assert!(!allow("https://192.0.2.1:8443", url), "{url}");
+        }
+        assert!(!allow("https://example.com", "https://a.example.com/"));
+        let hosts = hosts("https://a.example.com:8443");
+        assert!(hosts.get_cookies_of("a.example.com", true));
+        assert!(hosts.get_cookies_of("example.com", false));
+        assert!(!hosts.get_cookies_of("b.example.com", true));
+        #[cfg(target_os = "linux")]
+        assert_eq!(hosts.addresses(), ["https://a.example.com:8443/"]);
     }
 
     #[test]

@@ -61,11 +61,14 @@ impl Library {
         row.map(|row| with_files(&state.db, row)).transpose()
     }
 
-    /// Saves everything about a plugin at once. For a plugin of someone new, `log_out` also forgets the
-    /// login of the site, so that they don't get it.
-    pub(crate) fn put_plugin(&self, plugin: &InstalledRow, log_out: bool) -> Result<()> {
+    /// Saves everything about a plugin at once. For a plugin of someone `new`, it also forgets the
+    /// login and the settings of the site, so that they don't get them.
+    pub(crate) fn put_plugin(&self, plugin: &InstalledRow, new: bool) -> Result<()> {
+        if new {
+            self.forget_plugin_settings(&plugin.site)?;
+        }
         self.update(|change| {
-            if log_out {
+            if new {
                 change.execute("DELETE FROM logins WHERE site = ?1", [&plugin.site])?;
                 answers::forget_answers(change, Some(&plugin.site))?;
             }
@@ -88,8 +91,9 @@ impl Library {
         })
     }
 
-    /// Forgets a plugin and the login of its site.
+    /// Forgets a plugin, its settings and the login of its site.
     pub(crate) fn remove_plugin_row(&self, site: &str) -> Result<()> {
+        self.forget_plugin_settings(site)?;
         self.delete(|change| {
             change.execute("DELETE FROM logins WHERE site = ?1", [site])?;
             answers::forget_answers(change, Some(site))?;

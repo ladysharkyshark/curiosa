@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::{Library, LibraryError, Result};
+use super::{Library, Result};
+use crate::SettingValues;
 
 /// What someone chose, and what stays the same from one start to the next.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,6 +27,15 @@ pub struct Settings {
     pub downloads_at_once: usize,
     /// The IDs of sites that are turned off.
     pub sites_off: Vec<String>,
+    /// What someone changed in the settings of plugins, by the ID of the site. Use
+    /// [`Core::change_plugin_setting`](crate::Core::change_plugin_setting), which checks the values.
+    pub plugins: BTreeMap<String, SettingValues>,
+    /// The IDs of sites that are told what someone watches. Ask
+    /// [`Core::sends_watched`](crate::Core::sends_watched) whether to do it.
+    pub send_watched: Vec<String>,
+    /// The IDs of sites that are told what someone likes. Ask
+    /// [`Core::sends_favourites`](crate::Core::sends_favourites) whether to do it.
+    pub send_favourites: Vec<String>,
     /// For what only one of the apps has.
     pub other: BTreeMap<String, String>,
 }
@@ -41,6 +51,9 @@ impl Default for Settings {
             download_height: None,
             downloads_at_once: 2,
             sites_off: vec![],
+            plugins: BTreeMap::new(),
+            send_watched: vec![],
+            send_favourites: vec![],
             other: BTreeMap::new(),
         }
     }
@@ -58,14 +71,37 @@ impl Library {
         let mut settings = state.settings.clone();
         change(&mut settings);
         if !state.incognito && settings != state.settings {
-            let json = serde_json::to_string(&settings)
-                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
-            let sql = "INSERT OR REPLACE INTO settings (key, json) VALUES (1, ?1)";
-            state.db.execute(sql, [json]).map_err(LibraryError::from)?;
+            save(&state.db, &settings)?;
         }
         state.settings = settings;
         Ok(())
     }
+
+    /// Forgets the settings of a plugin, also while it is incognito. The next plugin with this ID can
+    /// be from someone else, and must not get the address of a server.
+    pub(super) fn forget_plugin_settings(&self, site: &str) -> Result<()> {
+        let mut state = self.lock();
+        let forget = |settings: &mut Settings| {
+            settings.plugins.remove(site);
+            settings.send_watched.retain(|other| other != site);
+            settings.send_favourites.retain(|other| other != site);
+        };
+        let before = load(&state.db)?;
+        let mut saved = before.clone();
+        forget(&mut saved);
+        if saved != before {
+            save(&state.db, &saved)?;
+        }
+        forget(&mut state.settings);
+        Ok(())
+    }
+}
+
+fn save(db: &Connection, settings: &Settings) -> Result<()> {
+    let json = serde_json::to_string(settings)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+    db.execute("INSERT OR REPLACE INTO settings (key, json) VALUES (1, ?1)", [json])?;
+    Ok(())
 }
 
 pub fn load(db: &Connection) -> Result<Settings> {
