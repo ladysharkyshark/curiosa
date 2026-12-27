@@ -67,6 +67,8 @@ fn choice(streams: &[Stream], index: usize) -> QualityChoice {
     let stream = &streams[index];
     let mut name = match stream.quality {
         Quality::Adaptive => "Automatic".to_owned(),
+        // Some sites don't know it for every video.
+        Quality::Height(0) => "Original".to_owned(),
         Quality::Height(height) => format!("{height}p"),
     };
     if streams.iter().filter(|other| other.quality == stream.quality).count() > 1 {

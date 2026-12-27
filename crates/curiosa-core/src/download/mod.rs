@@ -3,6 +3,7 @@
 mod hls;
 mod job;
 mod join;
+mod kind;
 mod tags;
 
 use std::collections::HashMap;

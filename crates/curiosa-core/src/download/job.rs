@@ -1,7 +1,7 @@
 //! One download, from the site to the finished file.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -12,6 +12,7 @@ use url::Url;
 
 use super::hls::{self, HlsError, Part, Parts, Playlist, Variant};
 use super::join::{self, JoinError};
+use super::kind::{self, Kind};
 use super::{delete, tags, unfinished};
 use crate::http::MAX_BODY;
 use crate::library::{Job, Saved, SavedFile};
@@ -332,13 +333,11 @@ impl Running {
             file.write_all(&piece?)?;
             received = file.stream_position()?;
             self.files(1)[0].bytes = received;
-            if !checked && received >= 8 {
+            if !checked && received >= kind::START as u64 {
                 // Some servers answer with a page that says what is wrong.
-                let mut first = [0; 8];
-                file.rewind()?;
-                file.read_exact(&mut first)?;
+                let kind = Kind::of_file(&mut file)?;
                 file.seek(SeekFrom::End(0))?;
-                if &first[4..] != b"ftyp" {
+                if kind.is_none() {
                     file.set_len(0)?;
                     self.files(1)[0] = SavedFile::default();
                     return Err(JobError::NoVideo);
@@ -439,7 +438,7 @@ impl Running {
         // Dropping this stops the work below.
         let stop = Stop(Arc::default());
         let stopped = stop.0.clone();
-        let work = tokio::task::spawn_blocking(move || -> Result<PathBuf, JobError> {
+        let work = tokio::task::spawn_blocking(move || -> Result<(PathBuf, Kind), JobError> {
             let [_, _, joined] = &paths;
             let file = if saved.hls {
                 // Not into the file of an earlier try that has not noticed yet that it is over.
@@ -449,22 +448,26 @@ impl Running {
             } else {
                 &paths[0]
             };
-            if let Err(error) = tags::write(file, &video, picture) {
+            let kind = Kind::of_file(&mut File::open(file)?)?.ok_or(JobError::NoVideo)?;
+            if kind.has_tags()
+                && let Err(error) = tags::write(file, &video, picture)
+            {
                 // The video is fine without.
                 log::warn!("could not write the title into a file: {error}");
             }
             File::open(file)?.sync_all()?;
-            Ok(file.clone())
+            Ok((file.clone(), kind))
         });
-        let done = work.await.map_err(std::io::Error::other)??;
+        let (done, kind) = work.await.map_err(std::io::Error::other)??;
 
-        let mut target = self.job.file.clone();
+        // Until now, nobody knew what kind of file it is.
+        let mut target = self.job.file.with_extension(kind.extension());
         let mut number = 1;
         // Someone may have put another file there.
         while target.exists() {
             number += 1;
             let name = self.job.file.file_stem().unwrap_or_default().to_string_lossy();
-            target.set_file_name(format!("{name} ({number}).mp4"));
+            target.set_file_name(format!("{name} ({number}).{}", kind.extension()));
         }
         std::fs::rename(done, &target)?;
         for part in unfinished(&self.job.file) {

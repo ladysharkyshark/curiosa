@@ -124,7 +124,11 @@ impl Library {
                     ),
                     _ => DownloadState::Done,
                 },
-                height: row.get::<_, Option<u32>>("file_height")?.or(saved.map(|s| s.height)),
+                height: row
+                    .get::<_, Option<u32>>("file_height")?
+                    .or(saved.map(|s| s.height))
+                    // The site didn't say it.
+                    .filter(|height| *height > 0),
                 size: row.get::<_, Option<i64>>("size")?.and_then(|size| size.try_into().ok()),
             })
         })?;

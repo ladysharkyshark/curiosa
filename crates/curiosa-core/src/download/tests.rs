@@ -19,6 +19,9 @@ const DATA: &[(&str, &[u8])] = data!(
 );
 const FILE: &[u8] = include_bytes!("testdata/file.mp4");
 
+/// Only the start of one, because we don't look further.
+const MATROSKA: &[u8] = b"\x1a\x45\xdf\xa3\x8b\x42\x82\x88matroska";
+
 const TS: &str = "#EXTM3U\n#EXTINF:1,\nts0.ts\n#EXTINF:1,\nts1.ts\n#EXTINF:1,\nts2.ts\n";
 const AV1: &str = "#EXTM3U\n#EXT-X-MAP:URI=\"av1-init.mp4\"\n#EXTINF:1,\nav1-0.m4s\n\
                    #EXTINF:1,\nav1-1.m4s\n#EXTINF:1,\nav1-2.m4s\n";
@@ -133,6 +136,7 @@ impl Site for Fake {
                 "av1.m3u8" => AV1.as_bytes(),
                 "sound.m3u8" => SOUND.as_bytes(),
                 "main.m3u8" => MAIN.as_bytes(),
+                "file.mkv" => MATROSKA,
                 "page.mp4" => b"<html>This video cannot be shown</html>",
                 name => match DATA.iter().find(|(other, _)| *other == name) {
                     Some((_, data)) => data,
@@ -282,6 +286,17 @@ async fn downloads_a_file() {
     assert!(done.file.ends_with("Video a 1 [a 1] (2).mp4"));
     test.core.remove_download(id, true).unwrap();
     assert!(!done.file.exists());
+}
+
+#[tokio::test(start_paused = true)]
+async fn keeps_other_kinds_of_files_as_they_are() {
+    let test = Test::new(Fake::new(vec![stream("file.mkv", Protocol::File, Quality::Height(0))]));
+    let done = test.until_done(test.add("1")).await;
+    assert_eq!(test.files(), ["Video 1 [1].mkv"]);
+    assert_eq!(std::fs::read(&done.file).unwrap(), MATROSKA);
+    // The site doesn't know the height.
+    assert_eq!(done.height, None);
+    assert_eq!(test.core.library().downloaded(&done.video).unwrap(), Some(done.file));
 }
 
 #[tokio::test(start_paused = true)]

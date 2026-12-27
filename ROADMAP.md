@@ -226,6 +226,8 @@ missing, or not tried:
 - The app plays the finished file instead of the site's streams, also without network.
 - `transmux` makes one ordinary MP4 file out of the parts of HLS, with separate sound if there is some,
   and `mp4ameta` writes the tags. Every picture stays the same. Encrypted HLS doesn't work.
+- Files that aren't MP4, such as Matroska or AVI, stay exactly as they are, with the ending that fits.
+  Tags are only written into MP4.
 - Each try asks the site for the video again, so expired addresses don't matter. Unfinished files are
   hidden, next to where the finished one will be.
 - `cargo run -p curiosa-core --example download -- PLUGINS FOLDER [HEIGHT]` downloads a video from every
