@@ -57,6 +57,6 @@ done
 echo "What the app measured:"
 adb logcat -d -v raw -s Measured:I
 if ((result)); then
-    adb logcat -d -b main -b crash -v time '*:E' | tail -n 200
+    adb logcat -d -b main -b crash -v time AndroidRuntime:E DEBUG:F TestRunner:E '*:S' | tail -n 200
 fi
 exit "$result"

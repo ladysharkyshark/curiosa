@@ -18,6 +18,8 @@ export CFLAGS_${name}=--target=$target$api
 export CXXFLAGS_${name}=--target=$target$api
 # For the headers of C libraries. NDK 30 refuses to work without a version.
 export BINDGEN_EXTRA_CLANG_ARGS_${name}=--target=$target$api
+# Android has no C++ library for apps, so BoringSSL's becomes part of ours. Otherwise the app can't load it.
+export BORING_BSSL_RUST_CPPLIB_${name}=static:-bundle=c++
 export AR_${name}=$bin/llvm-ar
 export CARGO_TARGET_${name^^}_LINKER=$bin/$target$api-clang
 command=$1

@@ -101,6 +101,9 @@ class Measurements(private val app: CuriosaApp) {
                         throw error
                     } catch (error: Exception) {
                         listOf("PROBLEM: $error")
+                    } catch (error: LinkageError) {
+                        // The core could not be loaded.
+                        listOf("PROBLEM: $error")
                     }
                 lines.forEach(::add)
                 add("memory: ${memory()} MB")
