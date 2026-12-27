@@ -10,22 +10,37 @@ use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, sleep_until};
 
 use crate::core::log_problem;
-use crate::types::{Block, Error, RequestError, Timestamp};
-use crate::{CallError, Core, LibraryError, SiteCreator};
+use crate::types::{Block, Error, Features, RequestError, Timestamp};
+use crate::{CallError, Core, LibraryError, Site, SiteCreator};
 
 /// Between two creators of the same site. PornHub refused everything after some dozens of them at
 /// once.
 const PAUSE: Duration = Duration::from_secs(10);
+/// The same, if the site has a list of the new videos of everyone. Then nobody waits for these checks.
+const LONG_PAUSE: Duration = Duration::from_secs(60);
+/// How often to check a creator whose videos are in that list, in case that it misses some.
+const RARELY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// How many pages of that list to read, if a lot is new.
+const FEED_PAGES: usize = 3;
 /// How long a site is left alone after someone opened something on it.
 const QUIET: Duration = Duration::from_secs(5);
 
-/// What [`Core::check_subscriptions`] found for one creator.
+/// What [`Core::check_subscriptions`] found with one look.
 #[derive(Debug)]
 pub struct Checked {
-    /// Who.
-    pub creator: SiteCreator,
-    /// How many of their videos are new.
+    /// The ID of the site.
+    pub site: String,
+    /// Who, unless it was the site's list of the new videos of everyone.
+    pub creator: Option<SiteCreator>,
+    /// How many videos are new.
     pub result: Result<u32, CallError>,
+}
+
+/// What to look at next.
+enum Next {
+    /// The site's list of the new videos of everyone.
+    Feed,
+    Creator(SiteCreator),
 }
 
 /// When a site was asked for something.
@@ -78,9 +93,18 @@ fn is_about_one_creator(error: &CallError) -> bool {
     )
 }
 
+/// Whether the creators of the site can still be checked one by one after its list of new videos
+/// failed. Their pages also work without a login.
+fn is_about_one_list(error: &CallError) -> bool {
+    is_about_one_creator(error) || matches!(error, CallError::LoginExpired)
+}
+
 impl Core {
     /// Looks for new videos of the creators that were not checked for this long, and returns what it
     /// finds one by one. It is saved right away.
+    ///
+    /// If someone is logged in to a site that has a list of the new videos of everyone they follow, it
+    /// reads that instead, and only checks the creators in it once a week.
     ///
     /// This takes long, because it only asks each site once in some seconds, and what someone opens
     /// goes first. Dropping it stops it. If a site is being checked already, that check goes on with
@@ -109,7 +133,11 @@ impl Core {
                     return None;
                 }
                 let checked = core.check_next(&site, &mut last).await?;
-                let stop = checked.result.as_ref().is_err_and(|error| !is_about_one_creator(error));
+                let goes_on = match checked.creator {
+                    Some(_) => is_about_one_creator,
+                    None => is_about_one_list,
+                };
+                let stop = checked.result.as_ref().is_err_and(|error| !goes_on(error));
                 Some((checked, (core, site, last, stop)))
             })))
         });
@@ -125,17 +153,31 @@ impl Core {
         let (library, pace) = (self.library(), self.0.paces.get(site));
         loop {
             // Without waiting, if there is nothing to do.
-            self.next_creator(site)?;
+            let pause = match self.next_check(site)? {
+                Next::Creator(_) if self.has_feed(site) => LONG_PAUSE,
+                _ => PAUSE,
+            };
             loop {
                 let opened = lock(&pace.opened).map(|time| time + QUIET);
-                let start = opened.max(last.map(|time| time + PAUSE));
+                let start = opened.max(last.map(|time| time + pause));
                 match start.filter(|start| *start > Instant::now()) {
                     Some(start) => sleep_until(start).await,
                     None => break,
                 }
             }
             // Much can have changed in the meantime.
-            let creator = self.next_creator(site)?;
+            let creator = match self.next_check(site)? {
+                Next::Creator(creator) => creator,
+                Next::Feed => {
+                    let result = self.read_feed(site).await;
+                    **last = Some(Instant::now());
+                    if result.as_ref().is_err_and(|e| is_about_one_list(e) || is_refusal(e)) {
+                        log_problem(library.feed_failed(site));
+                    }
+                    let result = result.transpose()?;
+                    return Some(Checked { site: site.into(), creator: None, result });
+                }
+            };
             let id = creator.item.id.clone();
             let page =
                 self.ask(site, |site| async move { site.creator_videos(id, None).await }).await;
@@ -168,19 +210,67 @@ impl Core {
                     Err(error)
                 }
             };
-            return Some(Checked { creator, result });
+            return Some(Checked { site: site.into(), creator: Some(creator), result });
         }
     }
 
-    fn next_creator(&self, site: &str) -> Option<SiteCreator> {
+    /// Reads a site's list of new videos, as far as it is new. Returns `None` if it can't be saved.
+    async fn read_feed(&self, site: &str) -> Result<Option<u32>, CallError> {
+        let (library, mut videos, mut cursor) = (self.library(), Vec::new(), None);
+        for number in 0..FEED_PAGES {
+            if number > 0 {
+                tokio::time::sleep(PAUSE).await;
+            }
+            let page = self.ask(site, |site| async move { site.new_videos(cursor).await }).await?;
+            videos.extend(page.items);
+            cursor = page.next;
+            if cursor.is_none() || library.feed_is_complete(site, &videos).unwrap_or(true) {
+                break;
+            }
+        }
+        // This doesn't end a break, because the site can still refuse the pages of creators.
+        let new = library.feed_read(site, &videos);
+        Ok(new.inspect_err(|error| log::warn!("could not save a check: {error}")).ok())
+    }
+
+    /// Whether a site has a list of the new videos of everyone that someone follows there.
+    fn has_feed(&self, site: &str) -> bool {
+        let has = |site: Arc<dyn Site>| site.info().features.contains(Features::NEW_VIDEOS);
+        self.site(site).is_some_and(has) && self.is_logged_in(site)
+    }
+
+    fn next_check(&self, site: &str) -> Option<Next> {
         let library = self.library();
         let before = *lock(&self.0.paces.get(site).before);
         let off = library.incognito() || library.settings().sites_off.iter().any(|off| off == site);
         // Its plugin can be gone since the check began.
-        if off || self.has_break(site) || self.site(site).is_none() {
+        if off || self.site(site).is_none() {
             return None;
         }
-        library.unchecked(site, before).unwrap_or_else(|error| {
+        let next = || {
+            // Nobody to look for.
+            let Some(_) = library.unchecked(site, Timestamp::MAX, Timestamp::MAX)? else {
+                return Ok(None);
+            };
+            let mut before_in_feed = before;
+            if self.has_feed(site) {
+                let (tried, worked) = library.feed_tried(site)?.unzip();
+                // PornHub refused the pages of creators while others still worked. So a break only
+                // holds for the list if that was refused too.
+                let free = worked != Some(false) || !self.has_break(site);
+                if free && tried.is_none_or(|tried| tried <= before) {
+                    return Ok(Some(Next::Feed));
+                }
+                if worked == Some(true) {
+                    before_in_feed = before.min(library.now().saturating_sub(RARELY.as_secs()));
+                }
+            }
+            if self.has_break(site) {
+                return Ok(None);
+            }
+            Ok(library.unchecked(site, before, before_in_feed)?.map(Next::Creator))
+        };
+        next().unwrap_or_else(|error: LibraryError| {
             log::warn!("could not read the subscriptions: {error}");
             None
         })

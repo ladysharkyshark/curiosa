@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::checks::Paces;
@@ -10,7 +11,7 @@ use crate::plugins::Loaded;
 use crate::repo::OWN_KEY;
 use crate::types::{CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
 use crate::{
-    Answer, Browser, CallError, Library, LibraryError, PluginError, Search, Setup, Site,
+    Answer, Browser, CallError, Cookies, Library, LibraryError, PluginError, Search, Setup, Site,
     SiteCreator, SiteVideo,
 };
 
@@ -27,6 +28,8 @@ pub(crate) struct Inner {
     pub(crate) library: Library,
     pub(crate) downloads: Downloads,
     pub(crate) paces: Paces,
+    /// Those of the sites that someone is logged in to, by ID.
+    pub(crate) cookies: Mutex<HashMap<String, Cookies>>,
 }
 
 /// Why nothing can work.
@@ -61,7 +64,7 @@ impl Core {
 
     fn new(loaded: Loaded, library: Library) -> Self {
         let (downloads, paces) = (Downloads::default(), Paces::default());
-        Self(Arc::new(Inner { loaded, library, downloads, paces }))
+        Self(Arc::new(Inner { loaded, library, downloads, paces, cookies: Mutex::default() }))
     }
 
     /// History, subscriptions, playlists and settings.

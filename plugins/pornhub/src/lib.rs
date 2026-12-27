@@ -21,7 +21,7 @@ impl Plugin for PornHub {
         Info {
             id: "pornhub".into(),
             name: "PornHub".into(),
-            version: 1,
+            version: 2,
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],
@@ -34,7 +34,8 @@ impl Plugin for PornHub {
                 | Features::UPLOADED_AFTER
                 | Features::ACCOUNT
                 | Features::FAVOURITES
-                | Features::SUBSCRIPTIONS,
+                | Features::SUBSCRIPTIONS
+                | Features::NEW_VIDEOS,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -118,6 +119,10 @@ impl Plugin for PornHub {
 
     async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
         account::subscriptions(cursor).await
+    }
+
+    async fn new_videos(cursor: Option<String>) -> Result<VideoPage> {
+        account::new_videos(page_number(cursor)?).await
     }
 
     async fn comments(video: String, _: Option<String>) -> Result<CommentPage> {

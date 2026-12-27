@@ -1,12 +1,12 @@
 //! Logins. Someone logs in with their browser, and the app copies the cookies.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use crate::core::log_problem;
 use crate::hosts::Hosts;
 use crate::library::Login;
-use crate::types::{Account, CreatorPage, Error};
+use crate::types::{Account, CreatorPage, Error, VideoPage};
 use crate::{
     Answer, CallError, Cookie, Cookies, Core, Engine, Library, LibraryError, Site, SiteCreator,
 };
@@ -171,6 +171,11 @@ impl Core {
         self.call_logged_in(site, |site| async move { site.subscriptions(cursor).await })
     }
 
+    /// The videos of all those creators together, the newest first.
+    pub fn new_videos(&self, site: &str, cursor: Option<String>) -> Answer<'static, VideoPage> {
+        self.call_logged_in(site, |site| async move { site.new_videos(cursor).await })
+    }
+
     /// Follows everyone in the library that someone follows on a site. This can take a while, and only
     /// fails if nothing at all can be copied.
     pub fn copy_subscriptions(&self, site: &str) -> Answer<'static, Copied, LoginError> {
@@ -193,7 +198,7 @@ impl Core {
                 let creators = page.items.into_iter();
                 let creators: Vec<_> =
                     creators.map(|item| SiteCreator { site: site.clone(), item }).collect();
-                copied.new += core.library().subscribe_all(&creators)?;
+                copied.new += core.library().subscribe_from_account(&creators)?;
                 if page.next.is_none() || page.next == cursor {
                     break;
                 }
@@ -209,7 +214,14 @@ impl Core {
             log::warn!("could not read the login: {error}");
             None
         })?;
-        let cookies = Cookies::of(&login, engine);
+        let cookies = {
+            let mut kept = self.0.cookies.lock().unwrap_or_else(PoisonError::into_inner);
+            let cookies = kept.entry(site.into()).or_default();
+            if !cookies.go_on_with(&login, engine) {
+                *cookies = Cookies::of(&login, engine);
+            }
+            cookies.clone()
+        };
         let site = self.site(site)?.logged_in(cookies.clone())?;
         Some(LoggedIn { site, login, cookies, library: self.library().clone() })
     }

@@ -182,6 +182,20 @@ async fn main() -> Result<()> {
     if !core.is_logged_in(id) {
         return Err("no login".into());
     }
+    // First, because PornHub refused creators while other pages still worked.
+    if has(Features::NEW_VIDEOS) {
+        let new = slow.step("new_videos", || core.new_videos(id, None), videos).await?;
+        if let Some(item) = new.items.into_iter().find(|item| item.creator.is_some()) {
+            let creator = item.creator.map(|creator| creator.id).unwrap_or_default();
+            let call = || core.creator_videos(id, creator.clone(), None);
+            slow.step("a creator in it", call, videos).await?;
+            let call = || core.video(id, item.id.clone());
+            slow.step("a video in it", call, |video| {
+                format!("streams: {}", video.media.as_ref().is_ok_and(|m| !m.streams.is_empty()))
+            })
+            .await?;
+        }
+    }
 
     let mut favourite = None;
     if has(Features::FAVOURITES) {

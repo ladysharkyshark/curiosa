@@ -322,6 +322,54 @@ fn only_later_videos_are_new() {
 }
 
 #[test]
+fn finds_new_videos_of_everyone_in_one_list() {
+    let (library, time) = library();
+    let by =
+        |id: &str, creator| VideoItem { creator: Some(site_creator(creator).item), ..item(id) };
+    let read = |videos: &[VideoItem]| {
+        time.fetch_add(HOUR, Relaxed);
+        library.feed_read("a", videos).unwrap()
+    };
+    library.subscribe_from_account(&[site_creator("x"), site_creator("y")]).unwrap();
+    library.checked(&site_creator("x"), &[item("x1")]).unwrap();
+    // The first time, nothing is new, and one page is enough.
+    let first = [by("x2", "x"), by("z1", "z"), by("y1", "y")];
+    assert!(library.feed_is_complete("a", &first).unwrap());
+    assert_eq!(read(&first), 0);
+    assert!(!library.feed_is_complete("a", &[by("x4", "x"), by("x3", "x")]).unwrap());
+    // y wasn't checked itself yet, and nobody follows z here. What comes last is older.
+    let second = [by("x3", "x"), by("y2", "y"), by("z2", "z"), by("x2", "x"), by("x0", "x")];
+    assert!(library.feed_is_complete("a", &second).unwrap());
+    assert_eq!(read(&second), 1);
+    assert_eq!(read(&second), 0);
+    assert_eq!(new_videos(&library, None), [("x3".to_owned(), true)]);
+    assert_eq!(library.checked(&site_creator("x"), &[item("x3"), item("x2")]).unwrap(), 0);
+}
+
+#[test]
+fn checks_creators_rarely_if_the_list_has_them() {
+    let (library, time) = library();
+    library.subscribe_from_account(&[site_creator("x")]).unwrap();
+    library.subscribe(&site_creator("y")).unwrap();
+    for creator in ["x", "y"] {
+        library.checked(&site_creator(creator), &[item(creator)]).unwrap();
+    }
+    time.fetch_add(HOUR, Relaxed);
+    let due = || {
+        let next = library.unchecked("a", library.now(), 0).unwrap();
+        next.map(|creator| creator.item.id)
+    };
+    assert_eq!(due().as_deref(), Some("y"));
+    library.tried(&site_creator("y")).unwrap();
+    // The list should have had this one.
+    library.checked(&site_creator("x"), &[item("missed"), item("x")]).unwrap();
+    library.tried(&site_creator("x")).unwrap();
+    time.fetch_add(HOUR, Relaxed);
+    library.tried(&site_creator("y")).unwrap();
+    assert_eq!(library.unchecked("a", library.now() - 1, 0).unwrap(), Some(site_creator("x")));
+}
+
+#[test]
 fn two_creators_can_have_the_same_video() {
     let (library, time) = library();
     for creator in ["x", "y"] {

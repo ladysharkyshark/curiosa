@@ -15,6 +15,8 @@ use curiosa_core::{
 #[derive(Default)]
 struct Fake {
     session: Mutex<u32>,
+    /// How often its other cookie came back.
+    returned: Mutex<u32>,
 }
 
 impl Fetch for Fake {
@@ -28,6 +30,7 @@ impl Fetch for Fake {
             let fine = request.cookies.engine() == Engine::Firefox
                 && sent.contains("user=7")
                 && sent.contains(&format!("session={session}"));
+            *self.returned.lock().unwrap() += u32::from(sent.contains("section=2"));
             if fine {
                 *session += 1;
                 let cookie = format!("session={session}; Path=/; Domain=example.com; Secure");
@@ -72,7 +75,7 @@ async fn core(library: Library) -> (Core, Arc<Fake>) {
 async fn keeps_a_login_that_the_site_accepts() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("library.db");
-    let (core, _) = core(Library::open(&file).unwrap()).await;
+    let (core, site) = core(Library::open(&file).unwrap()).await;
     assert!(matches!(core.site_subscriptions("test", None).await, Err(CallError::LoggedOut)));
     let wrong = vec![cookie("user", "7", "example.com"), cookie("session", "9", "example.com")];
     assert!(matches!(
@@ -95,6 +98,8 @@ async fn keeps_a_login_that_the_site_accepts() {
     for _ in 0..3 {
         assert_eq!(core.account("test").await.unwrap(), account);
     }
+    // A browser would send the site's other cookies too. The app starts with those of the login.
+    assert_eq!(*site.returned.lock().unwrap(), 2);
     assert!(!core.library().export().unwrap().contains("session"));
 
     let copied = core.copy_subscriptions("test").await.unwrap();

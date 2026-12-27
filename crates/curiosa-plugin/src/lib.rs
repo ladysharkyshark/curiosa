@@ -174,6 +174,13 @@ pub trait Plugin {
     fn subscriptions(cursor: Option<String>) -> impl Future<Output = Result<CreatorPage>> {
         unsupported(cursor)
     }
+
+    /// The videos of all those creators together, the newest first. With it, the app rarely has to ask
+    /// for each of them. So every video needs its creator, with the ID that
+    /// [`subscriptions`](Self::subscriptions) returns.
+    fn new_videos(cursor: Option<String>) -> impl Future<Output = Result<VideoPage>> {
+        unsupported(cursor)
+    }
 }
 
 async fn unsupported<T>(_: impl Sized) -> Result<T> {
@@ -306,6 +313,11 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
     async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
         start::<P>();
         P::subscriptions(cursor).await
+    }
+
+    async fn new_videos(cursor: Option<String>) -> Result<VideoPage> {
+        start::<P>();
+        P::new_videos(cursor).await
     }
 }
 

@@ -41,6 +41,10 @@ impl Library {
             let sql = "INSERT OR REPLACE INTO logins (site, name, premium, engine, cookies)
                        VALUES (?1, ?2, ?3, ?4, ?5)";
             let Login { site, account } = login;
+            // Another account follows others.
+            let other = "DELETE FROM feeds WHERE site = ?1
+                         AND NOT EXISTS (SELECT 1 FROM logins WHERE site = ?1 AND name = ?2)";
+            change.execute(other, [site, &account.name])?;
             change.execute(
                 sql,
                 params![

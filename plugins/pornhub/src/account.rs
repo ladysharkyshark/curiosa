@@ -6,7 +6,8 @@ use scraper::{ElementRef, Html};
 use crate::list::{all, creator_id, first, ids, shape, text, videos};
 use crate::{SITE, refused};
 
-/// A page that every account has, for finding out whose it is.
+/// The new videos of everyone that someone follows. Every account has this page, so it is also for
+/// finding out whose it is.
 const START: &str = "/subscriptions";
 
 /// The lists of who someone follows: the last part of the address, and what it has. The first also
@@ -107,6 +108,13 @@ pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
         (list + 1 < FOLLOWED.len()).then(|| format!("{user}:{}:1", list + 1))
     };
     Ok(CreatorPage { items, next, missing })
+}
+
+pub async fn new_videos(number: u32) -> Result<VideoPage> {
+    let end = if number == 1 { String::new() } else { format!("?page={number}") };
+    let (page, _) = own_page(&format!("{START}{end}")).await?;
+    let (items, more) = videos(&page, "ul#subscriptionsVideosSection", now())?;
+    Ok(VideoPage { items, next: more.then(|| (number + 1).to_string()) })
 }
 
 /// Some lists have a button that loads more, which knows the last page.

@@ -93,6 +93,7 @@ enum List {
     Search,
     Creator,
     Favourites,
+    NewVideos,
 }
 
 struct Site {
@@ -124,6 +125,7 @@ impl Site {
             (List::Search, Features::SEARCH),
             (List::Creator, Features::CREATORS),
             (List::Favourites, Features::FAVOURITES),
+            (List::NewVideos, Features::NEW_VIDEOS),
         ];
         lists.into_iter().filter(|(_, feature)| self.has(*feature)).map(|(list, _)| list)
     }
@@ -134,6 +136,7 @@ impl Site {
             List::Search => self.plugin.search(query("a"), cursor).await,
             List::Creator => self.plugin.creator_videos(self.creator.0.clone(), cursor).await,
             List::Favourites => self.with_login("1").favourites(cursor).await,
+            List::NewVideos => self.with_login("1").new_videos(cursor).await,
         }
     }
 
@@ -162,6 +165,9 @@ impl Site {
         if self.has(Features::SUBSCRIPTIONS) {
             results.push(("subscriptions", plugin.subscriptions(None).await.map(drop)));
         }
+        if self.has(Features::NEW_VIDEOS) {
+            results.push(("new_videos", plugin.new_videos(None).await.map(drop)));
+        }
         results
     }
 
@@ -175,7 +181,7 @@ impl Site {
                 List::Search => "search",
                 List::Creator => "creator_videos",
                 // Below, with the rest of the account.
-                List::Favourites => continue,
+                List::Favourites | List::NewVideos => continue,
             };
             results.push((name, self.list(list, None).await.map(drop)));
         }
@@ -299,7 +305,10 @@ async fn describes_itself() {
         assert_eq!(filters.len(), info.filters.len());
         assert!(info.filters.iter().all(|filter| !filter.options.is_empty()));
         // The app can only tell whether a login works by asking who it is.
-        let needs = Features::FAVOURITES | Features::SUBSCRIPTIONS | Features::NEEDS_ACCOUNT;
+        let needs = Features::FAVOURITES
+            | Features::SUBSCRIPTIONS
+            | Features::NEW_VIDEOS
+            | Features::NEEDS_ACCOUNT;
         assert!(site.has(Features::ACCOUNT) || !info.features.intersects(needs));
         assert!(site.requests().is_empty());
     }

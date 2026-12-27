@@ -92,6 +92,11 @@ pub trait Site: Send + Sync {
         unsupported(cursor)
     }
 
+    /// The videos of all those creators together, the newest first.
+    fn new_videos(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        unsupported(cursor)
+    }
+
     /// Downloads a thumbnail or avatar.
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
         Box::pin(async move { Err(RequestError::NotAllowed(url.into())) })
@@ -162,6 +167,10 @@ impl Site for Plugin {
 
     fn subscriptions(&self, cursor: Option<String>) -> Answer<'_, CreatorPage> {
         Box::pin(self.subscriptions(cursor))
+    }
+
+    fn new_videos(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(self.new_videos(cursor))
     }
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {

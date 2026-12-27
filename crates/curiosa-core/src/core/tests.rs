@@ -5,9 +5,9 @@ use futures_util::StreamExt;
 use tokio::time::Instant;
 
 use super::*;
-use crate::Checked;
 use crate::testing::item;
-use crate::types::{CreatorItem, Error, Features, Info, VideoItem};
+use crate::types::{Account, CreatorItem, Error, Features, Info, VideoItem};
+use crate::{Checked, Cookie, Engine};
 
 /// A site with one creator, whose videos can change.
 struct Fake {
@@ -17,11 +17,42 @@ struct Fake {
     /// What everyone gets instead of videos.
     error: Mutex<Option<Error>>,
     asked: Mutex<Vec<(String, Instant)>>,
+    /// The new videos of everyone, or why there are none.
+    feed: Mutex<Result<Vec<VideoItem>, Error>>,
 }
 
 fn creator() -> SiteCreator {
     let item = CreatorItem { id: "c".into(), name: "C".into(), avatar: None };
     SiteCreator { site: "fake".into(), item }
+}
+
+/// The same, for someone who is logged in.
+struct LoggedIn(Fake);
+
+impl Site for Arc<LoggedIn> {
+    fn info(&self) -> &Info {
+        self.0.info()
+    }
+
+    fn creator_videos(&self, id: String, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        self.0.creator_videos(id, cursor)
+    }
+
+    fn logged_in(&self, _: Cookies) -> Option<Arc<dyn Site>> {
+        Some(Arc::new(self.clone()))
+    }
+
+    fn account(&self) -> Answer<'_, Account> {
+        Box::pin(async { Ok(Account { name: "Ann".into(), premium: false }) })
+    }
+
+    fn new_videos(&self, _: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(async {
+            self.0.asked.lock().unwrap().push(("feed".into(), Instant::now()));
+            let items = self.0.feed.lock().unwrap().clone()?;
+            Ok(VideoPage { items, next: None })
+        })
+    }
 }
 
 impl Site for Fake {
@@ -85,14 +116,19 @@ fn fake_info() -> Info {
     }
 }
 
-fn core_with(info: Info) -> (Core, Arc<Fake>) {
-    let site = Arc::new(Fake {
+fn fake(info: Info) -> Fake {
+    Fake {
         info,
         videos: Mutex::default(),
         fails: Mutex::default(),
         error: Mutex::default(),
         asked: Mutex::default(),
-    });
+        feed: Mutex::new(Ok(vec![])),
+    }
+}
+
+fn core_with(info: Info) -> (Core, Arc<Fake>) {
+    let site = Arc::new(fake(info));
     (Core::with_sites(vec![site.clone()], Library::in_memory().unwrap()), site)
 }
 
@@ -134,7 +170,7 @@ async fn finds_new_videos_of_subscriptions() {
 
     *site.fails.lock().unwrap() = true;
     let checked = check(&core, Duration::ZERO).await;
-    assert!(checked[0].result.is_err() && checked[0].creator == creator());
+    assert!(checked[0].result.is_err() && checked[0].creator == Some(creator()));
     library.set_incognito(true).unwrap();
     let checked = core.check_subscriptions(Duration::ZERO);
     assert!(matches!(checked, Err(LibraryError::Incognito)));
@@ -190,6 +226,63 @@ async fn leaves_a_site_alone_that_refuses() {
     assert!(library.break_until("fake").unwrap().is_some());
     library.wait(HOUR);
     assert!(library.break_until("fake").unwrap().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn reads_one_list_instead_of_asking_for_everyone() {
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    let features = Features::CREATORS | Features::ACCOUNT | Features::NEW_VIDEOS;
+    let mut info = Info { features, ..fake_info() };
+    info.site_hosts = vec!["example.com".into()];
+    let site = Arc::new(LoggedIn(fake(info)));
+    let core = Core::with_sites(vec![Arc::new(site.clone())], Library::in_memory().unwrap());
+    let site = &site.0;
+    let cookie = Cookie {
+        name: "a".into(),
+        value: "1".into(),
+        domain: "example.com".into(),
+        host_only: false,
+        path: "/".into(),
+        expires: None,
+    };
+    // Without subscriptions, there is nothing to look for.
+    core.log_in("fake", vec![cookie], Engine::Firefox).await.unwrap();
+    assert!(check(&core, HOUR).await.is_empty());
+    let creators = ["a", "b"].map(|id| {
+        let mut creator = creator();
+        creator.item.id = id.into();
+        creator
+    });
+    core.library().subscribe_from_account(&creators).unwrap();
+    // The first time, everyone is asked once, with more time in between.
+    check(&core, HOUR).await;
+    let asked = std::mem::take(&mut *site.asked.lock().unwrap());
+    assert_eq!(asked.iter().map(|(id, _)| &**id).collect::<Vec<_>>(), ["feed", "a", "b"]);
+    assert_eq!((asked[2].1 - asked[1].1).as_secs(), 60);
+
+    let video = VideoItem { creator: Some(creators[0].item.clone()), ..item("1") };
+    *site.feed.lock().unwrap() = Ok(vec![video]);
+    core.library().wait(HOUR);
+    let checked = check(&core, HOUR).await;
+    assert!(matches!(checked[..], [Checked { creator: None, result: Ok(1), .. }]));
+    assert_eq!(site.asked(), ["feed"]);
+
+    // A week later. That creators are refused doesn't stop the list.
+    core.library().wait(HOUR * 24 * 8);
+    *site.error.lock().unwrap() = Some(Error::Request(RequestError::Status(403)));
+    check(&core, HOUR).await;
+    assert_eq!(site.asked(), ["feed", "a"]);
+    core.library().wait(Duration::from_secs(60 * 50));
+    check(&core, Duration::from_secs(60 * 30)).await;
+    assert_eq!(site.asked(), ["feed"]);
+    // But once that is refused too, nothing is asked during the break.
+    *site.feed.lock().unwrap() = Err(Error::Request(RequestError::Status(403)));
+    core.library().wait(HOUR);
+    check(&core, HOUR / 2).await;
+    assert_eq!(site.asked(), ["feed"]);
+    core.library().wait(HOUR / 2);
+    check(&core, Duration::ZERO).await;
+    assert!(site.asked().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

@@ -39,6 +39,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version3.sql"),
     include_str!("version4.sql"),
     include_str!("version5.sql"),
+    include_str!("version6.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.

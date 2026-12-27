@@ -39,6 +39,28 @@ It must never log names, titles, whole addresses or secrets.
 - The addresses of MP4 files contain the visitor's IP address. Never log, save or share them.
 - Neither showed a Cloudflare check.
 
+## Looking like a browser
+
+A login is sent with the TLS, HTTP/2 and headers of the kind of browser that it came from. On 2026-12-27
+the real Firefox 162.0.2 from nixpkgs was compared with `wreq-util` 0.2.1, which ends at Firefox 151 and
+says macOS by default. Besides the version and the system, two ciphers, two groups, the order of the
+headers, `Accept-Language` and the priority of HTTP/2 streams differed. `firefox.rs` in `curiosa-core` now
+has the values of the real one, and its tests compare them.
+
+To renew them for a newer Firefox:
+
+1. Write a small TLS server on this computer, with a certificate from a CA of your own. Let it save the
+   first record before the handshake, which has the ciphers and extensions, and then the HTTP/2 frames.
+2. Add the CA to an empty Firefox profile with `certutil` from `nixpkgs#nss.tools`, set
+   `network.dns.localDomains` to the name of the server, and open it with `firefox --headless`.
+3. Compare with what the app's client sends to the same server.
+
+Known differences that are left: every page looks as if someone typed its address, without a `Referer`, and
+pictures are asked for as Chrome. Chrome itself is still 149, and wasn't compared.
+
+While the app runs, the cookies that a site sets for someone who is logged in stay from call to call, as in
+a browser. Requests without a login start without any.
+
 ## PornHub
 
 - Thumbnail addresses expire, so the library keeps the pictures of its videos. The picture servers want a
@@ -48,9 +70,16 @@ It must never log names, titles, whole addresses or secrets.
   want a `User-Agent`, and otherwise answer 410. Which one answers is luck, so test HLS several times.
 - Who someone follows is in three lists: models, pornstars and channels.
 - Ordinary users have no single list of their videos, so the plugin says `Unsupported` for them.
-- It began to answer 403 to everything after the subscriptions had been checked 4 at a time, while a
-  browser on the same connection still worked. A rate limit is likely, but the copied login could also be the reason.
-  Since then `checks.rs` is slow and stops after a refusal. Pages of creators load again.
+- `/subscriptions` has the videos of everyone that the account follows, the newest first, 35 on a page, and
+  says how old each is. The plugin reads it as `new-videos`. So no request for each creator or video is
+  needed. Ages are rough, such as "Yesterday".
+- It answers 403 to the pages of creators, while videos and a browser on the same connection still work.
+  That began after the subscriptions had been checked 4 at a time, and came back with one check in 10
+  seconds. The cause isn't proven. The number of requests for pages of creators is likely, and how the
+  app looked, see below, may add to it.
+- So `checks.rs` reads `/subscriptions` first, up to 3 pages, until it finds a video that it knows. The
+  creators in it get a check of their own only once a week, one in a minute. After a refusal, it asks for
+  no creators for 1 to 24 hours. What someone opens by hand still goes out.
 
 ## xHamster
 

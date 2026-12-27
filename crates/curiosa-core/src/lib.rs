@@ -32,6 +32,7 @@ mod comments;
 mod core;
 mod download;
 mod feed;
+mod firefox;
 mod hosts;
 mod http;
 mod library;

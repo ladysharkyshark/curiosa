@@ -344,7 +344,7 @@ impl Plugin {
 
     /// The same site, but these cookies go with every request of its plugin.
     ///
-    /// Use it for one call, because the site can change them, and also adds its own.
+    /// The site can change them, and also adds its own.
     pub fn logged_in(&self, login: Cookies) -> Self {
         Self { login: Some(login), ..self.clone() }
     }
@@ -368,6 +368,14 @@ impl Plugin {
         self.needs(Features::SUBSCRIPTIONS)?;
         let mut page = call!(self, call_subscriptions, cursor)?;
         page.items.iter_mut().for_each(|creator| self.check_creator(creator));
+        Ok(page)
+    }
+
+    /// The videos of all those creators together, the newest first.
+    pub async fn new_videos(&self, cursor: Option<String>) -> Result<VideoPage, CallError> {
+        self.needs(Features::NEW_VIDEOS)?;
+        let mut page = call!(self, call_new_videos, cursor)?;
+        self.check_items(&mut page.items);
         Ok(page)
     }
 

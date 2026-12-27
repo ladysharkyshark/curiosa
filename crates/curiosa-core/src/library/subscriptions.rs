@@ -40,12 +40,13 @@ impl Library {
         self.write(|change, now| add(change, creator, now).map(drop))
     }
 
-    /// Follows several creators, and returns how many are new.
-    pub(crate) fn subscribe_all(&self, creators: &[SiteCreator]) -> Result<u32> {
+    /// Follows creators that someone follows on the site too, and returns how many are new.
+    pub(crate) fn subscribe_from_account(&self, creators: &[SiteCreator]) -> Result<u32> {
         self.write(|change, now| {
             let mut new = 0;
             for creator in creators {
                 new += u32::from(add(change, creator, now)?);
+                set_in_feed(change, &creator.site, &creator.item.id)?;
             }
             Ok(new)
         })
@@ -84,16 +85,25 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The creator of a site that was not checked for the longest, if that was before this time.
-    pub(crate) fn unchecked(&self, site: &str, before: Timestamp) -> Result<Option<SiteCreator>> {
+    /// The creator of a site that was not checked for the longest, if that was before this time. There
+    /// is another time for those whose videos are in the site's list of new ones.
+    pub(crate) fn unchecked(
+        &self,
+        site: &str,
+        before: Timestamp,
+        before_in_feed: Timestamp,
+    ) -> Result<Option<SiteCreator>> {
         let sql = "SELECT site, id, name, avatar FROM subscriptions
                    JOIN creators ON creators.key = creator
-                   WHERE site = ?1 AND (tried IS NULL OR tried <= ?2 OR tried > ?3)
+                   WHERE site = ?1 AND (tried IS NULL OR tried > ?4
+                       OR tried <= CASE WHEN in_feed THEN ?3 ELSE ?2 END)
                    ORDER BY tried LIMIT 1";
         let state = self.lock();
         let mut query = state.db.prepare_cached(sql)?;
         // The clock can have been wrong.
-        let values = params![site, millis(Duration::from_secs(before)), (state.clock)()];
+        let [before, before_in_feed] =
+            [before, before_in_feed].map(|time| millis(Duration::from_secs(time)));
+        let values = params![site, before, before_in_feed, (state.clock)()];
         Ok(query.query_row(values, read_creator).optional()?)
     }
 
@@ -139,14 +149,80 @@ impl Library {
                 let state = if index < end { NEW } else { OLD };
                 new += u32::from(state == NEW);
                 let video = SiteVideo { site: creator.site.clone(), item: item.clone() };
-                let video = put_video(change, &video)?;
-                let sql = "INSERT INTO subscription_videos (creator, video, rank, state)
-                           VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING";
-                let values = [key, video, now - index as i64, state];
-                change.prepare_cached(sql)?.execute(values)?;
+                add_video(change, key, &video, now - index as i64, state)?;
             }
-            let sql = "UPDATE subscriptions SET checked = ?2, tried = ?2 WHERE creator = ?1";
-            change.prepare_cached(sql)?.execute([key, now])?;
+            // The site's list of new videos should have had them first.
+            let sql = "UPDATE subscriptions SET checked = ?2, tried = ?2,
+                           in_feed = CASE WHEN ?3 > 0 THEN 0 ELSE in_feed END
+                       WHERE creator = ?1";
+            change.prepare_cached(sql)?.execute([key, now, new.into()])?;
+            Ok(new)
+        })
+    }
+
+    /// When we last tried to read a site's list of new videos, and whether that worked.
+    pub(crate) fn feed_tried(&self, site: &str) -> Result<Option<(Timestamp, bool)>> {
+        let sql = "SELECT tried, checked IS tried FROM feeds WHERE site = ?1 AND tried <= ?2";
+        let state = self.lock();
+        let mut query = state.db.prepare_cached(sql)?;
+        // The clock can have been wrong.
+        let row = query.query_row(params![site, (state.clock)()], |row| {
+            Ok((timestamp(row.get(0)?), row.get(1)?))
+        });
+        Ok(row.optional()?)
+    }
+
+    /// Remembers that a site's list of new videos could not be read.
+    pub(crate) fn feed_failed(&self, site: &str) -> Result<()> {
+        self.write(|change, now| {
+            let sql = "INSERT INTO feeds (site, tried) VALUES (?1, ?2)
+                       ON CONFLICT DO UPDATE SET tried = ?2";
+            change.execute(sql, params![site, now])?;
+            Ok(())
+        })
+    }
+
+    /// Whether these videos, the newest of a site's list, go back to one that we know, so that no page
+    /// is missing. The first time, one page is enough.
+    pub(crate) fn feed_is_complete(&self, site: &str, videos: &[VideoItem]) -> Result<bool> {
+        let state = self.lock();
+        Ok(!was_read(&state.db, site)? || known(&state.db, site, videos)?.contains(&true))
+    }
+
+    /// Takes a site's list of the new videos of everyone that someone follows there, the newest first,
+    /// and returns how many are new. Those of creators that nobody follows here are left out.
+    pub(crate) fn feed_read(&self, site: &str, videos: &[VideoItem]) -> Result<u32> {
+        self.write(|change, now| {
+            let known = known(change, site, videos)?;
+            // As for a single creator: what comes after the last one that we know is older.
+            let end = match was_read(change, site)? {
+                false => 0,
+                true => known.iter().rposition(|known| *known).unwrap_or(videos.len()),
+            };
+            let (mut new, mut others) = (0, 0);
+            for (index, item) in videos.iter().enumerate() {
+                let sql = "SELECT creators.key, checked IS NOT NULL FROM subscriptions
+                           JOIN creators ON creators.key = creator WHERE site = ?1 AND id = ?2";
+                let id = item.creator.as_ref().map(|creator| &creator.id);
+                let creator: Option<(i64, bool)> = change
+                    .prepare_cached(sql)?
+                    .query_row(params![site, id], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .optional()?;
+                let (Some((key, checked)), Some(id)) = (creator, id) else {
+                    others += 1;
+                    continue;
+                };
+                set_in_feed(change, site, id)?;
+                // Only what appears after a creator's first check is new.
+                let state = if index < end && checked { NEW } else { OLD };
+                let video = SiteVideo { site: site.into(), item: item.clone() };
+                if add_video(change, key, &video, now - index as i64, state)? && state == NEW {
+                    new += 1;
+                }
+            }
+            log::debug!("{site}: {others} of {} videos are of nobody followed here", videos.len());
+            let sql = "INSERT OR REPLACE INTO feeds (site, checked, tried) VALUES (?1, ?2, ?2)";
+            change.execute(sql, params![site, now])?;
             Ok(new)
         })
     }
@@ -200,6 +276,42 @@ pub fn see(change: &Connection, site: &str, id: &str) -> Result<()> {
     let sql = "UPDATE subscription_videos SET state = 2 WHERE state = 1
                AND video = (SELECT key FROM videos WHERE site = ?1 AND id = ?2)";
     change.prepare_cached(sql)?.execute([site, id])?;
+    Ok(())
+}
+
+/// Returns whether the creator didn't have it yet.
+fn add_video(
+    change: &Connection,
+    creator: i64,
+    video: &SiteVideo,
+    rank: i64,
+    state: i64,
+) -> Result<bool> {
+    let video = put_video(change, video)?;
+    let sql = "INSERT INTO subscription_videos (creator, video, rank, state)
+               VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING";
+    Ok(change.prepare_cached(sql)?.execute([creator, video, rank, state])? > 0)
+}
+
+/// Which of these videos some subscription has.
+fn known(db: &Connection, site: &str, videos: &[VideoItem]) -> Result<Vec<bool>> {
+    let sql = "SELECT 1 FROM subscription_videos JOIN videos ON videos.key = video
+               WHERE site = ?1 AND id = ?2";
+    let mut query = db.prepare_cached(sql)?;
+    let known = videos.iter().map(|item| query.exists([site, &item.id]));
+    Ok(known.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whether a site's list of new videos could be read before.
+fn was_read(db: &Connection, site: &str) -> Result<bool> {
+    let sql = "SELECT 1 FROM feeds WHERE site = ?1 AND checked IS NOT NULL";
+    Ok(db.prepare_cached(sql)?.exists([site])?)
+}
+
+fn set_in_feed(change: &Connection, site: &str, creator: &str) -> Result<()> {
+    let sql = "UPDATE subscriptions SET in_feed = 1
+               WHERE creator = (SELECT key FROM creators WHERE site = ?1 AND id = ?2)";
+    change.prepare_cached(sql)?.execute([site, creator])?;
     Ok(())
 }
 

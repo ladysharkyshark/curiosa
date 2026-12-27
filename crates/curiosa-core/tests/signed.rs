@@ -96,7 +96,7 @@ async fn refuses_another_plugin_than_the_index_names() {
 async fn refuses_plugins_for_another_interface() {
     let key = key(KeyAlgorithm::Ed25519);
     // The names of the interface are in the file as plain text.
-    let (now, before) = (b"@0.2.0", b"@0.1.0");
+    let (now, before) = (b"@0.3.0", b"@0.2.0");
     let mut old = WASM.clone();
     let places: Vec<_> =
         (0..old.len() - now.len()).filter(|at| old[*at..].starts_with(now)).collect();

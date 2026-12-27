@@ -7,11 +7,12 @@ use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use url::Url;
-use wreq::Client;
 use wreq::cookie::Jar;
 use wreq::redirect::Policy;
-use wreq_util::Emulation;
+use wreq::{Client, ClientBuilder};
+use wreq_util::{Platform, Profile};
 
+use crate::firefox::firefox;
 use crate::hosts::Hosts;
 use crate::types::{Header, Method, RequestError};
 
@@ -59,8 +60,9 @@ impl fmt::Debug for Cookie {
 
 /// The cookies of one call: those that a site sets, and those of someone's login.
 ///
-/// Every call starts with only the login, if there is one. xHamster, for one, remembers the section
-/// that someone visited last, and then redirects searches of everything to it.
+/// All clones share them. With a login, the core keeps them from call to call while the app runs, as a
+/// browser does. Everything else starts without any: xHamster, for one, remembers the section that
+/// someone visited last, and then redirects searches of everything to it.
 #[derive(Clone, Default)]
 pub struct Cookies {
     jar: Arc<Jar>,
@@ -97,6 +99,15 @@ impl Cookies {
         cookies
     }
 
+    /// Whether they still have all of this login, so that they can go on with it. Otherwise the site
+    /// deleted some of it, or someone logged in again.
+    pub(crate) fn go_on_with(&self, login: &[Cookie], engine: Engine) -> bool {
+        let has = |cookie: &Cookie| {
+            self.jar.get_all().any(|now| is(&now, cookie) && now.value() == cookie.value)
+        };
+        self.engine == engine && login.iter().all(has)
+    }
+
     /// The kind of browser that they are from.
     pub fn engine(&self) -> Engine {
         self.engine
@@ -125,13 +136,7 @@ impl Cookies {
     pub(crate) fn changes(&self, login: &[Cookie]) -> Vec<(Cookie, Cookie)> {
         let now: Vec<_> = self.jar.get_all().collect();
         let changed = |old: &Cookie| {
-            let new = now.iter().find(|new| {
-                let host = new.host().map(|host| host.to_string());
-                new.name() == old.name
-                    && host.as_ref() == Some(&old.domain)
-                    && new.domain().is_none() == old.host_only
-                    && new.path() == Some(&old.path)
-            })?;
+            let new = now.iter().find(|new| is(new, old))?;
             let expires = new.expires().and_then(|time| time.duration_since(UNIX_EPOCH).ok());
             let expires = expires.and_then(|time| time.as_secs().try_into().ok());
             let new = Cookie {
@@ -156,6 +161,14 @@ impl Cookies {
         self.jar.add(format!("{name}={value}; Path=/; Secure").as_str(), url.as_str());
         Ok(())
     }
+}
+
+/// Whether they are the same, apart from the value.
+fn is(new: &wreq::cookie::Cookie, old: &Cookie) -> bool {
+    new.name() == old.name
+        && new.host().map(|host| host.to_string()).as_ref() == Some(&old.domain)
+        && new.domain().is_none() == old.host_only
+        && new.path() == Some(&old.path)
 }
 
 impl fmt::Debug for Cookies {
@@ -243,18 +256,20 @@ pub struct Browser {
 impl Browser {
     /// Fails if the TLS library does.
     pub fn new() -> Result<Self, wreq::Error> {
-        let client = |emulation| {
-            Client::builder()
-                .emulation(emulation)
+        let client = |builder: ClientBuilder| {
+            builder
                 .redirect(Policy::none())
                 .https_only(true)
                 .connect_timeout(Duration::from_secs(10))
                 .read_timeout(Duration::from_secs(15))
                 .build()
         };
+        // Otherwise it says macOS, while the login comes from a browser on Linux.
+        let chromium = wreq_util::Emulation::builder();
+        let chromium = chromium.profile(Profile::Chrome149).platform(Platform::Linux).build();
         Ok(Self {
-            chromium: client(Emulation::Chrome149)?,
-            firefox: client(Emulation::Firefox151)?,
+            chromium: client(Client::builder().emulation(chromium))?,
+            firefox: client(Client::builder().emulation(firefox()))?,
         })
     }
 
@@ -411,6 +426,21 @@ mod tests {
         let changes = cookies.changes(&login);
         let new = Cookie { value: "new".into(), expires: Some(4_102_444_800), ..login[0].clone() };
         assert!(changes == [(login[0].clone(), new)]);
+    }
+
+    #[test]
+    fn goes_on_until_the_login_changes() {
+        let login = [cookie("a", "example.com", false), cookie("b", "www.example.com", true)];
+        let cookies = Cookies::of(&login, Engine::Firefox);
+        let url = "https://www.example.com/";
+        cookies.jar.add("section=2; Path=/", url);
+        assert!(cookies.go_on_with(&login, Engine::Firefox));
+        assert!(!cookies.go_on_with(&login, Engine::Chromium));
+        let other = Cookie { value: "other".into(), ..login[0].clone() };
+        assert!(!cookies.go_on_with(&[other], Engine::Firefox));
+        cookies.jar.add("b=; Path=/; Max-Age=0", url);
+        assert!(!cookies.go_on_with(&login, Engine::Firefox));
+        assert!(!Cookies::default().go_on_with(&login, Engine::Firefox));
     }
 
     #[test]

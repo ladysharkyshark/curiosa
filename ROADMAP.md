@@ -265,6 +265,8 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
   counts requests, but that isn't proven. So `checks.rs` asks each site for one creator in 10 seconds,
   after what someone opens by hand. After a refusal it leaves the site alone for an hour, and twice as
   long each time, up to a day. The library remembers that.
+- That wasn't enough. Since 2026-12-27, one page has the new videos of everyone someone follows on
+  PornHub, and the client copies the current Firefox. What is known is in [docs/sites.md](docs/sites.md).
 - Not known yet: how PornHub and xHamster mark a paid account, and how xHamster splits up a long list of
   followed channels.
 - `cargo run -p curiosa-core --example outline -- HOST /path` shows how a page looks to someone who is
