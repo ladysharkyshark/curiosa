@@ -84,8 +84,9 @@ a browser. Requests without a login start without any.
   with `/gay` in front. `o=mv` has the most viewed of all time.
 - On 2026-12-27, `live-test.sh --home` ran once without a login. Recommended and popular came, and then new
   got a 403, for both sections. Those were the fifth and sixth page within about 35 seconds, two at a time.
-  Whether it was the number of requests or the address isn't known. New had worked with a login earlier
-  that day.
+  With a login, 12 pages with 15 seconds between them had worked earlier that day, and new was among them.
+  So the pace is the likely reason, but the missing login could be too. The plugin now loads one section
+  after the other, and stops at a refusal. That wasn't tried on the real site.
 - For recommendations, the plugin reads the front page, whose list `#singleFeedSection` goes on with
   `/video?page=2`, and `/gayporn`, which is built the same. There is also `/recommended`, but it isn't
   known what fills its list, and an account can hide it. Several addresses under it change the account, so
