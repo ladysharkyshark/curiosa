@@ -20,13 +20,15 @@
 //! - `css SELECTOR` shows the first three elements that match, and how many there are.
 //! - `ids` lists the IDs in the page, for finding lists.
 //! - `has TEXT` says whether the page contains this text.
+//! - `known key.key NAME` says how many items of a list in the JSON were in the same list the last times
+//!   that this step ran, by their value `NAME`, such as `id`. It shows whether a list is personal.
 //! - `is key.key TEXT` says whether this is the text in the JSON.
 //!
 //! Only tags, classes and keys are printed. Texts, numbers, names and the values of cookies are not,
 //! but some classes on a site's pages say what country or section someone uses. So look through the
 //! output before sharing it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
 use curiosa_core::types::{Header, Method};
@@ -126,6 +128,8 @@ struct Site {
     login: Vec<Cookie>,
     cookies: Cookies,
     pause: Duration,
+    /// Lists from the step `known`.
+    known: Vec<HashSet<String>>,
 }
 
 impl Site {
@@ -260,6 +264,17 @@ async fn step(site: &mut Site, page: &mut String, step: &str) -> Result<()> {
             let json = json_of(page)?;
             lines.push((part(&json, keys).and_then(Value::as_str) == Some(text)).to_string());
         }
+        "known" => {
+            let (keys, name) = rest.split_once(' ').ok_or("which list and value?")?;
+            let json = json_of(page)?;
+            let items = part(&json, keys).and_then(Value::as_array).ok_or("no list there")?;
+            let items: HashSet<_> = items.iter().map(|item| item[name].to_string()).collect();
+            for (index, before) in site.known.iter().enumerate() {
+                let same = items.intersection(before).count() * 100 / items.len().max(1);
+                lines.push(format!("{same} % were in list {}", index + 1));
+            }
+            site.known.push(items);
+        }
         "css" => lines = show_html(page, rest).unwrap_or_else(|error| vec![error.to_string()]),
         _ => {
             let mut path = match command.strip_prefix('@') {
@@ -312,7 +327,8 @@ async fn main() -> Result<()> {
     let (login, engine) = found.ok_or("no browser has cookies for this site")?;
     let cookies = Cookies::of(&login, engine);
     let http = Browser::new()?;
-    let mut site = Site { http, address, login, cookies, pause: Duration::from_secs(5) };
+    let mut site =
+        Site { http, address, login, cookies, pause: Duration::from_secs(5), known: vec![] };
     let mut page = String::new();
     if steps.is_empty() {
         for one in std::io::stdin().lines() {
