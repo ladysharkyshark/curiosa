@@ -46,6 +46,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 
 - The look is the green and pink one, in [design](design/README.md). Don't change its direction.
 - Linux and Android look the same, and Android uses its native toolkit.
+- The Android app is made like Obelus, the owner's music player, with its principles and decisions, but not
+  its look. The [plan](android.md) adapts them.
 - Automatic quality stays. It has to keep working on every site.
 - When someone leaves a playing video, it goes on in a corner of the window.
 - Replies to comments are collapsed at first.
@@ -81,3 +83,5 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - What sites answer is kept on disk, because the owner asked for fewer requests. How long is in the
   roadmap, under "The core's API". Comments are not kept while the history is paused.
 - The app lock only hides the app. It encrypts nothing.
+- Android: only version 17 and newer, like Obelus. Downloads stay in the app's own folder, and the app lock
+  uses the phone's fingerprint or PIN. More is in the [plan](android.md).

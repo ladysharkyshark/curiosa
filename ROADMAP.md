@@ -16,7 +16,7 @@ work on them.
 | 4. The Linux app | Built. Not all of it was tried with the real sites |
 | 5. Downloads | Built. Long and interrupted ones weren't tried with the real sites |
 | 6. Plugin repos and accounts | Accounts are built, and partly tried. **Plugin repos are next**, and [planned](docs/plugin-repos.md) |
-| 7. Android | Not started. CI builds the core for it |
+| 7. Android | [Planned](docs/android.md). CI builds the core for it |
 
 ## Decisions
 
@@ -25,7 +25,7 @@ work on them.
 | Linux UI | Iced (Wayland first) |
 | Video on Linux | GStreamer, zero-copy, in its own crate |
 | Look | The same on Linux and Android: Alegreya Sans and Material Symbols Sharp, colours in `look.rs`, square corners |
-| Android (later) | Kotlin, Compose and Media3 over the Rust core, laid out like Obelus |
+| Android (later) | Kotlin, Compose and Media3 over the Rust core, made like Obelus. See [docs/android.md](docs/android.md) |
 | Plugins | WebAssembly components with a WIT interface, run by wasmtime |
 | HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |
 | Plugin repos | Git repos with an index and signed `.wasm` files, read over HTTPS. See [docs/plugin-repos.md](docs/plugin-repos.md) |
@@ -305,12 +305,11 @@ Done when: a third-party plugin installs from a git URL, and a bad signature is 
 
 ## 7. Android
 
-- First, check that wasmtime runs well on a phone. Its interpreter is the fallback.
-- Same core through UniFFI. Media3 does the video with the phone's hardware decoder.
-- Hidden previews in the recent apps list.
-- Media3's audio focus, restarts and which apps may connect get time of their own.
-- Few emulator tests. R8 and an automatic test of updating from the last release from the start.
-- The signing key and a strong password are kept only in CI secrets and an offline backup.
+Made like Obelus, with our look. The plan is in [docs/android.md](docs/android.md): what we take from
+Obelus, what is different, and the order. It starts with a first app that measures whether wasmtime runs
+well on a phone. Its interpreter is the fallback.
+
+Done when: it can replace the Linux app on the phone, and updates keep the library.
 
 ## Checks for humans, when a site needs it
 
