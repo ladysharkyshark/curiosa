@@ -23,6 +23,78 @@
         ];
       };
 
+      # Only for the Android shells, so that nobody accepts Google's license who doesn't use them:
+      # https://developer.android.com/studio/terms
+      androidPkgs = import nixpkgs {
+        inherit system;
+        config = {
+          android_sdk.accept_license = true;
+          allowUnfreePredicate = pkg: builtins.elem (nixpkgs.lib.getName pkg) [
+            # The SDK parts, each with the archive it is unpacked from.
+            "android-sdk-build-tools" "build-tools"
+            "android-sdk-cmdline-tools" "cmdline-tools"
+            "android-sdk-ndk" "ndk"
+            "android-sdk-platform-tools" "platform-tools"
+            "android-sdk-platforms" "platforms"
+            "android-sdk-tools" "tools"
+            # Only in the emulator shell.
+            "android-sdk-emulator" "emulator"
+            "android-sdk-system-image-${emulatorPlatform}-default-x86_64"
+            "system-image-${emulatorPlatform}-default-x86_64"
+          ];
+        };
+      };
+
+      # Keep compileSdk, buildToolsVersion and ndkVersion in android/app/build.gradle.kts equal to these.
+      platform = "37.2";
+      buildTools = "37.0.0";
+      ndk = "30.0.16248370";
+      # The Android version in the emulator: the newest one with an image without Google's apps.
+      emulatorPlatform = "37.0";
+
+      sdkParts = {
+        platformVersions = [ platform ];
+        buildToolsVersions = [ buildTools ];
+        includeNDK = true;
+        ndkVersions = [ ndk ];
+        includeCmake = false;
+        includeEmulator = false;
+      };
+
+      # Like the shells of Obelus. `android/build.sh` uses them.
+      mkAndroidShell = { sdkParts, targets, env ? { } }:
+        let
+          android = androidPkgs.androidenv.composeAndroidPackages sdkParts;
+          sdk = "${android.androidsdk}/libexec/android-sdk";
+          toolchain = rust.override {
+            targets = [ "wasm32-unknown-unknown" ] ++ targets;
+          };
+          jdk = pkgs.jdk21;
+        in
+        pkgs.mkShell {
+          packages = [
+            toolchain
+            android.androidsdk
+            jdk
+            pkgs.cmake # Builds BoringSSL, for `wreq`, and Git patches it.
+            pkgs.ffmpeg-headless # Makes the test videos.
+            pkgs.git
+            pkgs.gradle_9
+            pkgs.rustPlatform.bindgenHook # For BoringSSL.
+          ];
+          env = wasmLinker // {
+            CURIOSA_ANDROID_SHELL = "1";
+            ANDROID_HOME = sdk;
+            ANDROID_NDK_ROOT = "${sdk}/ndk/${ndk}";
+            # Older names for the same two, which could otherwise point to another copy on this machine.
+            ANDROID_SDK_ROOT = sdk;
+            ANDROID_NDK_HOME = "${sdk}/ndk/${ndk}";
+            JAVA_HOME = jdk.home;
+            # The aapt2 that Gradle downloads does not run under Nix, so use the SDK's.
+            GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${sdk}/build-tools/${buildTools}/aapt2";
+          } // env;
+        };
+
       rust = pkgs.rust-bin.stable.latest.default.override {
         extensions = [ "rust-src" "rust-analyzer" ];
         targets = [ "wasm32-unknown-unknown" ]; # For the plugins.
@@ -224,6 +296,23 @@
         default = mkDevShell [ pkgs.claude-code pkgs.codex pkgs.gh ];
         # Without the tools that only people need.
         ci = mkDevShell [ ];
+        # For `android/build.sh`. Several GB, so it is separate.
+        android = mkAndroidShell {
+          inherit sdkParts;
+          targets = [ "aarch64-linux-android" ];
+        };
+        # Several GB more.
+        emulator = mkAndroidShell {
+          sdkParts = sdkParts // {
+            platformVersions = [ platform emulatorPlatform ];
+            includeEmulator = true;
+            includeSystemImages = true;
+            systemImageTypes = [ "default" ];
+            abiVersions = [ "x86_64" ];
+          };
+          targets = [ "aarch64-linux-android" "x86_64-linux-android" ];
+          env.CURIOSA_SYSTEM_IMAGE = "system-images;android-${emulatorPlatform};default;x86_64";
+        };
       };
     };
 }

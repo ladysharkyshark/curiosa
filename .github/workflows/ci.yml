@@ -67,24 +67,34 @@ jobs:
           restore-keys: test-
       - run: cargo test --workspace --locked
 
-  # Nothing runs there yet, but the core has to stay usable for the app.
+  # Builds the app for a phone, then uses it in the emulator, which needs it for another processor.
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
+      # The emulator needs more space than the runner has left.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
       - uses: actions/checkout@v7
+      # Also makes KVM usable for the emulator.
+      - uses: cachix/install-nix-action@v32
       - uses: actions/cache@v6
         with:
-          # Without `target`: BoringSSL's build breaks when the runner gets another NDK.
-          path: ~/.cargo/registry
-          key: android-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: android-registry-
-      # The runner already has the NDK, which is large.
-      - run: |
-          rustup toolchain install stable --profile minimal --target aarch64-linux-android
-          rustup default stable
-          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
-          ./android.sh build -p curiosa-core --example check --locked
+          # Without `target`: BoringSSL's build breaks when it gets another NDK.
+          path: |
+            ~/.cargo/registry
+            ~/.gradle/caches
+          key: android-${{ hashFiles('Cargo.lock', 'flake.lock', 'android/gradle/libs.versions.toml') }}
+          restore-keys: android-
+      - run: ./android/build.sh :app:assembleRelease :app:lintRelease
+      - run: ./android/test.sh
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/outputs/androidTest-results/
+            ~/.local/share/curiosa-emulator/curiosa.log
 
   # Finds memory that is used after it was freed, also by the C libraries: they get garbage and crash.
   address-sanitizer:

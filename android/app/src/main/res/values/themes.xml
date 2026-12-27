@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#14322B</color>
+    <color name="pink">#FFA3B5</color>
+
+    <!-- Only shown until Compose draws its first frame. The app's real theme is in Theme.kt. -->
+    <style name="Theme.Curiosa" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:windowSplashScreenBackground">@color/ground</item>
+    </style>
+</resources>

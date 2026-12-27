@@ -43,14 +43,29 @@
 
 ## Android
 
-`android.sh` builds the core. It needs Rust's target `aarch64-linux-android` and the NDK:
+The app is in `android`. Its tools come from the flake, so nothing has to be installed, not even Android
+Studio. The first time downloads several GB.
 
-```sh
-rustup target add aarch64-linux-android
-# https://dl.google.com/android/repository/android-ndk-r30-linux.zip
-export ANDROID_NDK_HOME=/path/to/android-ndk-r30 RUSTFLAGS=-Dwarnings CARGO_TARGET_DIR=target/android
-./android.sh build -p curiosa-core --example check --locked
-```
+| | |
+|---|---|
+| `android/build.sh :app:installTrial` | Builds the app and puts it on the phone that is connected through `adb` |
+| `android/build.sh :app:assembleTrial` | Only builds it: `android/app/build/outputs/apk/trial/app-trial.apk` |
+| `android/build.sh :app:lintRelease` | Android's own checks |
+| `android/test.sh` | Uses the app in an emulator without a window. It needs `/dev/kvm` |
+| `./android.sh build -p curiosa-android --release` | Only the Rust side, inside `nix develop .#android` |
 
-Clear that target folder after changing the NDK. Otherwise BoringSSL is built for the wrong processor.
-Code that is only used on Linux needs a `cfg`, or this build fails with a warning about dead code.
+- `trial` is as small and fast as `release`, but signed with a key that isn't secret. It is a separate app
+  on the phone, so it never touches the data of a release. There is no debug build.
+- Gradle calls Cargo for the core and the plugins, UniFFI for the Kotlin side of
+  `crates/curiosa-android`, and `android/videos.sh`, which makes test videos with FFmpeg.
+- The versions of Android's tools are in `flake.nix` and in `android/app/build.gradle.kts`. They have to be
+  the same.
+- Phones only get `arm64-v8a`. The emulator on a PC needs `-Pabi=x86_64`, which `test.sh` sets.
+- After changing the NDK, delete `target/aarch64-linux-android` and `target/x86_64-linux-android`.
+  Otherwise BoringSSL's old build stays.
+- Code of the core that is only used on Linux needs a `cfg`, or this build fails with a warning about dead
+  code.
+
+So far the app only measures: how fast our plugins run on saved pages in every way that wasmtime has,
+whether broken plugins can crash it, which videos the phone plays, and whether its web view hands over all
+cookies. It contacts no site. If a step crashes the app, the next start says so and carries on after it.

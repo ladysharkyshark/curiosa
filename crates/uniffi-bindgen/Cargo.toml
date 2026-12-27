@@ -1,0 +1,14 @@
+[package]
+name = "uniffi-bindgen"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Generates the Kotlin side of curiosa-android, for Gradle"
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+uniffi = { version = "0.33.0", features = ["cli"] }

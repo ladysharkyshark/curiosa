@@ -150,7 +150,11 @@ pub struct Runtime {
 impl Runtime {
     /// Fails if this processor is not supported.
     pub fn new() -> wasmtime::Result<Self> {
-        let mut config = Config::new();
+        Self::with_config(Config::new())
+    }
+
+    /// The same with other settings of wasmtime, to measure them on phones.
+    pub fn with_config(mut config: Config) -> wasmtime::Result<Self> {
         config.epoch_interruption(true);
         let engine = Engine::new(&config)?;
         let mut linker = Linker::new(&engine);
