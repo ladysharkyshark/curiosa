@@ -69,8 +69,8 @@ impl Plugin for PornHub {
     async fn home(section: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
         let page = page_number(cursor)?;
         let sort = match section {
-            // The site's own list of recommendations stays empty for someone who turned them off, or has
-            // no account. The front page always has something, and goes on with this list too.
+            // `/recommended` has no videos in its HTML. The front page has some, and goes on with this list
+            // too.
             HomeSection::Recommended if page == 1 => {
                 let list =
                     |path| list(format!("{SITE}{path}"), "#singleFeedSection, #videoCategory");

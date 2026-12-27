@@ -88,9 +88,10 @@ a browser. Requests without a login start without any.
   So the pace is the likely reason, but the missing login could be too. The plugin now loads one section
   after the other, and stops at a refusal. That wasn't tried on the real site.
 - For recommendations, the plugin reads the front page, whose list `#singleFeedSection` goes on with
-  `/video?page=2`, and `/gayporn`, which is built the same. There is also `/recommended`, but it isn't
-  known what fills its list, and an account can hide it. Several addresses under it change the account, so
-  don't open them.
+  `/video?page=2`, and `/gayporn`, which is built the same. There is also `/recommended`, but
+  its list is empty in the HTML, probably because a script loads it. See
+  [issue 34](https://github.com/ladysharkyshark/curiosa/issues/34). Several addresses under it change the
+  account, so don't open them.
 - With all of that, one slow run on the real site with a login on 2026-12-27 was not refused: the list of
   new videos, the page of a creator and a video. It was too short to say what happens with more requests.
 
