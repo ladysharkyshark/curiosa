@@ -200,8 +200,9 @@ fn item(site: &str, words: &str, number: usize) -> VideoItem {
         id: format!("{words}-{number}"),
         title: format!("Video {number} for {words}, with a title that needs two lines on a card"),
         thumbnail: (number % 10 != 9).then(|| format!("https://{site}.test/{number}.png")),
-        preview: Some(format!("file://{}/preview.webm", folder.display())),
-        animation: None,
+        // Alpha has clips, and Beta has animated pictures.
+        preview: (site == "alpha").then(|| format!("file://{}/preview.webm", folder.display())),
+        animation: (site == "beta").then(|| "https://beta.test/colours.webp".into()),
         // Alpha has a mark for one of them.
         watched: (site == "alpha" && number == 1)
             .then_some(Watched { position: None, finished: true }),
@@ -367,6 +368,9 @@ impl Site for Fake {
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
         let site = &self.info.id;
+        if url.ends_with(".webp") {
+            return after(site, Ok(include_bytes!("../colours.webp").to_vec()));
+        }
         let number: u32 = url.trim_end_matches(".png").rsplit('/').next().unwrap().parse().unwrap();
         // Alpha is blue and Beta is red.
         let shade = (number * 37 % 100) as u8;

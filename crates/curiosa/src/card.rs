@@ -10,7 +10,7 @@ use iced::{Center, ContentFit, Fill, Theme, padding};
 
 use crate::look::Icon;
 use crate::pictures::Pictures;
-use crate::preview::Preview;
+use crate::preview::{Picture, Preview};
 use crate::{Element, Message, look, words};
 
 const SPACING: f32 = 20.0;
@@ -70,10 +70,13 @@ fn view<'a>(
     ]
     .spacing(8);
     let preview = pictures.preview.as_ref().filter(|preview| preview.is_of(card));
-    let picture = match preview.and_then(Preview::video) {
+    let picture = match preview.and_then(Preview::picture) {
         // The picture stays on top until there is another one.
-        Some((video, plays)) => {
+        Some(Picture::Video(video, plays)) => {
             stack![curiosa_video::video(video)].push((!plays).then_some(picture))
+        }
+        Some(Picture::Frame(frame)) => {
+            stack![image(frame).content_fit(ContentFit::Cover).width(width).height(height)]
         }
         None => stack![picture],
     };
@@ -83,7 +86,7 @@ fn view<'a>(
         .padding(0)
         .on_press_with(|| Message::Open(card.clone()))
         .style(look::plain);
-    if item.preview.is_none() {
+    if item.preview.is_none() && item.animation.is_none() {
         return seen(card, card_view);
     }
     let card_view = mouse_area(card_view)

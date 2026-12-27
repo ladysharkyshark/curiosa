@@ -209,6 +209,14 @@ impl Test {
         self.expect("preview again", |p| has(p, is_white));
         self.point(100, 600);
         self.expect("no preview", |p| !has(p, is_white));
+        self.point(650, 200);
+        // Its green frame.
+        self.expect("animated preview", |p| has(p, is_green));
+        self.expect("next frame", |p| !has(p, is_green));
+        self.expect("animated preview again", |p| has(p, is_green));
+        self.point(100, 600);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect("no animated preview", |p| !has(p, is_green));
         // To the end, which takes three pages. There, it can be one site or both, depending on which
         // one was faster.
         self.point(600, 400);

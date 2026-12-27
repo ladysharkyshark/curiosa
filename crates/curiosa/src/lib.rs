@@ -3,6 +3,7 @@
 #![allow(missing_docs, reason = "only the program itself and its tests use this")]
 
 mod accounts;
+mod animation;
 mod card;
 mod controls;
 mod discussion;
@@ -225,7 +226,7 @@ enum Message {
     Leave(Arc<SiteVideo>),
     /// It has been there for a while.
     Preview(Arc<SiteVideo>),
-    PreviewEvent(Event),
+    PreviewEvent(preview::Event),
     Picture(String, Option<image::Handle>),
     /// The site and address of a creator's picture that is visible.
     Avatar(String, String),
@@ -684,7 +685,7 @@ impl App {
                 if let Some(preview) = &mut self.pictures.preview
                     && preview.is_of(&card)
                 {
-                    preview.start(&self.core);
+                    return preview.start(&self.core).map(Message::PreviewEvent);
                 }
             }
             Message::PreviewEvent(event) => {
@@ -1165,6 +1166,7 @@ impl App {
         };
         let preview = self.pictures.preview.as_ref();
         let preview = preview.map_or_else(Subscription::none, Preview::subscription);
+        let preview = preview.map(Message::PreviewEvent);
         let check = iced::time::every(CHECK_AGAIN).map(|_| Message::Check);
         let keys = keyboard::listen().map(Message::Key);
         Subscription::batch([keys, window, watch, preview, drop, away, check])

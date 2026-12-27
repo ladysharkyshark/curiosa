@@ -95,19 +95,27 @@ fn decode(bytes: &[u8]) -> Result<Handle, String> {
     let failed = |error| format!("{error}, {} bytes that start with {:?}", bytes.len(), start());
     let reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format();
     let mut reader = reader.map_err(|error| error.to_string())?;
-    // Sites choose the pictures, so a small file must not fill the memory.
+    reader.limits(limits());
+    let picture = shrink(reader.decode().map_err(failed)?);
+    Ok(Handle::from_rgba(picture.width(), picture.height(), picture.into_raw()))
+}
+
+/// Sites choose the pictures, so a small file must not fill the memory.
+pub fn limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(256 << 20);
-    reader.limits(limits);
-    let mut picture = reader.decode().map_err(failed)?;
+    limits
+}
+
+/// Makes it as large as a card.
+pub fn shrink(mut picture: image::DynamicImage) -> image::RgbaImage {
     if picture.width() > SIZE.0 && picture.height() > SIZE.1 {
         let filter = image::imageops::FilterType::Triangle;
         picture = picture.resize_to_fill(SIZE.0, SIZE.1, filter);
     }
-    let picture = picture.into_rgba8();
-    Ok(Handle::from_rgba(picture.width(), picture.height(), picture.into_raw()))
+    picture.into_rgba8()
 }
 
 #[cfg(test)]
