@@ -1,8 +1,11 @@
 # Plugin repos
 
-The plan for the rest of step 6 of the [roadmap](../ROADMAP.md), from 2026-12-27. Nothing of it is
-built yet. The owner chose how updates install and where our plugins are signed. The rest is a proposal
-that they have seen. When something turns out differently while it is built, change this document.
+The plan for the rest of step 6 of the [roadmap](../ROADMAP.md), from 2026-12-27. The owner agreed to it.
+When something turns out differently while it is built, change this document.
+
+| Built | Where |
+|---|---|
+| The index, addresses, and the check of a signed plugin | `crates/curiosa-core/src/repo.rs` |
 
 A plugin repo is a Git repository with one `index.json` and signed `.wasm` files. The core reads it over
 HTTPS, checks each signature against the author's pinned key, and changes to a new plugin while the app
@@ -35,13 +38,17 @@ pornhub-3.wasm.minisig
 - **Files are named `ID-VERSION.wasm`.** The core makes that name itself, and never takes a path from the
   index. IDs only have `a-z`, `0-9` and `-`, and at most 32 characters.
 - **Signatures have the format of minisign.** The crate `minisign-verify` checks them. Authors sign with
-  the normal tool. `key` is the public key as minisign prints it.
+  the normal tool. `key` is the public key as minisign prints it. Both kinds of keys work: Ed25519, which
+  start with `RW`, and SLH-DSA, which start with `U0` and are the default since minisign 2. Signatures
+  of files that
+  weren't hashed first, which old versions made, are refused.
 - **Versions are whole numbers**, and higher is newer. `info` in the plugin interface gets a field
   `version` for them.
 - **`api` is the major and minor version of the package `curiosa:plugin`** in `plugin.wit`. Any change of
   the interface can stop compiled plugins from loading, so every change needs a new minor version while
-  the major one is 0. A test has to fail if the file changes without that. The app takes the newest
-  release that has its own `api`.
+  the major one is 0. A test fails if the file changes without that, because it compares it with the
+  copy in `crates/curiosa-core/tests/interface`. The app takes the newest release that has its own
+  `api`.
 - **Published files never change.** A new version is a new file. An author keeps the last release of
   every `api` that people still use.
 - Unknown fields are ignored. An unknown `format` is an error that says to update the app.

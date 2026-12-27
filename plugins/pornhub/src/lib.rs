@@ -21,6 +21,7 @@ impl Plugin for PornHub {
         Info {
             id: "pornhub".into(),
             name: "PornHub".into(),
+            version: 1,
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],

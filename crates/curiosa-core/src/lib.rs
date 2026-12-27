@@ -37,6 +37,7 @@ mod library;
 mod masked;
 mod plugin;
 mod plugin_log;
+mod repo;
 mod search;
 mod site;
 mod stream;
@@ -59,6 +60,10 @@ pub use library::{
 };
 pub use masked::masked_url;
 pub use plugin::{CallError, LoadError, Plugin, Runtime};
+pub use repo::{
+    API, AddressError, INDEX_FILE, INDEX_FORMAT, Index, IndexError, IndexPlugin, MAX_INDEX,
+    MAX_PLUGIN, OWN_KEY, OWN_REPO, PluginError, Release, RepoAddress, file_name, is_id,
+};
 pub use search::{Criterion, Search};
 pub use site::{Answer, Site, SiteCreator, SiteVideo};
 pub use stream::{QualityChoice, best_stream, quality_menu};

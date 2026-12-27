@@ -1,8 +1,9 @@
 /// How the app and a site's plugin talk. Every call gets a new instance of the plugin, so nothing
 /// carries over between calls.
 ///
-/// There is no promise of stability yet: see "Plugins" in the roadmap.
-package curiosa:plugin@0.1.0;
+/// Every change here needs a new minor version, because plugins that are already compiled can stop
+/// working. See "Format" in `docs/plugin-repos.md`. There is no promise of stability yet.
+package curiosa:plugin@0.2.0;
 
 /// Everything that both sides talk about.
 interface types {
@@ -13,9 +14,11 @@ interface types {
 
     /// What a site's plugin is and can do. Has to work without network.
     record info {
-        /// Never changes, such as `pornhub`.
+        /// Never changes, such as `pornhub`. Up to 32 of `a-z`, `0-9` and `-`.
         id: string,
         name: string,
+        /// Higher is newer. Every published change needs a new one.
+        version: u32,
         /// Where `http` may connect, such as `www.example.com` or `*.example.com`.
         site-hosts: list<string>,
         /// Where pictures and streams come from. Plugins cannot connect here.

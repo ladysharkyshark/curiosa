@@ -49,6 +49,7 @@ impl Fake {
         let info = Info {
             id: "fake".into(),
             name: "Fake".into(),
+            version: 1,
             site_hosts: vec![],
             media_hosts: vec![],
             login_values: vec![],

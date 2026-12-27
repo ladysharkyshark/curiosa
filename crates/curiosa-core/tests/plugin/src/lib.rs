@@ -15,6 +15,7 @@ impl Plugin for Test {
         Info {
             id: "test".into(),
             name: "Test".into(),
+            version: 1,
             site_hosts: vec!["www.example.com".into()],
             media_hosts: vec!["*.examplecdn.com".into()],
             login_values: vec!["user".into()],

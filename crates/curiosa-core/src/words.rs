@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::types::{self, Timestamp, VideoItem};
-use crate::{CallError, Copied};
+use crate::{AddressError, CallError, Copied, IndexError, LoadError, PluginError};
 
 /// Explains an error of a site, and what helps.
 pub fn error(site: &str, error: &CallError) -> String {
@@ -96,6 +96,57 @@ pub fn site_break(site: &str, until: Timestamp, now: Timestamp) -> String {
     format!(
         "{site} refused Curiosa's requests, so Curiosa doesn't look for new videos there for {time}."
     )
+}
+
+/// Says why a plugin from a repo isn't used, and what that means.
+pub fn plugin_error(name: &str, error: &PluginError) -> String {
+    match error {
+        PluginError::OtherKey => format!(
+            "The plugin for {name} is signed with another key than before. Either its author has a \
+             new key, or it isn't from them. Only if you're sure that it is, remove the plugin and \
+             install it again."
+        ),
+        PluginError::Changed => format!(
+            "The plugin for {name} isn't the file that its author signed. It may be damaged, or \
+             somebody changed it."
+        ),
+        PluginError::Key | PluginError::Signature => {
+            format!(
+                "The plugin for {name} isn't signed correctly ({error}). Only its author can fix that."
+            )
+        }
+        PluginError::Mismatch { .. } => format!(
+            "The plugin for {name} isn't what its repo says ({error}). Only its author can fix that."
+        ),
+        PluginError::Load(LoadError::Incompatible(_)) => {
+            format!("The plugin for {name} is for another version of Curiosa.")
+        }
+        PluginError::Load(error) => format!("The plugin for {name} doesn't work: {error}."),
+    }
+}
+
+/// Says why the index of a repo can't be used.
+pub fn index_error(error: &IndexError) -> String {
+    match error {
+        IndexError::Format(_) => {
+            "This repo is for a newer version of Curiosa. Update the app to use it.".into()
+        }
+        error => format!("This repo has a mistake that only its owner can fix: {error}."),
+    }
+}
+
+/// Says why something isn't the address of a repo.
+pub fn address_error(error: &AddressError) -> &'static str {
+    match error {
+        AddressError::Invalid => "This isn't an address. It has to start with https://.",
+        AddressError::NotHttps => "The address has to start with https://.",
+        AddressError::Extra => {
+            "The address can't have a login, or anything after a question mark or hash sign."
+        }
+        AddressError::NotARepository => {
+            "Use the address of the repository's main page, such as https://github.com/OWNER/REPO."
+        }
+    }
 }
 
 /// `1:02:03`, or `2:03` if it is shorter.

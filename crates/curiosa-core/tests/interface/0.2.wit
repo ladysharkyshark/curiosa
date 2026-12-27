@@ -1,0 +1,240 @@
+/// How the app and a site's plugin talk. Every call gets a new instance of the plugin, so nothing
+/// carries over between calls.
+///
+/// Every change here needs a new minor version, because plugins that are already compiled can stop
+/// working. See "Format" in `docs/plugin-repos.md`. There is no promise of stability yet.
+package curiosa:plugin@0.2.0;
+
+/// Everything that both sides talk about.
+interface types {
+    record header { name: string, value: string }
+
+    /// Seconds since 1970, UTC.
+    type timestamp = u64;
+
+    /// What a site's plugin is and can do. Has to work without network.
+    record info {
+        /// Never changes, such as `pornhub`. Up to 32 of `a-z`, `0-9` and `-`.
+        id: string,
+        name: string,
+        /// Higher is newer. Every published change needs a new one.
+        version: u32,
+        /// Where `http` may connect, such as `www.example.com` or `*.example.com`.
+        site-hosts: list<string>,
+        /// Where pictures and streams come from. Plugins cannot connect here.
+        media-hosts: list<string>,
+        /// The login's cookies that `login-value` returns, for sites whose requests have to repeat one
+        /// of them, such as the number of the account. Usually none.
+        login-values: list<string>,
+        features: features,
+        sorts: list<sort>,
+        filters: list<filter>,
+    }
+
+    flags features {
+        home, search, creators, comments,
+        min-duration, max-duration, uploaded-after, min-height,
+        /// Someone can log in. The next two only work then.
+        account, favourites, subscriptions,
+        /// Nothing works without an account, so the app doesn't ask the site before someone logs in.
+        needs-account,
+    }
+    enum sort { relevance, newest, most-viewed, top-rated, longest }
+
+    /// A filter that only this site has. The app shows it as a list to pick from.
+    record filter { id: string, name: string, options: list<filter-option> }
+    record filter-option { id: string, name: string }
+    record chosen-filter { filter: string, choice: string }
+
+    record query {
+        text: string,
+        sort: option<sort>,
+        /// In seconds. This and the ones below are only set if `features` has them.
+        min-duration: option<u32>,
+        max-duration: option<u32>,
+        uploaded-after: option<timestamp>,
+        /// Such as 1080.
+        min-height: option<u32>,
+        filters: list<chosen-filter>,
+    }
+
+    /// One row in a list.
+    record video-item {
+        id: string,
+        title: string,
+        thumbnail: option<string>,
+        /// A short silent clip, for hovering.
+        preview: option<string>,
+        /// In seconds.
+        duration: option<u32>,
+        /// The best height, such as 1080.
+        height: option<u32>,
+        views: option<u64>,
+        /// From 0 to 100.
+        rating: option<u8>,
+        uploaded: option<timestamp>,
+        creator: option<creator-item>,
+    }
+    record creator-item { id: string, name: string, avatar: option<string> }
+
+    record video-page { items: list<video-item>, next: option<string> }
+    record creator-page {
+        items: list<creator-item>,
+        next: option<string>,
+        /// Lists that the plugin can't read any more, in the plural, such as `channels`. The others
+        /// still work.
+        missing: list<string>,
+    }
+    record comment-page { items: list<comment>, next: option<string> }
+
+    record video {
+        item: video-item,
+        /// The address to show, copy and open in a browser.
+        url: string,
+        description: option<string>,
+        performers: list<creator-item>,
+        tags: list<string>,
+        related: list<video-item>,
+        /// Separate, so that a premium video still has a page.
+        media: result<media, error>,
+    }
+    record media { streams: list<%stream>, subtitles: list<subtitle> }
+    record %stream {
+        url: string,
+        protocol: protocol,
+        quality: quality,
+        /// If the site says so. Otherwise the core finds out.
+        codec: option<codec>,
+        /// Sent with every request for this stream, such as `Referer`.
+        headers: list<header>,
+    }
+    enum protocol { file, hls }
+    enum codec { h264, h265, vp9, av1 }
+    variant quality {
+        /// One playlist with several heights in it.
+        adaptive,
+        height(u32),
+    }
+    record subtitle { url: string, language: option<string>, name: option<string> }
+
+    record creator {
+        item: creator-item,
+        url: string,
+        description: option<string>,
+        videos: option<u32>,
+        subscribers: option<u64>,
+    }
+
+    /// Who is logged in.
+    record account {
+        name: string,
+        /// Whether they pay for it.
+        premium: bool,
+    }
+
+    record comment {
+        id: string,
+        /// The comment that this one answers.
+        parent: option<string>,
+        author: string,
+        text: string,
+        posted: option<timestamp>,
+        likes: option<s32>,
+    }
+
+    variant link { video(string), creator(string) }
+
+    variant error {
+        /// The site has no such thing.
+        unsupported,
+        /// Deleted, private, or never existed.
+        not-found,
+        /// The site refuses to show it here.
+        blocked(block),
+        /// Needs an account, or a paid one.
+        login-required,
+        premium-required,
+        /// The site changed and the plugin no longer understands it.
+        site-changed(string),
+        request(request-error),
+    }
+    enum block { age-check, safe-for-work-only, region, challenge }
+    variant request-error {
+        /// Not in `site-hosts`, or not HTTPS.
+        not-allowed(string),
+        status(u16),
+        too-large,
+        timed-out,
+        network(string),
+    }
+}
+
+/// The only way out. The core sends it, as a browser would.
+interface http {
+    use types.{header, request-error};
+    enum method { get, post }
+    record request {
+        method: method,
+        url: string,
+        headers: list<header>,
+        body: list<u8>,
+        /// Without someone's login, for pages that say less with it.
+        anonymous: bool,
+    }
+    record response {
+        /// After redirects.
+        url: string,
+        status: u16,
+        headers: list<header>,
+        body: list<u8>,
+    }
+    send: async func(request: request) -> result<response, request-error>;
+    /// Sets a cookie for the rest of this call, like a script on the site would.
+    set-cookie: func(url: string, name: string, value: string) -> result<_, request-error>;
+    /// Whether the core sends someone's login with the requests of this call. The plugin doesn't see
+    /// it.
+    logged-in: func() -> bool;
+    /// One of the login's cookies, if `login-values` names it.
+    login-value: func(name: string) -> option<string>;
+}
+
+interface host {
+    use types.{timestamp};
+    enum level { trace, debug, info, warn, error }
+    /// Writes to the app's log. People share their logs, so no names, titles, whole addresses or
+    /// secrets.
+    log: func(level: level, message: string);
+    /// The least important level that the log keeps, or none if it keeps nothing.
+    log-level: func() -> option<level>;
+    now: func() -> timestamp;
+}
+
+interface site {
+    use types.{
+        info, query, video-page, video, creator, creator-page, comment-page, link, account, error
+    };
+    /// Has to work without network.
+    get-info: func() -> info;
+    /// Recognises a pasted address.
+    parse-url: func(url: string) -> option<link>;
+    /// What the site shows first. A cursor is the `next` of the page before.
+    home: async func(cursor: option<string>) -> result<video-page, error>;
+    /// Covers the whole site, also if the site splits it into sections.
+    search: async func(query: query, cursor: option<string>) -> result<video-page, error>;
+    get-video: async func(id: string) -> result<video, error>;
+    get-creator: async func(id: string) -> result<creator, error>;
+    creator-videos: async func(id: string, cursor: option<string>) -> result<video-page, error>;
+    comments: async func(video: string, cursor: option<string>) -> result<comment-page, error>;
+    /// Who is logged in, or `login-required` if the site doesn't accept the login (any more).
+    get-account: async func() -> result<account, error>;
+    /// The videos that they saved on the site, the last one first.
+    favourites: async func(cursor: option<string>) -> result<video-page, error>;
+    /// The creators that they follow on the site.
+    subscriptions: async func(cursor: option<string>) -> result<creator-page, error>;
+}
+
+world plugin {
+    import http;
+    import host;
+    export site;
+}

@@ -14,6 +14,7 @@
 //!         Info {
 //!             id: "example".into(),
 //!             name: "Example".into(),
+//!             version: 1,
 //!             site_hosts: vec!["www.example.com".into()],
 //!             media_hosts: vec!["*.examplecdn.com".into()],
 //!             login_values: vec![],

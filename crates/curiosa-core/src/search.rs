@@ -93,6 +93,7 @@ mod tests {
         Info {
             id: "a".into(),
             name: "A".into(),
+            version: 1,
             site_hosts: vec![],
             media_hosts: vec![],
             login_values: vec![],
