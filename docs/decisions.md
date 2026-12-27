@@ -50,6 +50,7 @@ in the table at the top of the [roadmap](../ROADMAP.md).
   its look. The [plan](android.md) adapts them.
 - Automatic quality stays. It has to keep working on every site.
 - When someone leaves a playing video, it goes on in a corner of the window.
+  On Android, it also goes on in a small window above other apps when someone leaves the app.
 - Replies to comments are collapsed at first.
 - The start page has three tabs: what the sites recommend, what is popular, and what is new on the sites.
   Only the open one is loaded, and the last one is remembered. New videos of creators that someone follows

@@ -32,7 +32,7 @@ video, so nothing about video could be taken from there.
 | Database, search, network and settings are in Kotlin | All of it stays in `curiosa-core`. No Room, no DataStore, no HTTP in Kotlin, except in Media3 | It exists, it is tested, and Linux uses it |
 | Rust is called with short blocking functions | Also `async` functions, because most of our calls wait for a site | See "Between Kotlin and Rust" |
 | One error with a text | Typed errors, with the words from `words.rs` | One was too little, says Obelus |
-| Music goes on in a service, with a notification | See "Leaving the app" | Others can see the screen |
+| Music goes on in a service, with a notification | A video goes on in a small window, without either. See "Leaving the app" | The owner chose it |
 | Pictures are kept by Coil | Coil only draws and keeps them in memory. The core loads them | The core knows which hosts are allowed, and what incognito means |
 | Asks for access to all files | Asks for nothing at the start | We don't read other files |
 | Three levels of settings | One page, like on Linux | We have few settings. Levels can come later |
@@ -86,8 +86,13 @@ This is the biggest risk, so it is tried first ([#17](https://github.com/ladysha
 
 Inside the app, a video goes on in the small player at the bottom, as it does in the corner on Linux.
 
-What happens when someone leaves the app is not decided. The owner was asked on 2026-12-27. Until then, the
-plan is that it pauses. That needs no service in the background and no notification.
+Outside the app, it goes on in Android's small window above other apps. The owner chose that on 2026-12-27.
+
+- Only a video that is playing does this. A paused one stays in the app.
+- The window has a button to play and pause, and nothing in it names the video.
+- Closing the window or turning the screen off pauses the video and saves the position. So nothing plays
+  unseen, and no service in the background is needed.
+- The app lock doesn't close the window, but asks before the app opens again.
 
 ## Privacy
 
