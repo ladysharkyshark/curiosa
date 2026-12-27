@@ -2,8 +2,9 @@
 
 An app for Linux that browses, plays and downloads porn from several sites in one place. Early days:
 so far it searches PornHub and xHamster together, plays and downloads videos, and keeps your history,
-subscriptions and playlists on your computer. It can't log in to the sites yet.
-[The roadmap](ROADMAP.md) explains the plan.
+subscriptions and playlists on your computer. It can use your accounts there to show your favourites and
+who you follow. [The roadmap](ROADMAP.md) explains the plan, and
+[the issues](https://github.com/ladysharkyshark/curiosa/issues) are what is left to do.
 
 ## Trying it
 
@@ -49,6 +50,8 @@ page, it says how that part is built. Names, titles, cookies and whole addresses
 look through a log before you share it: some classes on a page can say what section or country it is.
 
 ## Working on it
+
+[AGENTS.md](AGENTS.md) says how to take an issue and what to check before a push. It is for people too.
 
 ```sh
 nix develop

@@ -3,6 +3,21 @@
 A native app that browses, plays and downloads porn from several sites in one place.
 Linux first, Android later. No servers of our own. Sites are added by plugins.
 
+This is the plan and what was found out on the way. What is left to do is in the
+[issues](https://github.com/ladysharkyshark/curiosa/issues), sorted by
+[milestone](https://github.com/ladysharkyshark/curiosa/milestones). [AGENTS.md](AGENTS.md) says how to
+work on them.
+
+| Step | State on 2026-12-27 |
+|---|---|
+| 1. Zero-copy video | Done. HDR to SDR conversion is an issue for later |
+| 2. Reach both sites | Done |
+| 3. Plugins | Done |
+| 4. The Linux app | Built. Not all of it was tried with the real sites |
+| 5. Downloads | Built. Long and interrupted ones weren't tried with the real sites |
+| 6. Plugin repos and accounts | Accounts are built, and partly tried. **Plugin repos are next** |
+| 7. Android | Not started. CI builds the core for it |
+
 ## Decisions
 
 | Topic | Choice |
@@ -62,7 +77,8 @@ released while it fails.
 | Android support in the core | CI builds `core` for Android from its first week |
 | Iced, GStreamer or wasmtime | Versions are locked, and updates go through the same tests |
 
-The parsers of untrusted data in the core (plugin manifests, repo indexes, HLS playlists) are fuzzed.
+The parsers of untrusted data in the core (plugin manifests, repo indexes, HLS playlists) should be
+fuzzed. Nothing is yet.
 
 Live tests don't block every push, because a site can be down or refuse CI servers. They run on a
 home connection. Every fixed bug gets a test that fails without the fix.
@@ -194,7 +210,7 @@ can't filter is said above the results. The app lock only hides the app: it encr
 missing, or not tried:
 
 - Trying all of it with the real sites, and the dialogs for export and import on a real desktop.
-- More than the videos of a creator. Both plugins offer it already.
+- Plugin repos in the settings, which come with step 6.
 
 ## 5. Downloads
 

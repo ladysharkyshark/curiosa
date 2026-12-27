@@ -1,0 +1,59 @@
+# Decisions
+
+What the owner of the project decided, and what was only chosen on the way. The technical choices are
+in the table at the top of the [roadmap](../ROADMAP.md).
+
+## Decided by the owner
+
+**What is shown**
+
+- The sites' split into straight, gay and trans is not shown, and isn't a filter. Search covers every
+  section at once. A choice between women and men was considered, and isn't wanted for now.
+- If a site only offers its safe-for-work catalogue, the app shows an error instead of those videos.
+- What a site's search can't filter is said above the results.
+
+**Accounts**
+
+- Accounts are view-only. Curiosa never likes, comments or subscribes on a site.
+- Someone logs in with their normal browser, and Curiosa copies the cookies. It never sees a password.
+- A login is used for everything on that site: home, search and videos. Incognito never uses it. The one
+  exception is xHamster's home, search and creator pages, because a login there hides the other
+  sections. The owner was told about this exception and hasn't commented on it.
+- Plugins that only work with an account must be possible, such as one for OnlyFans.
+
+**Checks such as Cloudflare's**
+
+- Passing a check in the normal browser is fine. A browser inside the Linux app isn't wanted.
+- Only the plan exists, and nothing should be built until a plugin needs it.
+
+**The app**
+
+- The look is the green and pink one, in [design](design/README.md). Don't change its direction.
+- Linux and Android look the same, and Android uses its native toolkit.
+- Automatic quality stays. It has to keep working on every site.
+- When someone leaves a playing video, it goes on in a corner of the window.
+- Replies to comments are collapsed at first.
+- A video that is partly scrolled out of the window is cut off, not shrunk. A patched GStreamer is fine
+  for that. Our own video sink isn't.
+- Incognito exists, but nobody should put more work into it.
+
+**Development**
+
+- Everything goes straight to `master`, without pull requests.
+- The plugin interface may change freely until someone else wants to publish a plugin.
+- New plans for the plugin interface are shown to the owner before they are built.
+- Problems are found from logs, not by trying to repeat them on the real sites.
+- HDR to SDR conversion is for later, and should use something that exists.
+
+## Chosen on the way
+
+Nobody objected to these, but the owner didn't pick them either. They can change if there is a reason.
+
+- History has one entry per video, and the last time counts.
+- Incognito refuses to add anything, but allows deleting. It is off at every start. Downloads are
+  refused while it is on.
+- Exports leave out settings and logins.
+- The first check of a new subscription marks all present videos as old.
+- Downloads: the best quality by default, 2 at once. At the same height, a file comes before HLS, and
+  AV1 before H.264.
+- The app lock only hides the app. It encrypts nothing.
