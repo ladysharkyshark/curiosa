@@ -28,7 +28,6 @@ android {
         versionName = "0.0.1"
         // JNA ships libraries for many ABIs. We only build Rust for this one.
         ndk { abiFilters += targetAbi }
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -39,7 +38,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
         }
         // To install by hand, beside a release: just as fast and small, but signed with a key that is not
-        // secret. Everything else tests this one, because R8 can break what works without it.
+        // secret. The tests use this one, because R8 can break what works without it.
         create("trial") {
             initWith(getByName("release"))
             applicationIdSuffix = ".trial"
@@ -47,7 +46,6 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
-    testBuildType = "trial"
 
     buildFeatures { compose = true }
 
@@ -74,10 +72,6 @@ dependencies {
     // Both are needed by the Kotlin code that UniFFI generates.
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.jna) { artifact { type = "aar" } }
-
-    androidTestImplementation(libs.androidx.test.ext.junit)
-    androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.androidx.test.uiautomator)
 }
 
 /** Builds the core with `android.sh`, laid out as Android expects: `<abi>/lib*.so`. */

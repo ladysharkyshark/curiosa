@@ -1,4 +1,4 @@
-package io.github.ladysharkyshark.curiosa
+package io.github.ladysharkyshark.curiosa.test
 
 import android.content.Intent
 import android.util.Log
@@ -12,7 +12,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Uses the app like a person, because R8 has renamed what is inside. */
+private const val APP = "io.github.ladysharkyshark.curiosa.trial"
+
 @RunWith(AndroidJUnit4::class)
 class MeasureTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -20,18 +21,31 @@ class MeasureTest {
 
     @Test
     fun everythingWorks() {
-        val context = instrumentation.targetContext
-        val app = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
-        context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        val context = instrumentation.context
+        val app = requireNotNull(context.packageManager.getLaunchIntentForPackage(APP))
+        context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         val start = device.wait(Until.findObject(By.text("Measure")), 60_000)
         assertNotNull("the app did not open", start)
+        screenshot("start")
         start.click()
 
-        val finished = device.wait(Until.hasObject(By.text("Share the result")), 15 * 60_000)
+        if (device.wait(Until.hasObject(By.textStartsWith("Now: Video: H.264, 1080p")), 14 * 60_000)) {
+            // In the middle of the video.
+            Thread.sleep(4_000)
+            screenshot("video")
+        }
+
+        val finished = device.wait(Until.hasObject(By.text("Share the result")), 5 * 60_000)
+        screenshot("end")
         val report = device.findObject(By.textContains("The phone\n"))?.text.orEmpty()
         report.lines().forEach { Log.i("Measured", it) }
         assertNotNull("it did not finish:\n$report", finished.takeIf { it })
         assertFalse(report, report.contains("PROBLEM"))
         assertFalse(report, report.contains("THE APP ENDED"))
+    }
+
+    /** `test.sh` copies them to `android/app/build/screenshots`. */
+    private fun screenshot(name: String) {
+        device.executeShellCommand("screencap -p /data/local/tmp/curiosa-$name.png")
     }
 }

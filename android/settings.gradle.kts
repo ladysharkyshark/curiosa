@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "curiosa"
-include(":app")
+include(":app", ":test")

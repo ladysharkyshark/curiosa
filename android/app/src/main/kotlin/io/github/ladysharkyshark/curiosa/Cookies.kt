@@ -2,6 +2,7 @@ package io.github.ladysharkyshark.curiosa
 
 import android.content.Context
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.CookieManagerCompat
@@ -40,16 +41,25 @@ suspend fun checkCookies(context: Context): List<String> =
         val thread = Thread { answer(server) }.apply { start() }
         val web = WebView(context)
         try {
-            val loaded = CompletableDeferred<Unit>()
+            val loaded = CompletableDeferred<Boolean>()
             web.webViewClient =
                 object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
-                        loaded.complete(Unit)
+                        loaded.complete(true)
+                    }
+
+                    override fun onRenderProcessGone(
+                        view: WebView,
+                        detail: RenderProcessGoneDetail,
+                    ): Boolean {
+                        loaded.complete(false)
+                        return true
                     }
                 }
             web.loadUrl(address)
-            withTimeoutOrNull(20.seconds) { loaded.await() }
-                ?: return@withContext listOf("PROBLEM: the page did not load")
+            if (withTimeoutOrNull(20.seconds) { loaded.await() } != true) {
+                return@withContext listOf("PROBLEM: the page did not load")
+            }
             val found = CookieManagerCompat.getCookieInfo(manager, address)
             val missing = cookies.map { it.substringBefore('=') }.filter { name ->
                 found.none { it.startsWith("$name=") }

@@ -87,13 +87,16 @@ jobs:
           restore-keys: android-
       - run: ./android/build.sh :app:assembleRelease :app:lintRelease
       - run: ./android/test.sh
-      - if: failure()
+      # The pictures also when all went well, because a test can't tell whether it looks right.
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: android-reports
           path: |
+            android/app/build/screenshots/
             android/app/build/reports/
-            android/app/build/outputs/androidTest-results/
+            android/test/build/reports/
+            android/test/build/outputs/androidTest-results/
             ~/.local/share/curiosa-emulator/curiosa.log
 
   # Finds memory that is used after it was freed, also by the C libraries: they get garbage and crash.

@@ -49,7 +49,11 @@ echo "The emulator is ready after $SECONDS s."
 adb logcat -G 16M
 
 result=0
-gradle :app:connectedTrialAndroidTest -Pabi=x86_64 "$@" || result=$?
+gradle :test:connectedTrialAndroidTest -Pabi=x86_64 "$@" || result=$?
+mkdir -p app/build/screenshots
+for picture in start video end; do
+    adb pull "/data/local/tmp/curiosa-$picture.png" app/build/screenshots/ >/dev/null || true
+done
 echo "What the app measured:"
 adb logcat -d -v raw -s Measured:I
 if ((result)); then
