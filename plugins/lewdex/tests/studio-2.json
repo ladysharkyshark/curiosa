@@ -1,0 +1,29 @@
+{
+ "total": 4,
+ "items": [
+  {
+   "type": "video",
+   "path": "films/Example Studio/what? 100% #2.mkv",
+   "id": "a3c2e2df7d05a6d797655743f3589be2",
+   "title": "Second",
+   "performers": [
+    "Kim Test"
+   ],
+   "studios": [
+    "Example Studio"
+   ],
+   "released": null,
+   "added": "2026-12-27T17:01:13Z",
+   "size": 5734742,
+   "width": 1920,
+   "height": 1080,
+   "duration": 8.023,
+   "watched": false,
+   "position": null,
+   "file": "/file/films/Example%20Studio/what%3F%20100%25%20%232.mkv",
+   "thumb": "/thumb/films/Example%20Studio/what%3F%20100%25%20%232.mkv",
+   "preview": "/preview/films/Example%20Studio/what%3F%20100%25%20%232.mkv"
+  }
+ ],
+ "next": null
+}

@@ -1,0 +1,50 @@
+{
+ "total": 4,
+ "items": [
+  {
+   "type": "video",
+   "path": "films/Example Studio/copy.mp4",
+   "id": "d61793635cf0e6c1be25360ff2397a2a",
+   "title": "First & Best",
+   "performers": [
+    "Alex Sample, Kim Test"
+   ],
+   "studios": [
+    "Example Studio"
+   ],
+   "released": "2025-06",
+   "added": "2026-12-27T17:01:17Z",
+   "size": 4081946,
+   "width": 1280,
+   "height": 720,
+   "duration": 12.0,
+   "watched": true,
+   "position": null,
+   "file": "/file/films/Example%20Studio/copy.mp4",
+   "thumb": "/thumb/films/Example%20Studio/copy.mp4",
+   "preview": "/preview/films/Example%20Studio/copy.mp4"
+  },
+  {
+   "type": "video",
+   "path": "films/Example Studio/old.avi",
+   "id": "f4d1b96de0132a4802628efac18c83d3",
+   "title": "old.avi",
+   "performers": [],
+   "studios": [
+    "Example Studio"
+   ],
+   "released": null,
+   "added": "2026-12-27T17:01:16Z",
+   "size": 386592,
+   "width": null,
+   "height": null,
+   "duration": null,
+   "watched": false,
+   "position": null,
+   "file": "/file/films/Example%20Studio/old.avi",
+   "thumb": "/thumb/films/Example%20Studio/old.avi",
+   "preview": "/preview/films/Example%20Studio/old.avi"
+  }
+ ],
+ "next": "AwEAAB_y-2"
+}

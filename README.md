@@ -76,7 +76,8 @@ look through a log before you share it: some classes on a page can say what sect
 
 ```sh
 nix develop
-cargo build --profile plugin --target wasm32-unknown-unknown -p plugin-pornhub -p plugin-xhamster
+cargo build --profile plugin --target wasm32-unknown-unknown -p plugin-lewdex -p plugin-pornhub \
+  -p plugin-xhamster
 CURIOSA_PLUGINS=target/wasm32-unknown-unknown/plugin cargo run --release -p curiosa
 ```
 

@@ -1,0 +1,49 @@
+{
+ "items": [
+  {
+   "type": "video",
+   "path": "people/Sample Person/Holiday/upright.webm",
+   "id": "78754204ed831df7a8afb67799d8b507",
+   "title": "Upright",
+   "performers": [
+    "Sample Person"
+   ],
+   "studios": [],
+   "released": null,
+   "added": "2026-12-27T17:01:16Z",
+   "size": 241318,
+   "width": 360,
+   "height": 640,
+   "duration": 7.003,
+   "watched": false,
+   "position": null,
+   "file": "/file/people/Sample%20Person/Holiday/upright.webm",
+   "thumb": "/thumb/people/Sample%20Person/Holiday/upright.webm",
+   "preview": "/preview/people/Sample%20Person/Holiday/upright.webm"
+  },
+  {
+   "type": "video",
+   "path": "films/Example Studio/copy.mp4",
+   "id": "d61793635cf0e6c1be25360ff2397a2a",
+   "title": "First & Best",
+   "performers": [
+    "Alex Sample, Kim Test"
+   ],
+   "studios": [
+    "Example Studio"
+   ],
+   "released": "2025-06",
+   "added": "2026-12-27T17:01:17Z",
+   "size": 4081946,
+   "width": 1280,
+   "height": 720,
+   "duration": 12.0,
+   "watched": true,
+   "position": null,
+   "file": "/file/films/Example%20Studio/copy.mp4",
+   "thumb": "/thumb/films/Example%20Studio/copy.mp4",
+   "preview": "/preview/films/Example%20Studio/copy.mp4"
+  }
+ ],
+ "next": null
+}

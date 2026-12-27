@@ -129,6 +129,12 @@ impl Cookies {
         Self { token: Some(Arc::new(token)), ..Self::default() }
     }
 
+    /// The same for a [`Plugin`](crate::Plugin) without a [`Core`](crate::Core). Only `server`, such as
+    /// `https://192.0.2.1:8443`, gets the token.
+    pub fn with_token(server: impl Into<String>, secret: impl Into<String>) -> Self {
+        Self::of_token(Token { secret: secret.into(), server: server.into() })
+    }
+
     /// The `Authorization` header for an address, for a [`Fetch`] without a client that makes it.
     pub fn authorization(&self, url: &Url) -> Option<String> {
         let token = self.token.as_ref()?;

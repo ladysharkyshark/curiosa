@@ -1,0 +1,19 @@
+{
+ "version": "0.3.0",
+ "username": "sample-user",
+ "admin": true,
+ "history": true,
+ "resume": true,
+ "sections": [
+  {
+   "path": "films",
+   "name": "Films",
+   "icon": "movie"
+  },
+  {
+   "path": "people",
+   "name": "People",
+   "icon": "person"
+  }
+ ]
+}

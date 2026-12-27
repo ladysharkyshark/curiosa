@@ -2,7 +2,10 @@
 //!
 //! A plugin's `tests/site.json` names a video and a creator that the saved pages have, and says which
 //! file answers which addresses: the first one whose `url` is the start of the address. Everything
-//! else is a 404. Those with `"login": true` only answer someone who is logged in.
+//! else is a 404. Those with `"login": true` only answer someone who is logged in. A page can have a
+//! `status`, and then it needs no file.
+//!
+//! For a plugin whose server is in its settings, `server` is the address that someone entered.
 
 #[path = "common/capture.rs"]
 mod capture;
@@ -12,13 +15,16 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use curiosa_core::types::{
-    ChosenFilter, CreatorItem, Error, Features, HomeSection, Link, Query, RequestError, Sort,
-    VideoItem, VideoPage,
+    ChosenFilter, CreatorItem, Error, Features, HomeSection, Link, Query, RequestError,
+    SettingKind, Sort, VideoItem, VideoPage,
 };
-use curiosa_core::{CallError, Cookie, Cookies, Engine, Fetch, Plugin, Request, Response, Runtime};
+use curiosa_core::{
+    CallError, Cookie, Cookies, Engine, Fetch, Plugin, Request, Response, Runtime, SettingValue,
+};
 use futures_util::future::join_all;
 use serde_json::Value;
 use tokio::sync::{Mutex, MutexGuard};
@@ -45,10 +51,13 @@ struct Page {
     url: String,
     /// Only for someone who is logged in.
     login: bool,
+    status: u16,
     body: String,
 }
 
 struct Saved {
+    /// The site takes tokens, so it is an API and says when there is none.
+    tokens: AtomicBool,
     pages: Vec<Page>,
     mood: std::sync::Mutex<Mood>,
     requests: std::sync::Mutex<Vec<Url>>,
@@ -59,18 +68,22 @@ impl Fetch for Saved {
         &self,
         request: Request,
     ) -> Pin<Box<dyn Future<Output = Result<Response, RequestError>> + Send + '_>> {
-        let logged_in = request.cookies.header(&request.url).contains("test-login=1");
+        let token = request.cookies.authorization(&request.url);
+        let logged_in = token.as_deref() == Some("Bearer 1")
+            || request.cookies.header(&request.url).contains("test-login=1");
         let mut pages = self.pages.iter().filter(|page| logged_in || !page.login);
         let page = pages.find(|page| request.url.as_str().starts_with(&page.url));
         self.requests.lock().unwrap().push(request.url);
-        let page = page.map(|page| page.body.as_str());
+        let refused = !logged_in && self.tokens.load(Ordering::Relaxed);
+        let found = page.map_or(if refused { 401 } else { 404 }, |page| page.status);
+        let page = page.filter(|page| page.status == 200).map(|page| page.body.as_str());
         let (status, body) = match (*self.mood.lock().unwrap(), page) {
             (Mood::Offline, _) => {
                 return Box::pin(async { Err(RequestError::Network("offline".into())) });
             }
             (Mood::Status(status), _) => (status, String::new()),
             (Mood::Says(text), _) => (200, text.into()),
-            (_, None) => (404, String::new()),
+            (_, None) => (found, String::new()),
             (Mood::Fine, Some(page)) => (200, page.into()),
             (Mood::Cut(part), Some(page)) => {
                 (200, page[..page.floor_char_boundary(page.len() * part / 1000)].into())
@@ -99,6 +112,7 @@ enum List {
 
 struct Site {
     folder: String,
+    /// With a login if nothing works without one.
     plugin: Plugin,
     saved: Arc<Saved>,
     video: (String, String),
@@ -147,6 +161,9 @@ impl Site {
 
     /// The plugin for someone with a login, which the site only accepts if it is `1`.
     fn with_login(&self, value: &str) -> Plugin {
+        if let (Some(_), Some(server)) = (&self.plugin.info().token_page, self.plugin.server()) {
+            return self.plugin.logged_in(Cookies::with_token(server, value));
+        }
         let cookies = self.plugin.info().site_hosts.iter().map(|host| Cookie {
             name: "test-login".into(),
             value: value.into(),
@@ -234,16 +251,28 @@ async fn load(runtime: &Runtime, folder: PathBuf) -> Site {
     let page = |page: &Value| Page {
         url: text(&page["url"]),
         login: page["login"] == true,
-        body: text(&page["before"]) + &read(&text(&page["file"])) + &text(&page["after"]),
+        status: page["status"].as_u64().map_or(200, |status| status.try_into().unwrap()),
+        body: page["file"].as_str().map_or(String::new(), |file| {
+            text(&page["before"]) + &read(file) + &text(&page["after"])
+        }),
     };
     let saved = Arc::new(Saved {
+        tokens: AtomicBool::new(false),
         pages: site["pages"].as_array().unwrap().iter().map(page).collect(),
         mood: Default::default(),
         requests: Default::default(),
     });
     let plugin = runtime.load(wasm, saved.clone()).await.unwrap();
+    saved.tokens.store(plugin.info().token_page.is_some(), Ordering::Relaxed);
+    let server = plugin.info().settings.iter().find(|s| matches!(s.kind, SettingKind::Server));
+    let server = server.map(|s| (s.id.clone(), SettingValue::Server(text(&site["server"]))));
+    let plugin = plugin.with_settings(&server.into_iter().collect());
     let (video, creator) = (pair(&site["video"]), pair(&site["creator"]));
-    Site { folder: name, plugin, saved, video, creator }
+    let mut site = Site { folder: name, plugin, saved, video, creator };
+    if site.has(Features::NEEDS_ACCOUNT) {
+        site.plugin = site.with_login("1");
+    }
+    site
 }
 
 fn query(text: &str) -> Query {
@@ -433,6 +462,33 @@ async fn notices_when_nobody_is_logged_in() {
             let noticed = matches!(result, Err(CallError::Site(Error::LoginRequired)));
             assert!(noticed, "{}: {name}: {result:?}", site.folder);
         }
+    }
+}
+
+#[tokio::test]
+async fn tells_the_site_what_someone_does() {
+    for site in sites().await.iter() {
+        let video = &site.video.0;
+        let report = async |plugin: &Plugin| {
+            let mut results = Vec::new();
+            if site.has(Features::REPORT_WATCHED) {
+                results.push(plugin.report_watched(video.clone(), 60, Some(600)).await);
+            }
+            if site.has(Features::SET_FAVOURITE) {
+                results.push(plugin.set_favourite(video.clone(), true).await);
+                results.push(plugin.set_favourite(video.clone(), false).await);
+            }
+            results
+        };
+        let results = report(&site.with_login("1")).await;
+        assert!(results.iter().all(|result| result.is_ok()), "{results:?}");
+        assert!(site.requests().len() >= results.len());
+        for result in report(&site.with_login("old")).await {
+            assert!(matches!(result, Err(CallError::Site(Error::LoginRequired))), "{result:?}");
+        }
+        site.set(Mood::Status(500));
+        assert!(report(&site.with_login("1")).await.iter().all(|result| result.is_err()));
+        site.set(Mood::Fine);
     }
 }
 

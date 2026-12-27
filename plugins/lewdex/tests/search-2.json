@@ -1,0 +1,27 @@
+{
+ "total": 3,
+ "items": [
+  {
+   "type": "video",
+   "path": "people/Sample Person/Holiday/upright.webm",
+   "id": "78754204ed831df7a8afb67799d8b507",
+   "title": "Upright",
+   "performers": [
+    "Sample Person"
+   ],
+   "studios": [],
+   "released": null,
+   "added": "2026-12-27T17:01:16Z",
+   "size": 241318,
+   "width": 360,
+   "height": 640,
+   "duration": 7.003,
+   "watched": false,
+   "position": null,
+   "file": "/file/people/Sample%20Person/Holiday/upright.webm",
+   "thumb": "/thumb/people/Sample%20Person/Holiday/upright.webm",
+   "preview": "/preview/people/Sample%20Person/Holiday/upright.webm"
+  }
+ ],
+ "next": null
+}

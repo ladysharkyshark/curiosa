@@ -1,0 +1,86 @@
+{
+ "server": "https://lewdex.example.com",
+ "video": {
+  "id": "films/Example Studio/first.mp4",
+  "url": "https://lewdex.example.com/view/films/Example%20Studio/first.mp4"
+ },
+ "creator": {
+  "id": "studio/Example%20Studio",
+  "url": "https://lewdex.example.com/search?studio=Example+Studio"
+ },
+ "pages": [
+  {
+   "url": "https://lewdex.example.com/api/v1/search?q=&kind=video&sort=added&dir=desc&after=",
+   "login": true,
+   "file": "search-2.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/search?q=&kind=video&sort=added",
+   "login": true,
+   "file": "search.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/search?q=a&min_duration=x",
+   "login": true,
+   "status": 400
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/me",
+   "login": true,
+   "file": "me.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/liked",
+   "login": true,
+   "file": "liked.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/for-you?kind=video&after=",
+   "login": true,
+   "file": "home-2.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/for-you?",
+   "login": true,
+   "file": "home.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/search?studio=Example+Studio&kind=video&sort=added&dir=desc&after=",
+   "login": true,
+   "file": "studio-2.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/search?studio=Example+Studio&",
+   "login": true,
+   "file": "studio.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/search?q=a&kind=video&after=",
+   "login": true,
+   "file": "search-2.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/search?q=",
+   "login": true,
+   "file": "search.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/items/",
+   "login": true,
+   "file": "item.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/by-id/",
+   "login": true,
+   "file": "item.json"
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/watch",
+   "login": true
+  },
+  {
+   "url": "https://lewdex.example.com/api/v1/rating",
+   "login": true
+  }
+ ]
+}

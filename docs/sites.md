@@ -1,6 +1,6 @@
 # How the sites behave
 
-What was learned about PornHub and xHamster, mostly on 2026-12-26. Sites change, so check before you rely
+What was learned about the sites, mostly on 2026-12-26. Sites change, so check before you rely
 on it. The roadmap has more, under steps 2, 3 and 6.
 
 ## Testing with the real sites
@@ -97,3 +97,17 @@ a browser. Requests without a login start without any.
 - Uploaders can be `creators`, `pornstars`, `channels` or ordinary `users`. The page of a user can be for
   friends only.
 - When a search finds nothing, it shows unrelated videos and doesn't say so.
+
+## Lewdex
+
+Someone's own server, so nothing here can block us. Its `docs/api.md` describes the API that the plugin
+uses.
+
+- The plugin needs a server that is newer than 0.3.0. With an older one, the login says so.
+- A video's ID is the server's, or its path until the server has read a new file. Copies of a file can
+  have the same ID. What that should mean isn't decided in Lewdex, so don't build anything on it.
+- Performers and studios are only names that the search can filter by.
+- It has no list of popular videos. The newest ones are a search without words, sorted by date.
+- Previews are animated WebP pictures. They, the pictures and the files need the login.
+- Files are played and downloaded as they are, so they can be of any kind. Lewdex converts nothing.
+- The saved pages in `plugins/lewdex/tests` are from a test server with made-up videos.

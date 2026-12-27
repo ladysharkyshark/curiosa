@@ -1,0 +1,19 @@
+[package]
+name = "plugin-lewdex"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "lewdex"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+curiosa-plugin = { path = "../../crates/curiosa-plugin" }
+serde_json = "1"
+jiff = { version = "1", default-features = false, features = ["alloc"] }
+percent-encoding = "2"
