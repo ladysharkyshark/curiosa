@@ -98,6 +98,11 @@ pub fn run(core: Core, words: &str) -> iced::Result {
         .run()
 }
 
+/// The names of the sites, by ID.
+fn names(core: &Core) -> impl Iterator<Item = (String, String)> + use<> {
+    core.sites().into_iter().map(|site| (site.info().id.clone(), site.info().name.clone()))
+}
+
 struct App {
     core: Core,
     /// The names of the sites.
@@ -240,6 +245,7 @@ enum Message {
     Downloads(downloads::Message),
     /// Something about the downloads changed.
     DownloadsChanged,
+    PluginsChanged,
     Settings(settings::Message),
     Accounts(accounts::Message),
     Favourites,
@@ -267,10 +273,9 @@ impl App {
             watch::log_problem(library.set_incognito(true));
         }
         let settings = library.settings();
-        let sites = core.sites().iter().map(|site| site.info());
         let mut app = Self {
             notices: failed.collect(),
-            names: sites.map(|info| (info.id.clone(), info.name.clone())).collect(),
+            names: names(&core).collect(),
             core,
             typed: String::new(),
             pages: vec![],
@@ -296,7 +301,13 @@ impl App {
             changes.next().await;
             Some((Message::DownloadsChanged, changes))
         });
-        (app, Task::batch([page, check, lock, run, Task::stream(changes)]))
+        let updates = Task::future(app.core.run_plugin_updates()).discard();
+        let plugins = futures::stream::unfold(app.core.plugin_changes(), |mut changes| async {
+            changes.next().await;
+            Some((Message::PluginsChanged, changes))
+        });
+        let streams = [Task::stream(changes), Task::stream(plugins)];
+        (app, Task::batch([page, check, lock, run, updates].into_iter().chain(streams)))
     }
 
     fn id(&mut self) -> u64 {
@@ -729,6 +740,10 @@ impl App {
                     page.update(message, &self.core);
                 }
             }
+            // The sites can be others now, and everything that is drawn asks for them each time.
+            Message::PluginsChanged => {
+                self.names.extend(names(&self.core));
+            }
             Message::DownloadsChanged => match self.pages.last_mut() {
                 Some(Page::Downloads(page)) => page.refresh(&self.core),
                 Some(Page::Watch(watch, _)) => watch.refresh_download(&self.core),
@@ -823,7 +838,7 @@ impl App {
                 }
             }
             Err(error) => {
-                let why = words::error(self.core.site_name(&creator.site), error);
+                let why = words::error(&self.core.site_name(&creator.site), error);
                 log::info!("{}: could not check a creator: {why}", creator.site);
                 if matches!(self.pages.last(), Some(Page::Subscriptions(_))) {
                     let name = &creator.item.name;
@@ -847,7 +862,7 @@ impl App {
 
     /// The ID of a site with its name.
     fn named(&self, site: String) -> (String, String) {
-        let name = self.core.site_name(&site).to_owned();
+        let name = self.core.site_name(&site);
         (site, name)
     }
 

@@ -2,9 +2,9 @@
 //!
 //! `cargo run -p curiosa-core --example download -- PLUGINS FOLDER [HEIGHT]`
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use curiosa_core::{Core, DownloadState, Library, Search, SiteVideo, What};
+use curiosa_core::{Core, DownloadState, Library, Search, Setup, SiteVideo, What};
 
 /// Prints what the core logs.
 struct Print;
@@ -32,7 +32,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = PathBuf::from(arguments.next().expect("needs a folder for the videos"));
     let height = arguments.next().map(|height| height.parse::<u32>()).transpose()?;
 
-    let core = Core::load(&[Path::new(&plugins)], Library::in_memory()?).await?;
+    let core =
+        Core::load(Setup { own: Some(plugins.into()), ..Setup::default() }, Library::in_memory()?)
+            .await?;
     core.library().change_settings(|settings| settings.download_height = height)?;
     // The best quality is often only in HLS.
     let min_height = height.filter(|height| *height >= 720);

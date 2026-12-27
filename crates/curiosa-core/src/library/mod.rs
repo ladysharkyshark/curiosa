@@ -4,6 +4,7 @@ mod downloads;
 mod history;
 mod logins;
 mod playlists;
+mod plugins;
 mod refusals;
 mod settings;
 mod subscriptions;
@@ -20,6 +21,7 @@ pub use downloads::{Download, DownloadId, DownloadState, Job, Saved, SavedFile};
 pub use history::{Progress, Watched};
 pub use logins::Login;
 pub use playlists::{Playlist, PlaylistId, PlaylistVideo};
+pub use plugins::{FileRow, InstalledRow, RepoRow};
 pub use settings::Settings;
 pub use subscriptions::{NewVideo, Subscription};
 pub use transfer::Imported;
@@ -36,6 +38,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version2.sql"),
     include_str!("version3.sql"),
     include_str!("version4.sql"),
+    include_str!("version5.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.
@@ -314,7 +317,7 @@ impl State {
 }
 
 #[cfg(unix)]
-fn create_folder(folder: &Path) -> std::io::Result<()> {
+pub fn create_folder(folder: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)
 }
@@ -327,7 +330,7 @@ fn create_file(file: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn create_folder(folder: &Path) -> std::io::Result<()> {
+pub fn create_folder(folder: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)
 }
 

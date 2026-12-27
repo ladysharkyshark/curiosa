@@ -7,17 +7,29 @@ const SITE: &str = "https://www.example.com";
 
 struct Test;
 
+/// The ID, the version, and more hosts for the site and for media. Tests write something else of the
+/// same length into the compiled file, so that one build is enough for many plugins.
+static ABOUT: [u8; 128] = *b"about this plugin:test|1|||\
+    .....................................................................................................";
+
 /// Gets lost if every call has an instance of its own.
 static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 impl Plugin for Test {
     fn info() -> Info {
+        // Otherwise the compiler would only keep the parts.
+        let about = std::hint::black_box(&ABOUT);
+        let about = str::from_utf8(about).unwrap().split_once(':').unwrap().1;
+        let parts: Vec<_> = about.split('|').collect();
+        let hosts = |host: &str, more: &str| {
+            [host, more].into_iter().filter(|host| !host.is_empty()).map(Into::into).collect()
+        };
         Info {
-            id: "test".into(),
+            id: parts[0].into(),
             name: "Test".into(),
-            version: 1,
-            site_hosts: vec!["www.example.com".into()],
-            media_hosts: vec!["*.examplecdn.com".into()],
+            version: parts[1].parse().unwrap(),
+            site_hosts: hosts("www.example.com", parts[2]),
+            media_hosts: hosts("*.examplecdn.com", parts[3]),
             login_values: vec!["user".into()],
             features: Features::SEARCH | Features::ACCOUNT | Features::SUBSCRIPTIONS,
             sorts: vec![],

@@ -6,6 +6,11 @@ When something turns out differently while it is built, change this document.
 | Built | Where |
 |---|---|
 | The index, addresses, and the check of a signed plugin | `crates/curiosa-core/src/repo.rs` |
+| Installing, exchanging, going back and removing | `crates/curiosa-core/src/plugins.rs` |
+| Reading repos, and the daily check | `crates/curiosa-core/src/plugins/check.rs` |
+| What is installed, in the library | `crates/curiosa-core/src/library/plugins.rs` |
+
+`crates/curiosa-core/tests/plugins.rs` tests the rules below with made-up repos. No real repo exists yet.
 
 A plugin repo is a Git repository with one `index.json` and signed `.wasm` files. The core reads it over
 HTTPS, checks each signature against the author's pinned key, and changes to a new plugin while the app
@@ -77,6 +82,7 @@ no login of any site.
 - The key is pinned at the first install. An update that is signed with another key is refused.
 - The key of our own plugins comes with the app, so for them not even the first install has to trust the
   repo.
+- An ID that nobody had is logged out at the first install, in case an own file left a login behind.
 - A lost key means: remove the plugin and install it again. There is no way to replace a key.
 
 **IDs**
@@ -89,15 +95,25 @@ no login of any site.
 
 **Updates**
 
-- They install by themselves, once a day, for every repo. "Check now" does it at once.
+- They install by themselves, once a day, for every repo. After a problem with the network, it tries
+  again after an hour. "Check now" does it at once.
 - If an update has a host in `site-hosts` or `media-hosts` that the installed version hasn't, the app
-  asks first and names the new hosts. Someone's login is sent to `site-hosts`.
+  asks first and names the new hosts. Someone's login is sent to `site-hosts`. The update is downloaded
+  already, and waits on the disk.
 - A repo can't offer a version below the highest one that was installed. Only the person can go back.
 - After going back, the version that was left is skipped, and a newer one installs again.
 - A new version has to load, and to match the index, before it replaces the old one. The current and the
   previous file are kept.
 - If the app itself was updated and has another `api`, installed plugins no longer load. Then it checks
   at once, and uses the plugin that came with the app until then, if there is one.
+
+**Installing something new** has two steps, because the hosts are only in the signed file.
+`Core::prepare_plugin` downloads and checks it, so that the app can show the hosts and the key.
+`Core::install_plugin` then installs exactly that file.
+
+**Files** from repos are in `~/.local/share/curiosa/plugins-from-repos`. They are complete before the
+library knows of them, and are checked again at every start. A damaged one is skipped, and the next
+check repairs it. Calls that run during an exchange finish with the old plugin.
 
 **Which file is used**, if several have the same ID:
 

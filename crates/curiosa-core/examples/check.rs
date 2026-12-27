@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use curiosa_core::types::{Features, Protocol, Query, Sort, Stream, VideoPage};
-use curiosa_core::{Core, Library, Site};
+use curiosa_core::{Core, Library, Setup, Site};
 use futures_util::StreamExt;
 
 async fn step<T, E: Debug>(
@@ -168,12 +168,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = args.next().ok_or("which folder has the plugins?")?;
     let text = args.collect::<Vec<_>>().join(" ");
     let text = if text.is_empty() { "massage" } else { &text };
-    let core = Core::load(&[folder], Library::in_memory()?).await?;
+    let core =
+        Core::load(Setup { own: Some(folder.into()), ..Setup::default() }, Library::in_memory()?)
+            .await?;
     for (file, error) in core.failed() {
         println!("{}: {error}", file.display());
     }
     for site in core.sites() {
-        check(site.clone(), text).await;
+        check(site, text).await;
     }
     Ok(())
 }

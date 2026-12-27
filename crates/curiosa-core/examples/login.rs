@@ -163,7 +163,7 @@ async fn main() -> Result<()> {
     let wasm = std::fs::read(Path::new(folder).join(format!("{id}.wasm")))?;
     let plugin = Runtime::new()?.load(wasm, slow.clone()).await?;
     let core = Core::with_sites(vec![Arc::new(plugin)], Library::in_memory()?);
-    let site = core.site(id).ok_or("no such plugin")?.clone();
+    let site = core.site(id).ok_or("no such plugin")?;
     let has = |feature| site.info().features.contains(feature);
 
     match slow.call(|| site.account()).await {

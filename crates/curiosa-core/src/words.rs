@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use crate::types::{self, Timestamp, VideoItem};
-use crate::{AddressError, CallError, Copied, IndexError, LoadError, PluginError};
+use crate::{
+    AddressError, Blocked, CallError, Copied, IndexError, LoadError, PluginError, RepoError,
+};
 
 /// Explains an error of a site, and what helps.
 pub fn error(site: &str, error: &CallError) -> String {
@@ -145,6 +147,63 @@ pub fn address_error(error: &AddressError) -> &'static str {
         }
         AddressError::NotARepository => {
             "Use the address of the repository's main page, such as https://github.com/OWNER/REPO."
+        }
+    }
+}
+
+/// Explains what went wrong with a plugin or a repo. `name` is what it is called.
+pub fn repo_error(name: &str, error: &RepoError) -> String {
+    use types::RequestError;
+    match error {
+        RepoError::Address(error) => address_error(error).into(),
+        RepoError::Known => "This repo is in the list already.".into(),
+        RepoError::Request(RequestError::Status(404)) => {
+            format!(
+                "A file for {name} is missing. The address may be wrong, or the repo is private."
+            )
+        }
+        RepoError::Request(RequestError::NotAllowed(what)) => {
+            format!("{name} wanted something that it may not do ({what}).")
+        }
+        RepoError::Request(request) => {
+            self::error(name, &types::Error::Request(request.clone()).into())
+        }
+        RepoError::Index(error) => index_error(error),
+        RepoError::NotOffered => {
+            format!("The repo has no plugin for {name} that fits this version of Curiosa.")
+        }
+        RepoError::Blocked(why) => blocked(name, *why),
+        RepoError::Older(version) => format!(
+            "The repo has an older plugin for {name} than version {version}, which you had already."
+        ),
+        RepoError::Plugin(error) => plugin_error(name, error),
+        RepoError::ComesWithApp => {
+            format!("The plugin for {name} comes with Curiosa. You can only turn it off.")
+        }
+        RepoError::NotInstalled => format!("The plugin for {name} isn't installed."),
+        RepoError::NoEarlier => format!("There is no earlier plugin for {name}."),
+        RepoError::NotWaiting => format!("This update for {name} isn't there any more."),
+        RepoError::File(_) | RepoError::Library(_) => {
+            format!("The plugin for {name} couldn't be saved: {error}.")
+        }
+        RepoError::Unavailable => "Plugins can't be installed here.".into(),
+    }
+}
+
+/// Says why a plugin that a repo has can't be installed.
+pub fn blocked(name: &str, why: Blocked) -> String {
+    match why {
+        Blocked::OtherAuthor => format!(
+            "You have a plugin for {name} by someone else. This one could use your login there, so \
+             remove the other one first."
+        ),
+        Blocked::NotOurs => {
+            format!("The plugin for {name} should be one of Curiosa's own, but isn't signed by us.")
+        }
+        Blocked::OwnFile => {
+            format!(
+                "You have a file of your own for {name}. Delete that first, and restart Curiosa."
+            )
         }
     }
 }

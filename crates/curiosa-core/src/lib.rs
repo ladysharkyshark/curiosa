@@ -4,11 +4,12 @@
 //! ```no_run
 //! use std::path::Path;
 //!
-//! use curiosa_core::{Core, Library, What};
+//! use curiosa_core::{Core, Library, Setup, What};
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! let library = Library::open(Path::new("/home/me/.local/share/curiosa/library.db"))?;
-//! let core = Core::load(&["/usr/lib/curiosa/plugins"], library).await?;
+//! let bundled = Some("/usr/lib/curiosa/plugins".into());
+//! let core = Core::load(Setup { bundled, ..Setup::default() }, library).await?;
 //! let mut feed = core.feed(What::Home);
 //! for request in feed.more() {
 //!     let site = request.site.clone();
@@ -37,6 +38,7 @@ mod library;
 mod masked;
 mod plugin;
 mod plugin_log;
+mod plugins;
 mod repo;
 mod search;
 mod site;
@@ -60,6 +62,10 @@ pub use library::{
 };
 pub use masked::masked_url;
 pub use plugin::{CallError, LoadError, Plugin, Runtime};
+pub use plugins::{
+    Blocked, InstalledPlugin, OfferedPlugin, PluginChanges, PluginRepo, PluginSource, Plugins,
+    PreparedPlugin, RepoError, Setup, WaitingUpdate,
+};
 pub use repo::{
     API, AddressError, INDEX_FILE, INDEX_FORMAT, Index, IndexError, IndexPlugin, MAX_INDEX,
     MAX_PLUGIN, OWN_KEY, OWN_REPO, PluginError, Release, RepoAddress, file_name, is_id,

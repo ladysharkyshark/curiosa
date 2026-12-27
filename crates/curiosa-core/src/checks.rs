@@ -11,7 +11,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::core::log_problem;
 use crate::types::{Block, Error, RequestError, Timestamp};
-use crate::{CallError, Core, LibraryError, Site, SiteCreator};
+use crate::{CallError, Core, LibraryError, SiteCreator};
 
 /// Between two creators of the same site. PornHub refused everything after some dozens of them at
 /// once.
@@ -39,10 +39,14 @@ pub(crate) struct Pace {
     checked: Arc<tokio::sync::Mutex<Option<Instant>>>,
 }
 
-pub(crate) type Paces = HashMap<String, Pace>;
+/// By the ID of the site. They stay when its plugin is exchanged.
+#[derive(Default)]
+pub(crate) struct Paces(Mutex<HashMap<String, Arc<Pace>>>);
 
-pub(crate) fn paces(sites: &[Arc<dyn Site>]) -> Paces {
-    sites.iter().map(|site| (site.info().id.clone(), Pace::default())).collect()
+impl Paces {
+    fn get(&self, site: &str) -> Arc<Pace> {
+        lock(&self.0).entry(site.into()).or_default().clone()
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -93,11 +97,13 @@ impl Core {
             return Err(LibraryError::Incognito);
         }
         let before = library.now().saturating_sub(age.as_secs());
-        let sites = self.0.paces.iter().filter_map(|(site, pace)| {
+        let sites = self.sites().into_iter().filter_map(|site| {
+            let site = site.info().id.clone();
+            let pace = self.0.paces.get(&site);
             let free = pace.checked.clone().try_lock_owned().ok();
             let mut wanted = lock(&pace.before);
             *wanted = if free.is_some() { before } else { before.max(*wanted) };
-            let state = (self.clone(), site.clone(), free?, false);
+            let state = (self.clone(), site, free?, false);
             Some(Box::pin(unfold(state, |(core, site, mut last, stopped)| async move {
                 if stopped {
                     return None;
@@ -116,7 +122,7 @@ impl Core {
         site: &str,
         last: &mut OwnedMutexGuard<Option<Instant>>,
     ) -> Option<Checked> {
-        let (library, pace) = (self.library(), self.0.paces.get(site)?);
+        let (library, pace) = (self.library(), self.0.paces.get(site));
         loop {
             // Without waiting, if there is nothing to do.
             self.next_creator(site)?;
@@ -168,9 +174,10 @@ impl Core {
 
     fn next_creator(&self, site: &str) -> Option<SiteCreator> {
         let library = self.library();
-        let before = *lock(&self.0.paces.get(site)?.before);
+        let before = *lock(&self.0.paces.get(site).before);
         let off = library.incognito() || library.settings().sites_off.iter().any(|off| off == site);
-        if off || self.has_break(site) {
+        // Its plugin can be gone since the check began.
+        if off || self.has_break(site) || self.site(site).is_none() {
             return None;
         }
         library.unchecked(site, before).unwrap_or_else(|error| {
@@ -186,9 +193,7 @@ impl Core {
 
     /// Remembers that someone opened something, so that checks wait.
     pub(crate) fn opened(&self, site: &str) {
-        if let Some(pace) = self.0.paces.get(site) {
-            *lock(&pace.opened) = Some(Instant::now());
-        }
+        *lock(&self.0.paces.get(site).opened) = Some(Instant::now());
     }
 
     /// Notices when a site refuses something.

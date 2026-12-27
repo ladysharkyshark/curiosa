@@ -43,7 +43,7 @@ impl Accounts {
             Message::LogIn(site, browser) => {
                 self.busy = Some(site.clone());
                 self.told = None;
-                let name = core.site_name(&site).to_owned();
+                let name = core.site_name(&site);
                 let account = core.log_in_from(&site, &browser);
                 Task::perform(account, move |result| {
                     let result = result.map(|_| ()).map_err(|error| {
@@ -67,7 +67,7 @@ impl Accounts {
             Message::Copy(site) => {
                 self.busy = Some(site.clone());
                 self.told = None;
-                let name = core.site_name(&site).to_owned();
+                let name = core.site_name(&site);
                 Task::perform(core.copy_subscriptions(&site), move |result| {
                     let result = match result {
                         Ok(copied) if copied.missing.is_empty() && copied.stopped.is_none() => {
@@ -95,7 +95,7 @@ impl Accounts {
                      on a site for you.";
         let kept = "Curiosa copies the login from your browser, and keeps it on this computer without \
                     encryption. Exports leave it out, and plugins never see it.";
-        let sites = core.sites().iter().map(|site| self.site(core, site.info()));
+        let sites = core.sites().into_iter().map(|site| self.site(core, site.info()));
         column![
             container(text(about).size(17)).max_width(640),
             column(sites).spacing(6),
@@ -105,7 +105,7 @@ impl Accounts {
         .into()
     }
 
-    fn site<'a>(&'a self, core: &'a Core, site: &'a curiosa_core::types::Info) -> Element<'a> {
+    fn site(&self, core: &Core, site: &curiosa_core::types::Info) -> Element<'_> {
         let id = &site.id;
         let logins = watch::log_problem(core.library().logins()).unwrap_or_default();
         let account = logins.into_iter().find(|login| login.site == *id).map(|login| login.account);
@@ -150,7 +150,7 @@ impl Accounts {
             Ok(words) => text(words),
             Err(words) => text(words).style(text::warning),
         });
-        let about = column![look::heading(&site.name, 19.0), text(state), told].spacing(3);
+        let about = column![look::heading(site.name.clone(), 19.0), text(state), told].spacing(3);
         let buttons = row(buttons).spacing(16).align_y(Center).wrap();
         let content = row![about.width(Fill), buttons].spacing(20).align_y(Center);
         container(content).padding([10, 18]).width(Fill).style(look::panel).into()

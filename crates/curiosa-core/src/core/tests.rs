@@ -245,7 +245,7 @@ async fn sites_can_be_turned_off() {
     assert!(core.feed(What::Home).more().is_empty());
     let error = core.video("missing", "1".into()).await.unwrap_err();
     assert!(matches!(error, CallError::NoPlugin));
-    assert_eq!((core.site_name("fake"), core.site_name("missing")), ("Fake", "missing"));
+    assert_eq!([core.site_name("fake"), core.site_name("missing")], ["Fake", "missing"]);
 }
 
 #[tokio::test]

@@ -1,14 +1,17 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::checks::{Paces, paces};
+use crate::checks::Paces;
 use crate::download::Downloads;
 use crate::feed::{Feed, PageRequest, What};
-use crate::plugin::{LoadError, Runtime};
+use crate::plugin::Runtime;
+use crate::plugins::Loaded;
+use crate::repo::OWN_KEY;
 use crate::types::{CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
 use crate::{
-    Answer, Browser, CallError, Fetch, Library, LibraryError, Search, Site, SiteCreator, SiteVideo,
+    Answer, Browser, CallError, Library, LibraryError, PluginError, Search, Setup, Site,
+    SiteCreator, SiteVideo,
 };
 
 /// Everything that the apps for Linux and Android share: the sites, and the [`Library`]. Cheap to
@@ -20,9 +23,8 @@ use crate::{
 pub struct Core(pub(crate) Arc<Inner>);
 
 pub(crate) struct Inner {
-    sites: Vec<Arc<dyn Site>>,
-    failed: Vec<(PathBuf, LoadError)>,
-    library: Library,
+    pub(crate) loaded: Loaded,
+    pub(crate) library: Library,
     pub(crate) downloads: Downloads,
     pub(crate) paces: Paces,
 }
@@ -39,41 +41,27 @@ pub enum StartError {
 }
 
 impl Core {
-    /// Loads every `.wasm` file in these folders. Folders that don't exist are skipped.
-    ///
-    /// If two plugins have the same ID, the one from the later folder is used, so that someone can
-    /// replace a plugin that came with the app. Needs a Tokio runtime.
-    pub async fn load(folders: &[impl AsRef<Path>], library: Library) -> Result<Self, StartError> {
+    /// Loads all plugins. Folders that don't exist are skipped. Which file is used if several have the
+    /// same ID is in `docs/plugin-repos.md`. Needs a Tokio runtime.
+    pub async fn load(setup: Setup, library: Library) -> Result<Self, StartError> {
         let runtime = Runtime::new()?;
-        let fetch: Arc<dyn Fetch> = Arc::new(Browser::new()?);
-        let mut sites: Vec<Arc<dyn Site>> = Vec::new();
-        let mut failed = Vec::new();
-        for file in folders.iter().flat_map(|folder| plugins_in(folder.as_ref())) {
-            let plugin = match std::fs::read(&file) {
-                Ok(wasm) => runtime.load(wasm, fetch.clone()).await,
-                Err(error) => Err(LoadError::File(error)),
-            };
-            match plugin {
-                Ok(plugin) => {
-                    sites.retain(|other| other.info().id != plugin.info().id);
-                    sites.push(Arc::new(plugin));
-                }
-                Err(error) => {
-                    log::error!("{}: {error}", file.display());
-                    failed.push((file, error));
-                }
-            }
-        }
-        sites.sort_by(|a, b| a.info().id.cmp(&b.info().id));
-        let paces = paces(&sites);
-        let downloads = Downloads::default();
-        Ok(Self(Arc::new(Inner { sites, failed, library, downloads, paces })))
+        let fetch = match &setup.fetch {
+            Some(fetch) => fetch.clone(),
+            None => Arc::new(Browser::new()?),
+        };
+        let setup = Setup { key: setup.key.or(OWN_KEY.map(Into::into)), ..setup };
+        let loaded = Loaded::load(setup, runtime, fetch, &library).await;
+        Ok(Self::new(loaded, library))
     }
 
     /// Uses these sites instead of plugins. For tests.
     pub fn with_sites(sites: Vec<Arc<dyn Site>>, library: Library) -> Self {
-        let (paces, downloads) = (paces(&sites), Downloads::default());
-        Self(Arc::new(Inner { sites, failed: vec![], library, downloads, paces }))
+        Self::new(Loaded::only(sites), library)
+    }
+
+    fn new(loaded: Loaded, library: Library) -> Self {
+        let (downloads, paces) = (Downloads::default(), Paces::default());
+        Self(Arc::new(Inner { loaded, library, downloads, paces }))
     }
 
     /// History, subscriptions, playlists and settings.
@@ -81,31 +69,32 @@ impl Core {
         &self.0.library
     }
 
-    /// All sites, also the ones that are turned off in the settings.
-    pub fn sites(&self) -> &[Arc<dyn Site>] {
-        &self.0.sites
+    /// All sites, also the ones that are turned off in the settings. They change when a plugin is
+    /// installed, updated or removed, see [`plugin_changes`](Self::plugin_changes).
+    pub fn sites(&self) -> Vec<Arc<dyn Site>> {
+        self.0.loaded.sites()
     }
 
-    /// The site with this ID.
-    pub fn site(&self, id: &str) -> Option<&Arc<dyn Site>> {
-        self.sites().iter().find(|site| site.info().id == id)
+    /// The site with this ID, with the plugin that it has now.
+    pub fn site(&self, id: &str) -> Option<Arc<dyn Site>> {
+        self.sites().into_iter().find(|site| site.info().id == id)
     }
 
     /// The name of a site, or its ID if its plugin is gone.
-    pub fn site_name<'a>(&'a self, id: &'a str) -> &'a str {
-        self.site(id).map_or(id, |site| &site.info().name)
+    pub fn site_name(&self, id: &str) -> String {
+        self.site(id).map_or_else(|| id.into(), |site| site.info().name.clone())
     }
 
-    /// The files that could not be loaded.
-    pub fn failed(&self) -> &[(PathBuf, LoadError)] {
-        &self.0.failed
+    /// The files that could not be loaded at the start.
+    pub fn failed(&self) -> &[(PathBuf, PluginError)] {
+        &self.0.loaded.failed
     }
 
     /// A list from all sites that are turned on. Without those that need a login and have none, which
     /// for [`What::Favourites`] is all of them.
     pub fn feed(&self, what: What) -> Feed {
         let off = self.library().settings().sites_off;
-        let sites = self.sites().iter().filter(|site| {
+        let sites = self.sites().into_iter().filter(|site| {
             let info = site.info();
             let favourites = what == What::Favourites;
             let needs_login = favourites || info.features.contains(Features::NEEDS_ACCOUNT);
@@ -192,7 +181,7 @@ impl Core {
     /// Downloads the picture of a creator, or another one that a site named. For videos, use
     /// [`thumbnail`](Self::thumbnail).
     pub fn image(&self, site: &str, url: String) -> Answer<'static, Vec<u8>, RequestError> {
-        match self.site(site).cloned() {
+        match self.site(site) {
             Some(site) => Box::pin(async move { site.image(&url).await }),
             None => Box::pin(async { Err(RequestError::Network("there is no plugin".into())) }),
         }
@@ -269,7 +258,7 @@ impl Core {
         T: Send + 'static,
         F: Future<Output = Result<T, CallError>> + Send + 'static,
     {
-        let answer: Answer<'static, T> = match (self.site(site).cloned(), self.login(site)) {
+        let answer: Answer<'static, T> = match (self.site(site), self.login(site)) {
             (None, _) => return Box::pin(async { Err(CallError::NoPlugin) }),
             (Some(_), Some(login)) => login.call(call),
             (Some(site), None) if site.info().features.contains(Features::NEEDS_ACCOUNT) => {
@@ -295,15 +284,6 @@ pub(crate) fn log_problem(result: Result<(), LibraryError>) {
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
-}
-
-fn plugins_in(folder: &Path) -> Vec<PathBuf> {
-    let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path());
-    let mut files: Vec<_> = files
-        .filter(|file| file.extension().is_some_and(|extension| extension == "wasm"))
-        .collect();
-    files.sort();
-    files
 }
 
 #[cfg(test)]

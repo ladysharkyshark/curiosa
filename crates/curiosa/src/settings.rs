@@ -390,12 +390,13 @@ fn columns<'a>(width: f32, left: Element<'a>, right: Element<'a>) -> Element<'a>
 
 fn sites(core: &Core) -> Element<'_> {
     let off = core.library().settings().sites_off;
-    let sites = core.sites().iter().map(|site| {
+    let sites = core.sites().into_iter().map(|site| {
         let info = site.info();
         let on = !off.contains(&info.id);
         let state = if on { "Is searched and shown" } else { "Turned off" };
         let id = info.id.clone();
-        let about = column![look::heading(&info.name, 19.0), text(state)].spacing(3).width(Fill);
+        let about =
+            column![look::heading(info.name.clone(), 19.0), text(state)].spacing(3).width(Fill);
         let content =
             row![about, switch(on, true, move |on| Message::Site(id.clone(), on))].align_y(Center);
         container(content).padding([10, 18]).style(look::panel).into()

@@ -95,7 +95,7 @@ impl Core {
         mut cookies: Vec<Cookie>,
         engine: Engine,
     ) -> Answer<'static, Account, LoginError> {
-        let (library, site) = (self.library().clone(), self.site(site).cloned());
+        let (core, library, site) = (self.clone(), self.library().clone(), self.site(site));
         Box::pin(async move {
             let site = site.ok_or(CallError::NoPlugin)?;
             if library.incognito() {
@@ -116,6 +116,8 @@ impl Core {
                 cookies.iter_mut().filter(|cookie| **cookie == old).for_each(|c| *c = new.clone());
             }
             let login = Login { site: site.info().id.clone(), account };
+            // The next plugin with this ID can be from someone else.
+            core.site(&login.site).ok_or(CallError::NoPlugin)?;
             library.log_in(&login, &cookies, engine)?;
             Ok(login.account)
         })

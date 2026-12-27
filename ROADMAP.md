@@ -58,6 +58,8 @@ Android will call the same core, so it is shaped for that from the start:
 - Players stay separate per platform. Shared decisions, such as which quality to pick, are in the core.
 - `Core` is the only thing an app needs. It has the sites, and the `Library` with everything that is
   kept on the device. An app only draws what these return, and says what someone did.
+- Plugins are exchanged while the app runs. So `Core::sites` returns a new list each time, and
+  `Core::plugin_changes` says when to ask again.
 - Incognito is a switch in the library, which then refuses to add anything. An app can't forget it.
 - Database calls block for some milliseconds, and deleted data is overwritten in the file.
 - The library keeps the pictures of its videos, because the addresses of PornHub's expire.
@@ -234,7 +236,8 @@ Done when: an interrupted download finishes after a restart, and the file plays 
 
 - Add and remove repos, with a default one. Install, update and roll back plugins.
 - Signatures: the author's key is pinned on first install.
-- The plan for both is in [docs/plugin-repos.md](docs/plugin-repos.md).
+- The plan for both is in [docs/plugin-repos.md](docs/plugin-repos.md). The core does all of it. The
+  settings don't show it yet.
 - Cookie import, then subscriptions, favourites and premium videos from the account.
 
 How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:

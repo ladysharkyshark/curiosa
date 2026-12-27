@@ -40,8 +40,9 @@ impl Preview {
         let Some(url) = &self.card.item.preview else { return };
         let mut builder = Video::builder(url);
         // The same as for pictures: some servers want it, and it only names the site.
-        let hosts = core.site(&self.card.site).map(|site| site.info().site_hosts.as_slice());
-        if let Some(host) = hosts.unwrap_or_default().iter().find(|host| !host.starts_with('*')) {
+        let site = core.site(&self.card.site);
+        let hosts = site.iter().flat_map(|site| &site.info().site_hosts);
+        if let Some(host) = hosts.into_iter().find(|host| !host.starts_with('*')) {
             builder = builder.header("Referer", &format!("https://{host}/"));
         }
         match builder.build() {
