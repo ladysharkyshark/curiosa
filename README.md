@@ -25,10 +25,14 @@ nix run . -- some words  # starts with a search
 | F, or a double click | Fullscreen |
 | Escape | Leave fullscreen, or go back |
 | / | Search |
+| R | Load a list again |
 | Tab, Enter | Go to the next button in the settings, and press it |
 | ? | Show all keys |
 
 Pasting the address of a video into the search opens it.
+
+Curiosa remembers what the sites answered for up to an hour, so that it doesn't ask them for the same
+again. So a list can be a little old. R, or the button next to the search, loads a new one.
 
 ## More sites
 

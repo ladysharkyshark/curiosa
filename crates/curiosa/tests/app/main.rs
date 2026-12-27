@@ -47,7 +47,7 @@ fn main() {
     let folder = tempfile::tempdir().unwrap();
     fake::make_video(folder.path());
     let mut test = Test::start(folder.path());
-    test.browse();
+    test.browse(folder.path());
     test.watch();
     test.go_back();
     test.browse_while_it_plays();
@@ -181,11 +181,20 @@ impl Test {
         }
     }
 
-    fn browse(&mut self) {
+    fn browse(&mut self, folder: &Path) {
         self.expect("home with both sites", |p| has(p, is_blue) && has(p, is_red));
         self.run("wtype", &["kiss", "-k", "Return"]);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("search results", |p| has(p, is_blue) && has(p, is_red));
+        // Each site is only asked again if someone wants that.
+        self.run("wtype", &["/kiss", "-k", "Return"]);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("same results", |p| has(p, is_blue) && has(p, is_red));
+        assert_eq!(fake::asked(folder, "kiss"), 2);
+        self.run("wtype", &["r"]);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("results loaded again", |p| has(p, is_blue) && has(p, is_red));
+        assert_eq!(fake::asked(folder, "kiss"), 4);
         self.point(350, 200);
         self.expect("preview", |p| has(p, is_white));
         // It starts again at the end.

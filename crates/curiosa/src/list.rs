@@ -106,6 +106,11 @@ impl List {
         self.load(requests, core)
     }
 
+    /// Whether every site has answered, so that it can be loaded again.
+    pub fn is_loaded(&self) -> bool {
+        !self.feed.sites().any(|(_, state)| matches!(state, FeedState::Loading))
+    }
+
     /// Tries a site again that failed.
     pub fn retry(&mut self, site: &str, core: &Core) -> Task<Message> {
         let request = self.feed.retry(site);
@@ -232,10 +237,9 @@ impl List {
                     .collect();
                 Some(filters::view(search, self.site.as_ref(), names, &missing, width))
             }
-            What::Creator { .. } => self
-                .creator
-                .as_ref()
-                .map(|about| about.view(names, pictures, !core.library().incognito())),
+            What::Creator { .. } => self.creator.as_ref().map(|about| {
+                about.view(names, pictures, !core.library().incognito(), self.is_loaded())
+            }),
         };
         // Without anything in them, they would still have space around them.
         let failures = |first| {
@@ -269,7 +273,13 @@ impl List {
 }
 
 impl About {
-    fn view<'a>(&'a self, names: &'a Names, pictures: &'a Pictures, keeps: bool) -> Element<'a> {
+    fn view<'a>(
+        &'a self,
+        names: &'a Names,
+        pictures: &'a Pictures,
+        keeps: bool,
+        loaded: bool,
+    ) -> Element<'a> {
         let item = &self.creator.item;
         let details = self.details.as_ref();
         let facts = [
@@ -285,7 +295,10 @@ impl About {
         let copy = details.map(|details| {
             look::action(Icon::Link, "Copy link").on_press(Message::Copy(details.url.clone()))
         });
-        let actions = row![subscribe(&self.creator, self.subscribed, keeps), copy].spacing(14);
+        let refresh = look::action(Icon::Refresh, "Load again")
+            .on_press_maybe(loaded.then_some(Message::Refresh));
+        let subscribe = subscribe(&self.creator, self.subscribed, keeps);
+        let actions = row![subscribe, copy, refresh].spacing(14);
         let about = column![
             look::heading(&item.name, 38.0),
             text(facts).style(text::secondary),

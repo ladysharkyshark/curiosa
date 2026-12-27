@@ -1,5 +1,6 @@
 //! What someone keeps on this device: history, subscriptions, playlists and settings.
 
+mod answers;
 mod downloads;
 mod history;
 mod logins;
@@ -17,6 +18,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
+pub use answers::{Asked, Permit, Question};
 pub use downloads::{Download, DownloadId, DownloadState, Job, Saved, SavedFile};
 pub use history::{Progress, Watched};
 pub use logins::Login;
@@ -40,6 +42,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version4.sql"),
     include_str!("version5.sql"),
     include_str!("version6.sql"),
+    include_str!("version7.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.
@@ -137,10 +140,12 @@ impl Library {
             change.execute_batch(sql)?;
         }
         change.pragma_update(None, "user_version", VERSIONS.len() as i64)?;
+        let clock = || SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, millis);
+        answers::delete_old(&change, clock())?;
         change.commit()?;
 
         let settings = settings::load(&db)?;
-        let clock = Box::new(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, millis));
+        let clock = Box::new(clock);
         Ok(Self(Arc::new(Mutex::new(State { db, incognito: false, settings, clock }))))
     }
 

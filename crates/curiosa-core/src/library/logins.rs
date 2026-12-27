@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{Library, Result};
+use super::{Library, Result, answers};
 use crate::http::{Cookie, Engine};
 use crate::types::Account;
 
@@ -32,6 +32,7 @@ impl Library {
     pub fn log_out(&self, site: &str) -> Result<()> {
         self.delete(|change| {
             change.execute("DELETE FROM logins WHERE site = ?1", [site])?;
+            answers::forget_answers(change, Some(site))?;
             Ok(())
         })
     }
@@ -45,6 +46,7 @@ impl Library {
             let other = "DELETE FROM feeds WHERE site = ?1
                          AND NOT EXISTS (SELECT 1 FROM logins WHERE site = ?1 AND name = ?2)";
             change.execute(other, [site, &account.name])?;
+            answers::forget_answers(change, Some(site))?;
             change.execute(
                 sql,
                 params![

@@ -460,3 +460,29 @@ fn updates_what_the_site_says() {
     assert!(library.history("", None).unwrap().rows[0].gone);
     assert_eq!(count(&library, "videos"), 1);
 }
+
+#[test]
+fn answers_have_a_limit() {
+    let (library, time) = library();
+    let asked = |id: usize| Asked {
+        site: "a".into(),
+        plugin: 1,
+        question: Question::Creator(id.to_string()),
+        cursor: None,
+    };
+    let answer = "a".repeat(1_000_000);
+    for id in 0..30 {
+        time.fetch_add(1, Relaxed);
+        let permit = library.permit(&asked(id).question).unwrap().unwrap();
+        library.keep(&asked(id), &answer, permit).unwrap();
+    }
+    // The last ones, with the quotes around them.
+    assert_eq!(count(&library, "answers"), 19);
+    assert!(library.answer::<String>(&asked(10)).unwrap().is_none());
+    assert!(library.answer::<String>(&asked(11)).unwrap().is_some());
+    // Old ones go with the next change.
+    time.fetch_add(24 * HOUR, Relaxed);
+    let permit = library.permit(&asked(0).question).unwrap().unwrap();
+    library.keep(&asked(0), &"new", permit).unwrap();
+    assert_eq!(count(&library, "answers"), 1);
+}

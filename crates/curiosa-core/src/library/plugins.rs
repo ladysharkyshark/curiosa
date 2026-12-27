@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{Library, Result};
+use super::{Library, Result, answers};
 use crate::Index;
 
 /// A plugin from a repo, and what is known of it.
@@ -67,6 +67,7 @@ impl Library {
         self.update(|change| {
             if log_out {
                 change.execute("DELETE FROM logins WHERE site = ?1", [&plugin.site])?;
+                answers::forget_answers(change, Some(&plugin.site))?;
             }
             change.execute("DELETE FROM plugins WHERE site = ?1", [&plugin.site])?;
             let InstalledRow { site, name, key, repo, highest, went_back, skipped, problem, files } =
@@ -91,6 +92,7 @@ impl Library {
     pub(crate) fn remove_plugin_row(&self, site: &str) -> Result<()> {
         self.delete(|change| {
             change.execute("DELETE FROM logins WHERE site = ?1", [site])?;
+            answers::forget_answers(change, Some(site))?;
             change.execute("DELETE FROM plugins WHERE site = ?1", [site])?;
             Ok(())
         })

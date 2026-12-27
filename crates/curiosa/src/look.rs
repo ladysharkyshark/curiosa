@@ -109,6 +109,7 @@ icons! {
     Pause "pause"
     Play "play"
     Playlists "playlists"
+    Refresh "refresh"
     Search "search"
     Settings "settings"
     SkipNext "skip_next"

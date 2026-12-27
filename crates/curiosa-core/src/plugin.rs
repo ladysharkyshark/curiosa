@@ -1,3 +1,4 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -22,10 +23,30 @@ pub mod bindings {
         world: "plugin",
         // So that all of them can be interrupted.
         exports: { default: async },
-        additional_derives: [PartialEq],
+        additional_derives: [PartialEq, serde::Deserialize, serde::Serialize],
     });
 }
 use bindings::curiosa::plugin as wit;
+
+/// Every type needs these if one has them, but wasmtime can't derive them for flags. Only what a plugin
+/// says about itself has flags, and that is never kept.
+mod flags {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
+
+    use crate::types::Features;
+
+    impl Serialize for Features {
+        fn serialize<S: Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+            Err(ser::Error::custom("features are not kept"))
+        }
+    }
+
+    impl<'de> Deserialize<'de> for Features {
+        fn deserialize<D: Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+            Err(de::Error::custom("features are not kept"))
+        }
+    }
+}
 
 /// How often we look whether a plugin computes for too long.
 const TICK: Duration = Duration::from_millis(10);
@@ -123,6 +144,8 @@ impl Runtime {
     /// Loads a plugin, which sends its requests with `fetch`.
     pub async fn load(&self, wasm: Vec<u8>, fetch: Arc<dyn Fetch>) -> Result<Plugin, LoadError> {
         let incompatible = |error: wasmtime::Error| LoadError::Incompatible(format!("{error:#}"));
+        let mut build = DefaultHasher::new();
+        wasm.hash(&mut build);
         // Compiling takes a moment.
         let engine = self.engine.clone();
         let component = tokio::task::spawn_blocking(move || Component::new(&engine, wasm));
@@ -151,6 +174,7 @@ impl Runtime {
             code: Arc::new(code),
             media: Arc::new(media),
             info: Arc::new(info),
+            build: build.finish(),
             login: None,
         })
     }
@@ -166,6 +190,7 @@ pub struct Plugin {
     /// Where pictures and streams may come from. They never get the login.
     media: Arc<Hosts>,
     info: Arc<Info>,
+    build: u64,
     /// Goes to `site_hosts` with every request.
     login: Option<Cookies>,
 }
@@ -263,6 +288,11 @@ impl Plugin {
     /// What the site is called, where it is, and what it can do.
     pub fn info(&self) -> &Info {
         &self.info
+    }
+
+    /// Another number for every change of the plugin's file, also if its version stays the same.
+    pub fn build(&self) -> u64 {
+        self.build
     }
 
     /// Recognises an address that someone pasted.

@@ -64,6 +64,17 @@ Android will call the same core, so it is shaped for that from the start:
 - Incognito is a switch in the library, which then refuses to add anything. An app can't forget it.
 - Database calls block for some milliseconds, and deleted data is overwritten in the file.
 - The library keeps the pictures of its videos, because the addresses of PornHub's expire.
+- It also keeps what plugins return for lists, creators and comments, so that the sites get fewer
+  requests (`answers.rs`):
+  - A search and a creator's videos are good for an hour, the start page for 30 minutes, favourites and
+    comments for 10 minutes, and what a site says about a creator for a day. All pages of a list get old
+    together. `Core::ask_again` ends that earlier.
+  - Streams are never kept, because their addresses expire and contain the visitor's IP address. Playing
+    a video always asks the site, and so does the check for new videos of subscriptions.
+  - Errors and empty pages are not kept, and nothing is read or kept while incognito.
+  - Logging in or out, or removing a plugin, deletes everything of the site. A plugin whose file changed
+    is asked again. Deleting the history deletes all of it.
+  - It is at most 20 MB, and the oldest goes first.
 
 ## Tests
 

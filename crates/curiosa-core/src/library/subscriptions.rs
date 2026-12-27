@@ -3,8 +3,8 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
-    Cursor, Library, Page, Result, find_creator, millis, put_creator, put_video, read_video,
-    timestamp, video_columns,
+    Cursor, Library, Page, Question, Result, answers, find_creator, millis, put_creator, put_video,
+    read_video, timestamp, video_columns,
 };
 use crate::types::{CreatorItem, Timestamp, VideoItem};
 use crate::{SiteCreator, SiteVideo};
@@ -58,7 +58,9 @@ impl Library {
             let sql = "DELETE FROM subscriptions
                        WHERE creator = (SELECT key FROM creators WHERE site = ?1 AND id = ?2)";
             change.execute(sql, [site, creator])?;
-            Ok(())
+            let creator = creator.to_owned();
+            let about = [Question::Creator(creator.clone()), Question::CreatorVideos(creator)];
+            answers::forget_about(change, site, &about)
         })
     }
 

@@ -263,9 +263,16 @@ async fn reads_one_list_instead_of_asking_for_everyone() {
     let video = VideoItem { creator: Some(creators[0].item.clone()), ..item("1") };
     *site.feed.lock().unwrap() = Ok(vec![video]);
     core.library().wait(HOUR);
+    *site.videos.lock().unwrap() = vec![item("0")];
+    core.creator_videos("fake", "a".into(), None).await.unwrap();
+    core.creator_videos("fake", "a".into(), None).await.unwrap();
+    assert_eq!(site.asked(), ["a"]);
     let checked = check(&core, HOUR).await;
     assert!(matches!(checked[..], [Checked { creator: None, result: Ok(1), .. }]));
     assert_eq!(site.asked(), ["feed"]);
+    // The page of the creator that was kept doesn't have the new video.
+    core.creator_videos("fake", "a".into(), None).await.unwrap();
+    assert_eq!(site.asked(), ["a"]);
 
     // A week later. That creators are refused doesn't stop the list.
     core.library().wait(HOUR * 24 * 8);
@@ -348,4 +355,18 @@ async fn sites_can_need_an_account() {
     assert!(core.feed(What::Home).more().is_empty());
     let error = core.video("fake", "1".into()).await.unwrap_err();
     assert!(matches!(error, CallError::LoggedOut));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_is_never_older_than_the_last_check() {
+    let (core, site) = core();
+    follow(&core, &["a"]);
+    core.creator_videos("fake", "a".into(), None).await.unwrap();
+    *site.videos.lock().unwrap() = vec![item("1")];
+    // Checks always ask.
+    check(&core, Duration::ZERO).await;
+    assert_eq!(site.asked(), ["a", "a"]);
+    let page = core.creator_videos("fake", "a".into(), None).await.unwrap();
+    assert_eq!(page.items, [item("1")]);
+    assert!(site.asked().is_empty());
 }

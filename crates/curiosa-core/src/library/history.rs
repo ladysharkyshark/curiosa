@@ -3,8 +3,8 @@ use std::time::Duration;
 use rusqlite::{OptionalExtension, ToSql, params};
 
 use super::{
-    Cursor, Library, Page, Result, duration, find_video, millis, put_video, read_video, timestamp,
-    video_columns,
+    Cursor, Library, Page, Question, Result, answers, duration, find_video, millis, put_video,
+    read_video, timestamp, video_columns,
 };
 use crate::SiteVideo;
 use crate::types::Timestamp;
@@ -141,19 +141,22 @@ impl Library {
         })
     }
 
-    /// Deletes one video from the history.
+    /// Deletes one video from the history, and its comments from the answers that were kept.
     pub fn forget(&self, site: &str, id: &str) -> Result<()> {
         self.delete(|change| {
             let sql = "DELETE FROM history
                        WHERE video = (SELECT key FROM videos WHERE site = ?1 AND id = ?2)";
             change.execute(sql, [site, id])?;
-            Ok(())
+            answers::forget_about(change, site, &[Question::Comments(id.into())])
         })
     }
 
-    /// Deletes the whole history.
+    /// Deletes the whole history, and all answers of sites that were kept.
     pub fn clear_history(&self) -> Result<()> {
-        self.delete(|change| Ok(change.execute_batch("DELETE FROM history")?))
+        self.delete(|change| {
+            change.execute_batch("DELETE FROM history")?;
+            answers::forget_answers(change, None)
+        })
     }
 }
 

@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::checks::Paces;
 use crate::download::Downloads;
 use crate::feed::{Feed, PageRequest, What};
+use crate::library::Question;
 use crate::plugin::Runtime;
 use crate::plugins::Loaded;
 use crate::repo::OWN_KEY;
@@ -110,14 +111,19 @@ impl Core {
     }
 
     /// Gets a page for a [`Feed`].
+    ///
+    /// For a while, this returns what the site answered before, like everything here except
+    /// [`video`](Self::video) and the calls about accounts. [`ask_again`](Self::ask_again) ends that.
     pub fn page(&self, what: &What, request: PageRequest) -> Answer<'static, VideoPage> {
         let PageRequest { site, cursor } = request;
         match what {
-            What::Home => self.call(&site, |site| async move { site.home(cursor).await }),
+            What::Home => self.kept(&site, Question::Home, cursor.clone(), || {
+                self.call(&site, |site| async move { site.home(cursor).await })
+            }),
             What::Search(search) => self.search(&site, search, cursor),
-            What::Favourites => {
+            What::Favourites => self.kept(&site, Question::Favourites, cursor.clone(), || {
                 self.call_logged_in(&site, |site| async move { site.favourites(cursor).await })
-            }
+            }),
             What::Creator { id, .. } => self.creator_videos(&site, id.clone(), cursor),
         }
     }
@@ -130,14 +136,16 @@ impl Core {
         cursor: Option<String>,
     ) -> Answer<'static, VideoPage> {
         let search = search.clone();
-        self.call(site, |site| async move {
-            let query = search.query(site.info(), now());
-            site.search(query, cursor).await
+        self.kept(site, Question::Search(search.clone()), cursor.clone(), || {
+            self.call(site, |site| async move {
+                let query = search.query(site.info(), now());
+                site.search(query, cursor).await
+            })
         })
     }
 
     /// Details and streams of a video, the stream to try first at the front. Call it again when the
-    /// streams' addresses expire.
+    /// streams' addresses expire. It always asks the site.
     pub fn video(&self, site: &str, id: String) -> Answer<'static, Video> {
         let library = self.library().clone();
         self.call(site, |site| async move {
@@ -151,13 +159,15 @@ impl Core {
     /// Details of a creator.
     pub fn creator(&self, site: &str, id: String) -> Answer<'static, Creator> {
         let library = self.library().clone();
-        self.call(site, |site| async move {
-            let creator = site.creator(id).await?;
-            let item = creator.item.clone();
-            log_problem(
-                library.looked_up_creator(&SiteCreator { site: site.info().id.clone(), item }),
-            );
-            Ok(creator)
+        self.kept(site, Question::Creator(id.clone()), None, || {
+            self.call(site, |site| async move {
+                let creator = site.creator(id).await?;
+                let item = creator.item.clone();
+                log_problem(
+                    library.looked_up_creator(&SiteCreator { site: site.info().id.clone(), item }),
+                );
+                Ok(creator)
+            })
         })
     }
 
@@ -168,7 +178,9 @@ impl Core {
         id: String,
         cursor: Option<String>,
     ) -> Answer<'static, VideoPage> {
-        self.call(site, |site| async move { site.creator_videos(id, cursor).await })
+        self.kept(site, Question::CreatorVideos(id.clone()), cursor.clone(), || {
+            self.call(site, |site| async move { site.creator_videos(id, cursor).await })
+        })
     }
 
     /// Comments on a video. [`Comments`](crate::Comments) puts the pages together.
@@ -178,7 +190,9 @@ impl Core {
         video: String,
         cursor: Option<String>,
     ) -> Answer<'static, CommentPage> {
-        self.call(site, |site| async move { site.comments(video, cursor).await })
+        self.kept(site, Question::Comments(video.clone()), cursor.clone(), || {
+            self.call(site, |site| async move { site.comments(video, cursor).await })
+        })
     }
 
     /// Downloads the picture of a creator, or another one that a site named. For videos, use

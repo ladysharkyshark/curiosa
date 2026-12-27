@@ -35,6 +35,11 @@ pub trait Site: Send + Sync {
     /// What the site is called, and what it can do.
     fn info(&self) -> &Info;
 
+    /// Another number for every change of the plugin, because what the one before returned can be wrong.
+    fn build(&self) -> u64 {
+        self.info().version.into()
+    }
+
     /// Recognises an address that someone pasted.
     fn parse_url<'a>(&'a self, url: &'a str) -> Answer<'a, Option<Link>> {
         let _ = url;
@@ -122,6 +127,10 @@ fn unsupported<'a, T: 'a>(_: impl Sized) -> Answer<'a, T> {
 impl Site for Plugin {
     fn info(&self) -> &Info {
         self.info()
+    }
+
+    fn build(&self) -> u64 {
+        self.build()
     }
 
     fn parse_url<'a>(&'a self, url: &'a str) -> Answer<'a, Option<Link>> {

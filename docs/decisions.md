@@ -62,4 +62,6 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - The first check of a new subscription marks all present videos as old.
 - Downloads: the best quality by default, 2 at once. At the same height, a file comes before HLS, and
   AV1 before H.264.
+- What sites answer is kept on disk, because the owner asked for fewer requests. How long is in the
+  roadmap, under "The core's API". Comments are not kept while the history is paused.
 - The app lock only hides the app. It encrypts nothing.

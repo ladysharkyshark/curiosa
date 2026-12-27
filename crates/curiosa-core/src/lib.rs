@@ -25,6 +25,7 @@
 
 mod accounts;
 mod adaptive;
+mod answers;
 #[cfg(target_os = "linux")]
 mod browsers;
 mod checks;

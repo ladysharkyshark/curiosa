@@ -1,6 +1,6 @@
 //! Two sites that don't exist, with videos that are only colours.
 
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -91,6 +91,15 @@ impl Fetch for Net {
     }
 }
 
+/// Has a line for every list that a site was asked for.
+const ASKED: &str = "asked";
+
+/// How often the sites were asked for the first page of a list.
+pub fn asked(folder: &Path, words: &str) -> usize {
+    let asked = std::fs::read_to_string(folder.join(ASKED)).unwrap_or_default();
+    asked.lines().filter(|line| *line == words).count()
+}
+
 /// With this file in its folder, no site has details of videos.
 pub const OFFLINE: &str = "offline";
 
@@ -169,6 +178,12 @@ impl Fake {
         let site = &self.info.id;
         if words == "blocked" && site == "beta" {
             return after(site, Err(CallError::Site(Error::Blocked(Block::AgeCheck))));
+        }
+        if cursor.is_none() {
+            let mut options = std::fs::OpenOptions::new();
+            let file = options.append(true).create(true).open(self.folder.join(ASKED));
+            let mut file = file.unwrap();
+            writeln!(file, "{words}").unwrap();
         }
         let page: usize = cursor.map_or(0, |cursor| cursor.parse().unwrap());
         let items = page * PAGE..(page + 1) * PAGE;

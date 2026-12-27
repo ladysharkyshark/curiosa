@@ -10,6 +10,7 @@ use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, sleep_until};
 
 use crate::core::log_problem;
+use crate::library::Question;
 use crate::types::{Block, Error, Features, RequestError, Timestamp};
 use crate::{CallError, Core, LibraryError, Site, SiteCreator};
 
@@ -179,6 +180,7 @@ impl Core {
                 }
             };
             let id = creator.item.id.clone();
+            let pending = self.pending_check(site, &id);
             let page =
                 self.ask(site, |site| async move { site.creator_videos(id, None).await }).await;
             let result = match page {
@@ -186,7 +188,11 @@ impl Core {
                     **last = Some(Instant::now());
                     log_problem(library.accepted(site));
                     match library.checked(&creator, &page.items) {
-                        Ok(new) => Ok(new),
+                        Ok(new) => {
+                            // Otherwise their page could be older than this check.
+                            self.keep(pending, &page);
+                            Ok(new)
+                        }
                         Err(error) => {
                             log::warn!("could not save a check: {error}");
                             return None;
@@ -230,6 +236,13 @@ impl Core {
         }
         // This doesn't end a break, because the site can still refuse the pages of creators.
         let new = library.feed_read(site, &videos);
+        if new.as_ref().is_ok_and(|new| *new > 0) {
+            // The pages that were kept don't have the new ones.
+            for creator in videos.iter().filter_map(|video| video.creator.as_ref()) {
+                let question = Question::CreatorVideos(creator.id.clone());
+                log_problem(library.ask_again(Some(site), &question));
+            }
+        }
         Ok(new.inspect_err(|error| log::warn!("could not save a check: {error}")).ok())
     }
 

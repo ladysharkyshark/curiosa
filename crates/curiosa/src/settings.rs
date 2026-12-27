@@ -19,7 +19,7 @@ const PASSWORD: &str = "new password";
 /// The key of this app's own setting in the library.
 const START_INCOGNITO: &str = "start_incognito";
 
-const KEYS: [(&str, &str); 18] = [
+const KEYS: [(&str, &str); 19] = [
     ("Space", "Play or pause"),
     ("← →", "Back or forward 10 seconds"),
     ("↑ ↓", "Volume"),
@@ -30,6 +30,7 @@ const KEYS: [(&str, &str); 18] = [
     ("Q", "Quality"),
     ("N", "Next video of a playlist"),
     ("/", "Search"),
+    ("R", "Load a list again"),
     ("S", "Subscribe"),
     ("P", "Add to a playlist"),
     ("D", "Download"),

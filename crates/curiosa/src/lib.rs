@@ -173,6 +173,11 @@ impl Page {
         }
     }
 
+    /// Whether it is a list that has loaded.
+    fn can_reload(&self) -> bool {
+        matches!(self, Self::List(list) if list.is_loaded())
+    }
+
     /// Whether the field for searching is always above it.
     fn has_search(&self) -> bool {
         matches!(self, Self::List(list) if !matches!(list.what(), What::Creator { .. }))
@@ -208,6 +213,8 @@ enum Message {
     Scrolled(f32),
     Page(u64, String, Result<VideoPage, Arc<CallError>>),
     More(u64),
+    /// Asks the sites again for the list that is visible.
+    Refresh,
     Retry(u64, String),
     Shown(Arc<SiteVideo>),
     Hidden,
@@ -615,6 +622,7 @@ impl App {
                     return list.more(&core);
                 }
             }
+            Message::Refresh => return self.reload_list(),
             Message::Retry(id, site) => {
                 let core = self.core.clone();
                 if let Some(list) = self.list_with(id) {
@@ -969,6 +977,21 @@ impl App {
         }
     }
 
+    /// Loads the visible list from the sites, instead of what they answered before.
+    fn reload_list(&mut self) -> Task<Message> {
+        let id = self.id();
+        // Not while it loads, because each time costs the sites something.
+        let Some(Page::List(list)) = self.pages.last_mut().filter(|page| page.can_reload()) else {
+            return Task::none();
+        };
+        let (what, site) = (list.what().clone(), list.site().cloned());
+        self.core.ask_again(&what);
+        let (new, load) = List::new(id, what, site, &self.core);
+        **list = new;
+        self.pictures.preview = None;
+        Task::batch([self.scroll(0.0), load])
+    }
+
     fn set_fullscreen(&mut self, fullscreen: bool) -> Task<Message> {
         self.fullscreen = fullscreen;
         let mode = if fullscreen { window::Mode::Fullscreen } else { window::Mode::Windowed };
@@ -1022,6 +1045,7 @@ impl App {
             Key::Character("i") => return self.toggle_incognito(),
             Key::Character("l") => return self.lock(),
             Key::Character("n") => return self.next(),
+            Key::Character("r") if !self.fullscreen => return self.reload_list(),
             Key::Character("s") => {
                 let creator = match self.pages.last() {
                     Some(Page::List(list)) => {
@@ -1125,7 +1149,7 @@ impl App {
 
     fn content(&self) -> Element<'_> {
         let has_search = self.pages.last().is_some_and(Page::has_search);
-        let search = (has_search || self.searching).then(|| {
+        let search = (has_search || self.searching).then(|| -> Element<'_> {
             let field = text_input("Search every site, or paste an address", &self.typed)
                 .id(SEARCH)
                 .on_input(Message::Typed)
@@ -1133,7 +1157,11 @@ impl App {
                 .size(17)
                 .padding(0)
                 .style(look::field);
-            look::with_icon(Icon::Search, field)
+            let refresh = look::icon_button(Icon::Refresh, 22.0, |theme| theme.palette().text);
+            let can = self.pages.last().is_some_and(Page::can_reload);
+            let refresh = refresh.on_press_maybe(can.then_some(Message::Refresh));
+            let field = look::with_icon(Icon::Search, field);
+            row![field, has_search.then_some(refresh)].spacing(10).align_y(Center).into()
         });
         let incognito = (has_search && self.core.library().incognito()).then(incognito_banner);
         let notices = self.notices.iter().map(|notice| look::notice(notice, None));
