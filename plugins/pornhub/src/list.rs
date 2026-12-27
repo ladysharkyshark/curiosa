@@ -105,6 +105,8 @@ fn video(card: ElementRef, now: Timestamp) -> Option<VideoItem> {
         views: text(".views var").and_then(|text| count(&text)),
         uploaded: text("var.added").and_then(|text| ago(&text, now)),
         creator: first(card, ".usernameWrap a[href]").and_then(creator),
+        // Only for someone who is logged in. It doesn't say how far they watched.
+        watched: first(card, ".watchedVideo").map(|_| Watched { position: None, finished: true }),
         ..VideoItem::new(id, link.attr("title")?)
     })
 }
@@ -179,6 +181,15 @@ mod tests {
 
     fn read(page: &str, list: &str) -> Result<(Vec<VideoItem>, bool)> {
         videos(&Html::parse_document(page), list, NOW)
+    }
+
+    #[test]
+    fn knows_what_was_watched() {
+        let page = include_str!("../tests/my-videos.html");
+        let (items, more) = read(page, "#subscriptionsVideosSection").unwrap();
+        let finished = |item: &VideoItem| item.watched.as_ref().map(|watched| watched.finished);
+        assert_eq!(items.iter().map(finished).collect::<Vec<_>>(), [None, Some(true)]);
+        assert!(more);
     }
 
     #[test]
