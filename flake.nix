@@ -201,7 +201,8 @@
       packages.${system} = { default = curiosa; inherit curiosa plugins; };
 
       devShells.${system} = {
-        default = mkDevShell [ pkgs.claude-code ];
+        # Two coding agents, and what they read the issues with.
+        default = mkDevShell [ pkgs.claude-code pkgs.codex pkgs.gh ];
         # Without the tools that only people need.
         ci = mkDevShell [ ];
       };
