@@ -4,13 +4,16 @@ use std::fmt;
 use std::path::PathBuf;
 
 use curiosa_core::{Core, Library, LibraryError, PlaylistId};
-use iced::widget::{button, column, container, operation, pick_list, row, space, text, text_input};
+use iced::widget::{
+    button, column, container, operation, pick_list, row, scrollable, space, text, text_input,
+};
 use iced::{Border, Center, Fill, Task, Theme, border, padding};
 use rfd::AsyncFileDialog;
 
 use crate::accounts::{self, Accounts};
 use crate::plugins::Plugins;
-use crate::{Element, downloads, lock, look, preview, reach, watch};
+use crate::site::{self, Options};
+use crate::{Element, SCROLL, downloads, lock, look, preview, reach, watch};
 
 /// Narrower pages have everything below each other.
 const TWO_COLUMNS: f32 = 760.0;
@@ -44,6 +47,8 @@ const KEYS: [(&str, &str); 19] = [
 #[derive(Debug, Clone)]
 pub enum Message {
     Tab(Tab),
+    /// Opens the page of a site, or goes back to all of them.
+    Open(Option<String>),
     /// Turns a site on or off.
     Site(String, bool),
     Remember(bool),
@@ -75,7 +80,6 @@ pub enum Message {
 pub enum Tab {
     #[default]
     Sites,
-    Accounts,
     Privacy,
     Keys,
 }
@@ -84,6 +88,8 @@ pub enum Tab {
 pub struct Settings {
     pub scroll: f32,
     pub tab: Tab,
+    /// The site whose page is open below [`Tab::Sites`].
+    pub site: Option<String>,
     asking: bool,
     /// While someone sets or removes the password.
     password: Option<Password>,
@@ -112,16 +118,18 @@ impl Settings {
         match message {
             Message::Tab(tab) => {
                 self.tab = tab;
-                if tab == Tab::Accounts {
-                    return Task::done(crate::Message::Accounts(accounts::Message::Shown));
-                }
+                self.site = None;
             }
-            Message::Site(site, on) => change(&|settings| {
-                settings.sites_off.retain(|off| *off != site);
-                if !on {
-                    settings.sites_off.push(site.clone());
-                }
-            }),
+            Message::Open(site) => {
+                self.site = site;
+                let top =
+                    operation::scroll_to(SCROLL, scrollable::AbsoluteOffset { x: 0.0, y: 0.0 });
+                let shown = crate::Message::Accounts(accounts::Message::Shown);
+                return Task::batch([top, Task::done(shown)]);
+            }
+            Message::Site(site, on) => {
+                change(&|settings| toggle(&mut settings.sites_off, &site, !on));
+            }
             Message::Remember(remember) => change(&|settings| settings.history_paused = !remember),
             Message::StartIncognito(start) => change(&|settings| {
                 if start {
@@ -204,12 +212,12 @@ impl Settings {
         &'a self,
         width: f32,
         core: &'a Core,
+        options: &'a Options,
         accounts: &'a Accounts,
         plugins: &'a Plugins,
     ) -> Element<'a> {
         let tabs = [
             (Tab::Sites, "Sites"),
-            (Tab::Accounts, "Accounts"),
             (Tab::Privacy, "Privacy and backup"),
             (Tab::Keys, "Playback and keys"),
         ];
@@ -236,8 +244,11 @@ impl Settings {
                 .into()
         });
         let incognito = core.library().incognito().then(|| {
-            // Plugins say nothing about what someone watches.
-            let words = if self.tab == Tab::Sites {
+            let words = if self.site.is_some() {
+                "You're incognito. Changes of these settings last until you leave, and Curiosa uses \
+                 no account."
+            } else if self.tab == Tab::Sites {
+                // Plugins say nothing about what someone watches.
                 "You're incognito. Turning sites on or off only lasts until you leave. Other \
                      changes here stay."
             } else {
@@ -246,9 +257,11 @@ impl Settings {
             look::notice(words, None)
         });
         let content = match self.tab {
-            Tab::Sites => plugins.view(width, core),
+            Tab::Sites => match &self.site {
+                Some(id) => site::view(width, core, id, options, accounts, plugins),
+                None => plugins.view(width, core),
+            },
             Tab::Privacy => self.privacy(width, core.library()),
-            Tab::Accounts => accounts.view(core),
             Tab::Keys => playback(width, core),
         };
         column![look::heading("Settings", 30.0), row(tabs).spacing(28).wrap(), incognito, content]
@@ -268,25 +281,25 @@ impl Settings {
                 "Asks for a password at the start. It keeps others out of the app, but encrypts \
                  nothing",
                 // What is set incognito would be gone afterwards, and with it the password.
-                switch(locked, !library.incognito(), |_| Message::EditLock(true)),
+                switch(locked, !library.incognito(), |_| message(Message::EditLock(true))),
             ),
             self.password.as_ref().map(|password| password.view(locked)),
             locked.then(|| {
                 setting(
                     "Lock again when I'm away",
                     "After 5 minutes in other windows, unless a video plays",
-                    switch(lock::locks_away(library), true, Message::LockAway),
+                    switch(lock::locks_away(library), true, |on| message(Message::LockAway(on))),
                 )
             }),
             setting(
                 "Remember what I watch",
                 "For the history, and to carry on where you stopped",
-                switch(!settings.history_paused, true, Message::Remember),
+                switch(!settings.history_paused, true, |on| message(Message::Remember(on))),
             ),
             setting(
                 "Start incognito",
                 "Every time Curiosa opens",
-                switch(start, true, Message::StartIncognito),
+                switch(start, true, |on| message(Message::StartIncognito(on))),
             ),
         ];
 
@@ -393,6 +406,19 @@ impl Password {
     }
 }
 
+/// Opens the page of a site, or goes back to all of them.
+pub fn open(site: Option<String>) -> crate::Message {
+    message(Message::Open(site))
+}
+
+/// Puts a site into a list, or takes it out.
+pub fn toggle(sites: &mut Vec<String>, site: &str, on: bool) {
+    sites.retain(|other| other != site);
+    if on {
+        sites.push(site.into());
+    }
+}
+
 fn message(message: Message) -> crate::Message {
     crate::Message::Settings(message)
 }
@@ -445,7 +471,7 @@ fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
         setting(
             "Previews",
             "Play a bit of a video without sound while the mouse is over it",
-            switch(preview::is_on(core.library()), true, Message::Previews),
+            switch(preview::is_on(core.library()), true, |on| message(Message::Previews(on))),
         ),
         container(look::heading("Downloads", 22.0)).padding(padding::top(14)),
         setting("Folder", downloads::folder(core).display().to_string(), folder),
@@ -464,18 +490,19 @@ fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
     columns(width, playback.into(), keys.into())
 }
 
-fn setting<'a>(
-    title: &'a str,
+pub fn setting<'a>(
+    title: impl text::IntoFragment<'a>,
     details: impl text::IntoFragment<'a>,
     control: impl Into<Element<'a>>,
 ) -> Element<'a> {
-    let about =
-        column![text(title).size(17).font(look::BOLD), text(details).style(text::secondary),];
+    let details = details.into_fragment();
+    let details = (!details.is_empty()).then(|| text(details).style(text::secondary));
+    let about = column![text(title).size(17).font(look::BOLD), details];
     row![about.width(Fill), control.into()].spacing(20).align_y(Center).padding([12, 0]).into()
 }
 
 /// A square switch, and what it does with its new state.
-pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> Message) -> Element<'a> {
+pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> crate::Message) -> Element<'a> {
     let knob = container(space()).width(14).height(14).style(move |theme: &Theme| {
         let palette = theme.extended_palette();
         container::background(if on {
@@ -496,7 +523,7 @@ pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> Message) -> El
             Border { color: palette.secondary.base.color, width: 2.0, ..border::rounded(0) };
         button::Style { border, ..style }
     });
-    reach::button(button, works.then(|| message(change(!on))))
+    reach::button(button, works.then(|| change(!on)))
 }
 
 fn delete_all(library: &Library) -> Result<(), LibraryError> {

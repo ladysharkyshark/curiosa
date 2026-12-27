@@ -1,4 +1,4 @@
-//! Two sites that don't exist, with videos that are only colours.
+//! Sites that don't exist, with videos that are only colours.
 
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -7,12 +7,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use curiosa_core::types::{
-    Account, Block, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features,
-    Header, Info, Link, Media, Protocol, Quality, Query, RequestError, Stream, Video, VideoItem,
-    VideoPage, Watched,
+    Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
+    Features, Header, Info, Link, Media, NumberSetting, Protocol, Quality, Query, RequestError,
+    Setting, SettingKind, SettingOption, Stream, Video, VideoItem, VideoPage, Watched,
 };
 use curiosa_core::{
-    Answer, CallError, Cookies, Core, Fetch, Library, Request, Response, Setup, Site,
+    Answer, CallError, Cookies, Core, Fetch, Library, Request, Response, SettingValue,
+    SettingValues, Setup, Site,
 };
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -20,9 +21,12 @@ use gstreamer::prelude::*;
 const PAGE: usize = 24;
 const PAGES: usize = 3;
 
+#[derive(Clone)]
 pub struct Fake {
     info: Info,
     folder: PathBuf,
+    /// From the settings.
+    server: Option<String>,
 }
 
 impl Fake {
@@ -51,7 +55,45 @@ impl Fake {
             sorts: vec![],
             filters: vec![],
         };
-        Self { info, folder: folder.into() }
+        Self { info, folder: folder.into(), server: None }
+    }
+
+    /// A site that needs a server and a token, and has something of everything to set.
+    pub fn with_settings(folder: &Path) -> Self {
+        let mut site = Self::new("gamma", "Gamma", folder);
+        let setting = |id: &str, name: &str, description: &str, kind| Setting {
+            id: id.into(),
+            name: name.into(),
+            description: description.into(),
+            kind,
+        };
+        let option = |id: &str, name: &str| SettingOption { id: id.into(), name: name.into() };
+        let number = NumberSetting { default: 24, min: 10, max: 100 };
+        let order = ChoiceSetting {
+            default: "new".into(),
+            options: vec![option("new", "Newest first"), option("old", "Oldest first")],
+        };
+        site.info.site_hosts.clear();
+        site.info.token_page = Some("/tokens".into());
+        site.info.features |=
+            Features::NEEDS_ACCOUNT | Features::REPORT_WATCHED | Features::SET_FAVOURITE;
+        site.info.settings = vec![
+            setting(
+                "server",
+                "Server",
+                "Where your library runs, such as https://library.example.com:8443",
+                SettingKind::Server,
+            ),
+            setting(
+                "hide",
+                "Hide watched videos",
+                "Lists leave out what you watched already",
+                SettingKind::Toggle(false),
+            ),
+            setting("count", "Videos per page", "", SettingKind::Number(number)),
+            setting("order", "Order", "", SettingKind::Choice(order)),
+        ];
+        site
     }
 }
 
@@ -62,7 +104,11 @@ pub async fn core(folder: &Path) -> Core {
     let setup = Setup {
         installed: Some(folder.join("plugins-from-repos")),
         fetch: Some(Arc::new(Net(folder.join("net")))),
-        sites: vec![site("alpha", "Alpha"), site("beta", "Beta")],
+        sites: vec![
+            site("alpha", "Alpha"),
+            site("beta", "Beta"),
+            Arc::new(Fake::with_settings(folder)),
+        ],
         ..Setup::default()
     };
     Core::load(setup, library).await.unwrap()
@@ -234,7 +280,19 @@ impl Site for Fake {
     }
 
     fn logged_in(&self, _: Cookies) -> Option<Arc<dyn Site>> {
-        Some(Arc::new(Self { info: self.info.clone(), folder: self.folder.clone() }))
+        Some(Arc::new(self.clone()))
+    }
+
+    fn with_settings(&self, values: &SettingValues) -> Option<Arc<dyn Site>> {
+        let server = values.get("server").and_then(|value| match value {
+            SettingValue::Server(address) => Some(address.clone()),
+            _ => None,
+        });
+        Some(Arc::new(Self { server, ..self.clone() }))
+    }
+
+    fn server(&self) -> Option<&str> {
+        self.server.as_deref()
     }
 
     fn account(&self) -> Answer<'_, Account> {

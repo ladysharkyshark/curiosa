@@ -21,6 +21,13 @@ in the table at the top of the [roadmap](../ROADMAP.md).
   sections. The owner was told about this exception and hasn't commented on it.
 - Plugins that only work with an account must be possible, such as one for OnlyFans.
 
+**Settings of plugins**
+
+- A plugin describes its settings with a struct, Curiosa builds a page from it, and the plugin gets
+  checked values. The login of a site is on the same page, not on a page for all accounts.
+- A plugin can ask for the address of a server, such as someone's own Lewdex. It has to use HTTPS.
+- Telling a site what was watched or liked is optional.
+
 **Checks such as Cloudflare's**
 
 - Passing a check in the normal browser is fine. A browser inside the Linux app isn't wanted.

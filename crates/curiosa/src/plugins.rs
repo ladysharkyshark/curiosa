@@ -1,5 +1,6 @@
 //! The sites with their plugins, and where those come from, which is a part of the settings.
 
+use curiosa_core::types::{Features, SettingKind};
 use curiosa_core::{
     Answer, Core, InstalledPlugin, OfferedPlugin, PluginRepo, PluginSource, PreparedPlugin,
     RepoError, WaitingUpdate,
@@ -221,7 +222,8 @@ impl Plugins {
     pub fn view<'a>(&'a self, width: f32, core: &'a Core) -> Element<'a> {
         let off = core.library().settings().sites_off;
         let curiosa_core::Plugins { installed, offered, repos, checking } = &self.now;
-        let sites = installed.iter().map(|site| self.site(width, site, !off.contains(&site.id)));
+        let sites =
+            installed.iter().map(|site| self.site(width, core, site, !off.contains(&site.id)));
         let failed = core.failed().iter().map(|(file, error)| {
             look::notice(&format!("{} doesn't work. {error}", file.display()), None)
         });
@@ -252,7 +254,51 @@ impl Plugins {
         column![sites, add, from].spacing(28).into()
     }
 
-    fn site<'a>(&'a self, width: f32, site: &'a InstalledPlugin, on: bool) -> Element<'a> {
+    fn site<'a>(
+        &'a self,
+        width: f32,
+        core: &Core,
+        site: &'a InstalledPlugin,
+        on: bool,
+    ) -> Element<'a> {
+        let place = Place::Site(site.id.clone());
+        let id = || site.id.clone();
+        let mut buttons = Vec::new();
+        if let Some(update) = &site.waiting {
+            buttons.push(self.main_button("Update", Message::Update(id(), update.version)));
+        }
+        let open = settings::open(Some(id()));
+        buttons.push(reach::button(look::words_button("Settings"), Some(open)));
+        if site.works {
+            let switch = id();
+            buttons.push(settings::switch(on, true, move |on| {
+                crate::Message::Settings(settings::Message::Site(switch.clone(), on))
+            }));
+        }
+        let state = self.state(&place, text(self.about(core, site, on)).into());
+        let below = [self.update_of(site), self.told(&place)];
+        entry(width, &site.name, Some(site.version), state, buttons, below)
+    }
+
+    /// What there is to say about an update, if there is anything.
+    fn update_of<'a>(&'a self, site: &'a InstalledPlugin) -> Option<Element<'a>> {
+        let waiting = site.waiting.as_ref().map(|update| text(waiting(update)).into());
+        let problem = site.problem.as_ref().map(|problem| {
+            let first = text("No update.").font(look::BOLD).style(text::warning);
+            row![first, text(problem)].spacing(4).wrap().into()
+        });
+        let both: Vec<_> = waiting.into_iter().chain(problem).collect();
+        (!both.is_empty()).then(|| column(both).spacing(6).into())
+    }
+
+    /// Whether there is a plugin for a site.
+    pub fn has(&self, id: &str) -> bool {
+        self.now.installed.iter().any(|plugin| plugin.id == id)
+    }
+
+    /// The plugin of a site, for the page of that site.
+    pub fn plugin<'a>(&'a self, width: f32, core: &Core, id: &str) -> Option<Element<'a>> {
+        let site = self.now.installed.iter().find(|plugin| plugin.id == id)?;
         let place = Place::Site(site.id.clone());
         let id = || site.id.clone();
         let mut buttons = Vec::new();
@@ -265,28 +311,40 @@ impl Plugins {
         if site.can_remove {
             buttons.push(self.button("Remove", Message::Remove(id())));
         }
-        if site.works {
-            let switch = id();
-            buttons.push(settings::switch(on, true, move |on| {
-                settings::Message::Site(switch.clone(), on)
-            }));
-        }
-        let waiting = site.waiting.as_ref().map(|update| text(waiting(update)).into());
-        let problem = site.problem.as_ref().map(|problem| {
-            let first = text("No update.").font(look::BOLD).style(text::warning);
-            row![first, text(problem)].spacing(4).wrap().into()
+        let from = match &site.source {
+            PluginSource::App => "It came with Curiosa".into(),
+            PluginSource::Repo(address) => format!("From {}", bare(address)),
+            PluginSource::OwnFile => "Your own file".into(),
+        };
+        let connects = core.site(&site.id).map(|site| {
+            let hosts = site.server().map(bare).into_iter().map(str::to_owned);
+            let hosts: Vec<_> = hosts.chain(site.info().site_hosts.iter().cloned()).collect();
+            text(format!("It may connect to {}", list(&hosts))).style(text::secondary).into()
         });
-        let state = self.state(&place, text(self.about(site, on)).into());
-        let below = [waiting, problem, self.told(&place), self.question(&place, &site.name)];
-        entry(width, &site.name, Some(site.version), state, buttons, below)
+        let state = self.state(&place, text(from).into());
+        let below =
+            [connects, self.update_of(site), self.told(&place), self.question(&place, &site.name)];
+        let version = entry(width, "Version", Some(site.version), state, buttons, below);
+        Some(section(look::heading("Plugin", 22.0), vec![version]))
     }
 
     /// What there is to say about a site.
-    fn about(&self, site: &InstalledPlugin, on: bool) -> String {
+    fn about(&self, core: &Core, site: &InstalledPlugin, on: bool) -> String {
         if !site.works {
             return "Doesn't work with this version of Curiosa, and waits for an update".into();
         }
-        let state = if on { "Is searched and shown" } else { "Turned off" };
+        let needs_login = |site: std::sync::Arc<dyn curiosa_core::Site>| {
+            site.info().features.contains(Features::NEEDS_ACCOUNT)
+        };
+        let state = if !on {
+            "Turned off"
+        } else if core.needs_server(&site.id) {
+            "Needs the address of your server in its settings"
+        } else if core.site(&site.id).is_some_and(needs_login) && !core.is_logged_in(&site.id) {
+            "Needs a login in its settings"
+        } else {
+            "Is searched and shown"
+        };
         let more = match (&site.source, site.skipped) {
             (PluginSource::OwnFile, _) => "This is your own file, without updates".into(),
             (PluginSource::Repo(address), _)
@@ -314,7 +372,7 @@ impl Plugins {
             let look = Message::Look(offer.repo.clone(), offer.id.clone());
             buttons.push(self.main_button("Install", look));
         }
-        let below = [None, None, self.told(&place), self.question(&place, &offer.name)];
+        let below = [self.told(&place), self.question(&place, &offer.name)];
         let state = self.state(&place, text(state).into());
         entry(width, &offer.name, offer.version, state, buttons, below)
     }
@@ -339,7 +397,7 @@ impl Plugins {
         let problem = problem.map(|problem| warning(problem));
         let remove = self.button("Remove", Message::RemoveRepo(repo.address.clone()));
         let name = if repo.ours { "Curiosa" } else { bare(&repo.address) };
-        entry(width, name, None, state, vec![remove], [problem, None, None, None])
+        entry(width, name, None, state, vec![remove], [problem])
     }
 
     fn add_repo(&self) -> Element<'_> {
@@ -390,7 +448,7 @@ impl Plugins {
                 let Place::Site(id) = place else { return None };
                 let words = vec![
                     format!("Remove {name}?"),
-                    "That also logs you out of the site. Your history, subscriptions and playlists \
+                    "That also logs you out of the site and deletes its settings. Your history, subscriptions and playlists \
                      stay."
                         .into(),
                 ];
@@ -457,13 +515,13 @@ fn section<'a>(title: impl Into<Element<'a>>, entries: Vec<Element<'a>>) -> Elem
 }
 
 /// One site or repo, with what can be done with it.
-fn entry<'a>(
+fn entry<'a, const N: usize>(
     width: f32,
     name: &'a str,
     version: Option<u32>,
     state: Element<'a>,
     buttons: Vec<Element<'a>>,
-    below: [Option<Element<'a>>; 4],
+    below: [Option<Element<'a>>; N],
 ) -> Element<'a> {
     let version = version.map(|version| text(version).size(14).style(text::secondary));
     let title = row![look::heading(name, 19.0), version].spacing(5).align_y(iced::Bottom).wrap();
@@ -505,9 +563,13 @@ fn waiting(update: &WaitingUpdate) -> String {
 /// What someone should know before a plugin of someone else gets in.
 fn installing(plugin: &PreparedPlugin) -> Vec<String> {
     let info = plugin.info();
+    let mut connects = info.site_hosts.clone();
+    if info.settings.iter().any(|setting| setting.kind == SettingKind::Server) {
+        connects.push("the server that you enter in its settings".into());
+    }
     let mut hosts = format!(
         "It may connect to {}. If you log in to the site, your login is sent there.",
-        list(&info.site_hosts)
+        list(&connects)
     );
     if !info.media_hosts.is_empty() {
         hosts += &format!(" Pictures and videos come from {}.", list(&info.media_hosts));

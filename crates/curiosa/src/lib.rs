@@ -19,6 +19,7 @@ mod plugins;
 mod preview;
 mod reach;
 mod settings;
+mod site;
 mod subscriptions;
 mod watch;
 mod words;
@@ -120,6 +121,7 @@ struct App {
     pictures: Pictures,
     accounts: Accounts,
     plugins: Plugins,
+    options: site::Options,
     sound: Sound,
     fullscreen: bool,
     /// Shows the search above a video, where it is hidden otherwise.
@@ -260,6 +262,7 @@ enum Message {
     Settings(settings::Message),
     Accounts(accounts::Message),
     Plugins(plugins::Message),
+    Site(site::Message),
     Favourites,
     Lock(lock::Message),
     /// Whether the window is in use.
@@ -296,6 +299,7 @@ impl App {
             left: None,
             pictures: Pictures::default(),
             accounts: Accounts::default(),
+            options: site::Options::default(),
             sound: Sound { volume: settings.volume, muted: settings.muted },
             fullscreen: false,
             searching: false,
@@ -761,6 +765,9 @@ impl App {
             Message::PluginsChanged => {
                 self.names.extend(names(&self.core));
                 self.plugins.refresh(&self.core);
+                if let Some(Page::Settings(page)) = self.pages.last_mut() {
+                    page.site.take_if(|site| !self.plugins.has(site));
+                }
             }
             Message::DownloadsChanged => match self.pages.last_mut() {
                 Some(Page::Downloads(page)) => page.refresh(&self.core),
@@ -782,6 +789,11 @@ impl App {
             Message::Plugins(message) => {
                 let (task, changed) = self.plugins.update(message, &self.core);
                 return if changed { Task::batch([task, self.start_again()]) } else { task };
+            }
+            Message::Site(message) => {
+                if self.options.update(message, &self.core) {
+                    return self.start_again();
+                }
             }
             Message::Favourites => return self.list(What::Favourites),
             Message::Lock(message) => return self.update_lock(message),
@@ -940,6 +952,11 @@ impl App {
     }
 
     fn back(&mut self) -> Task<Message> {
+        if let Some(Page::Settings(page)) = self.pages.last_mut()
+            && page.site.is_some()
+        {
+            return page.update(settings::Message::Open(None), self.core.library());
+        }
         if self.pages.len() < 2 {
             return Task::none();
         }
@@ -1196,7 +1213,7 @@ impl App {
                 Some(Page::History(page)) => page.view(names, pictures),
                 Some(Page::Downloads(page)) => page.view(names, pictures),
                 Some(Page::Settings(page)) => {
-                    page.view(width, &self.core, &self.accounts, &self.plugins)
+                    page.view(width, &self.core, &self.options, &self.accounts, &self.plugins)
                 }
                 None => text("").into(),
             };

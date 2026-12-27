@@ -42,6 +42,10 @@ Before Curiosa installs something, it shows where the plugin may connect to, and
 Updates install by themselves once a day, and only if they are signed with the same key. If one wants to
 connect to new addresses, it waits until you press "Update".
 
+"Settings" next to a site opens its own page. There you log in, change what the plugin lets you change,
+and go back to its previous version or remove it. Some sites run on many servers, and need the address of
+yours there first.
+
 Only add repositories of people you trust: if you log in to a site, its plugin's servers get that login.
 The format of a repository is in [docs/plugin-repos.md](docs/plugin-repos.md).
 

@@ -93,7 +93,7 @@ impl Downloads {
             }
             Message::Show(file) => {
                 let of_file = file.as_ref().and_then(|file| file.parent());
-                show(of_file.map_or_else(|| folder(core), Into::into));
+                show_folder(of_file.map_or_else(|| folder(core), Into::into));
                 Ok(())
             }
         };
@@ -230,16 +230,20 @@ fn bytes(bytes: u64) -> String {
     }
 }
 
-/// Opens a folder in the program that the desktop has for that.
-fn show(folder: PathBuf) {
-    std::thread::spawn(move || {
-        let result = std::fs::create_dir_all(&folder)
-            .and_then(|()| std::process::Command::new("xdg-open").arg(&folder).status());
-        match result {
-            Ok(status) if status.success() => {}
-            Ok(status) => log::warn!("xdg-open: {status}"),
-            Err(error) => log::warn!("xdg-open: {error}"),
-        }
+/// Opens a folder, which may not exist yet.
+fn show_folder(folder: PathBuf) {
+    match std::fs::create_dir_all(&folder) {
+        Ok(()) => show(folder),
+        Err(error) => log::warn!("could not create the folder: {error}"),
+    }
+}
+
+/// Opens a folder or an address in the program that the desktop has for that.
+pub fn show(what: impl AsRef<std::ffi::OsStr> + Send + 'static) {
+    std::thread::spawn(move || match std::process::Command::new("xdg-open").arg(&what).status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => log::warn!("xdg-open: {status}"),
+        Err(error) => log::warn!("xdg-open: {error}"),
     });
 }
 

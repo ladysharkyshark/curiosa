@@ -90,8 +90,8 @@ no login of any site.
 
 - A site ID belongs to one key. A plugin with the same ID and another key can't be installed until the
   present one is removed. Otherwise it would act with someone's login.
-- Removing a plugin also removes the login of its site, for the same reason. History, subscriptions and
-  playlists stay.
+- Removing a plugin also removes the login and the settings of its site, for the same reason. History,
+  subscriptions and playlists stay.
 - The plugins that come with the app can't be removed, only turned off. Their IDs belong to our key.
 
 **Updates**
@@ -101,6 +101,8 @@ no login of any site.
 - If an update has a host in `site-hosts` or `media-hosts` that the installed version hasn't, the app
   asks first and names the new hosts. Someone's login is sent to `site-hosts`. The update is downloaded
   already, and waits on the disk.
+- A server that someone typed into the plugin's settings is not one of these hosts. An update can't
+  change it. The question before installing says that the plugin will also connect to it.
 - A repo can't offer a version below the highest one that was installed. Only the person can go back.
 - After going back, the version that was left is skipped, and a newer one installs again.
 - A new version has to load, and to match the index, before it replaces the old one. The current and the

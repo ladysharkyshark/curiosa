@@ -16,7 +16,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use build::build;
-use curiosa_core::{Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, Plugins};
+use curiosa_core::{
+    Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, Plugins, SettingValue,
+};
 use weston::Weston;
 
 type Rgb = [u8; 3];
@@ -58,6 +60,7 @@ fn main() {
     test.change_settings();
     test.manage_plugins(folder.path());
     test.use_account();
+    test.set_up_site(folder.path());
     test.lock();
     test.be_incognito();
     test.close();
@@ -401,7 +404,7 @@ impl Test {
 
     fn change_settings(&mut self) {
         self.open(772, "settings, sites");
-        self.click(440, 114);
+        self.click(330, 114);
         std::thread::sleep(Duration::from_millis(500));
         self.expect("settings, privacy", |_| true);
         self.run("wtype", &["?"]);
@@ -461,7 +464,8 @@ impl Test {
         assert!(niri.output().unwrap().status.success());
     }
 
-    /// Everything with a repo. The buttons before those of the plugin are 4 tabs and 2 switches.
+    /// Everything with a repo. Before those of the plugin are 3 tabs, and two buttons for
+    /// each of the 3 other sites. On its own page, they are 3 tabs, the way back and 3 settings.
     fn manage_plugins(&mut self, folder: &Path) {
         const REPO: &str = "https://plugins.test/someone/";
         const HOSTS: (&str, &str) = ("", "");
@@ -487,14 +491,14 @@ impl Test {
         self.wait_for(folder, "added a repo", |now| now.repos.len() == 2 && now.offered.len() == 1);
 
         // The question has a second button below the first one.
-        let asks = |p: &image::RgbImage| (640..720).any(|y| is_pink(p.get_pixel(320, y).0));
-        self.press(7);
+        let asks = |p: &image::RgbImage| (300..990).any(|y| is_pink(p.get_pixel(320, y).0));
+        self.press(10);
         self.expect("asks before installing", asks);
         assert!(lantern(&plugins_now(folder)).is_none(), "installed without asking");
         // It closes the question, and not the page.
         self.run("wtype", &["-k", "Escape"]);
         self.expect("no question", |p| !asks(p) && is_pink(p.get_pixel(5, 965).0));
-        self.press(7);
+        self.press(10);
         self.expect("asks again", asks);
         self.set_width("45%");
         // What is behind it.
@@ -510,28 +514,32 @@ impl Test {
 
         // Past its own two buttons.
         publish(&author, 2, ("new.test", "cdn.new.test"));
-        self.press(9);
+        self.press(12);
         self.wait_for(folder, "update waits", |now| {
             lantern(now).is_some_and(|it| it.version == 1 && it.waiting.is_some())
         });
-        self.press(7);
+        self.press(10);
         self.wait_for(folder, "updated", |now| lantern(now).is_some_and(|it| it.version == 2));
-        self.press(7);
+        self.press(10);
+        self.expect("page of the plugin", |_| true);
+        self.press(8);
         self.wait_for(folder, "went back", |now| {
             lantern(now).is_some_and(|it| it.version == 1 && it.skipped == Some(2))
         });
 
+        self.run("wtype", &["-k", "Escape"]);
         publish(&stranger, 3, HOSTS);
-        self.press(9);
+        self.press(12);
         self.wait_for(folder, "refused an update", |now| {
             lantern(now).is_some_and(|it| it.version == 1 && it.problem.is_some())
         });
-        self.expect("says why", |p| warns(p, 380..480));
+        self.expect("says why", |p| warns(p, 540..600));
 
-        self.press(7);
+        self.press(10);
+        self.press(8);
         self.expect("asks before removing", asks);
         assert!(lantern(&plugins_now(folder)).is_some(), "removed without asking");
-        self.tab(2);
+        self.tab(1);
         self.run("wtype", &["-k", "Return"]);
         self.wait_for(folder, "removed", |now| lantern(now).is_none());
         // The one before the field.
@@ -545,17 +553,58 @@ impl Test {
         // Only Alpha has an account.
         self.expect("favourites", |p| has(p, is_blue) && !has(p, is_red));
         self.open(772, "settings again");
-        self.click(312, 110);
-        std::thread::sleep(Duration::from_millis(500));
-        self.expect("accounts", |_| true);
+        // The settings of Alpha.
+        self.press(4);
+        self.expect("account of a site", |_| true);
         // Copies the subscriptions.
-        self.click(1090, 210);
+        self.press(5);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("copied subscriptions", |_| true);
     }
 
+    /// Replaces what is in the focused field, and confirms it.
+    fn fill(&self, words: &str) {
+        self.run("wtype", &["-M", "ctrl", "-k", "a", "-m", "ctrl", words, "-k", "Return"]);
+        std::thread::sleep(Duration::from_secs(1));
+    }
+
+    /// Everything that a site can need: a server, a token and options.
+    fn set_up_site(&mut self, folder: &Path) {
+        let core = || runtime().block_on(fake::core(folder));
+        self.run("wtype", &["-k", "Escape"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.press(8);
+        self.expect("site without a server", |_| true);
+        self.press(5);
+        self.fill("http://192.0.2.1");
+        self.expect("says that it needs HTTPS", |p| warns(p, 300..500));
+        self.fill("192.0.2.1:8443/login");
+        self.expect("server is saved", |p| !warns(p, 300..500));
+        assert_eq!(core().site("gamma").unwrap().server(), Some("https://192.0.2.1:8443"));
+
+        self.press(6);
+        self.press(7);
+        self.fill("7");
+        self.expect("says what fits", |p| warns(p, 300..700));
+        self.fill("50");
+        let values = core().plugin_settings("gamma");
+        assert_eq!(values[1].value, Some(SettingValue::Toggle(true)));
+        assert_eq!(values[2].value, Some(SettingValue::Number(50)));
+
+        self.press(9);
+        self.fill("s3cret");
+        self.expect("logged in with a token", |_| true);
+        assert!(core().is_logged_in("gamma") && !core().sends_watched("gamma"));
+        // After copying the subscriptions and logging out.
+        self.press(10);
+        self.expect("tells the site", |_| true);
+        assert!(core().sends_watched("gamma") && !core().sends_favourites("gamma"));
+        self.run("wtype", &["-k", "Escape"]);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+
     fn lock(&mut self) {
-        self.click(440, 114);
+        self.click(330, 114);
         std::thread::sleep(Duration::from_millis(300));
         self.click(697, 196);
         std::thread::sleep(Duration::from_millis(300));

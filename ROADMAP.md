@@ -205,6 +205,12 @@ How it is built:
   prints no titles, names or addresses.
 - Plugins log with the usual macros of the crate `log`. The core logs every call and request itself. At
   no level does the log have titles, names or whole addresses, and a test checks that.
+- A plugin can have settings: a struct with `#[derive(Settings)]`, whose fields are switches, numbers,
+  texts, choices or a server. The app builds the page from it. The core checks what someone enters, so
+  a plugin only gets values of the right kind and size, through `settings()`.
+- A plugin whose site runs on many servers has a setting of the type `Server`. Someone types the address,
+  only HTTPS is accepted, and the core lets the plugin connect there besides its own hosts. The plugin
+  can't choose the address itself. Another address logs out, so that no server gets the login of another.
 - Every plugin in `plugins` has to pass `crates/curiosa-core/tests/contract.rs`, with saved pages that
   its `tests/site.json` lists.
 - The addresses of MP4 files on both sites contain the visitor's IP address. Never log or share them.
@@ -261,6 +267,10 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
   belong to a container or a partition. On Android, a web view has to deliver them.
 - A site with a login gets it with every request to `site-hosts`, but not while incognito. Pictures and
   streams never get it, because they come from other hosts.
+- Instead of cookies, a site can use a token that someone makes there and pastes into the app. A plugin
+  asks for that with `token-page`, the address where tokens are made. The plugin doesn't see the token.
+- Every site has a page in the settings, with the plugin's settings, the login and the plugin's version.
+- If a plugin can report what was watched or liked, that page has a switch for each. Both are off at first.
 - When a site replaces a cookie of the login, the library keeps the new one. The library isn't
   encrypted, and the export leaves logins out.
 - The client looks like Firefox or Chromium, whichever the login came from.
