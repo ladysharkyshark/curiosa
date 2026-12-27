@@ -16,6 +16,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use build::build;
+use curiosa_core::types::HomeSection;
 use curiosa_core::{
     Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, Plugins, SettingValue,
 };
@@ -96,6 +97,7 @@ fn check_library(folder: &Path) {
     // One from a video, which can be from Alpha too, and two from the account there.
     assert!((2..=3).contains(&library.subscriptions().unwrap().len()));
     assert_eq!(library.playlists().unwrap()[0].videos, 1);
+    assert_eq!(library.settings().home, HomeSection::Newest);
 }
 
 struct Test {
@@ -187,7 +189,33 @@ impl Test {
     }
 
     fn browse(&mut self, folder: &Path) {
-        self.expect("home with both sites", |p| has(p, is_blue) && has(p, is_red));
+        // Beta has no recommendations without a login.
+        self.expect("recommended", |p| has(p, is_blue) && !has(p, is_red));
+        self.click(461, 94);
+        self.expect("popular", |p| has(p, is_blue) && has(p, is_red));
+        self.click(310, 94);
+        self.expect("recommended again", |p| has(p, is_blue) && !has(p, is_red));
+        self.click(1220, 162);
+        self.expect("where to log in", |p| !has(p, is_blue) && is_pink(p.get_pixel(5, 965).0));
+        self.run("wtype", &["-k", "Escape"]);
+        std::thread::sleep(Duration::from_millis(300));
+        // Without Alpha, no site has any.
+        self.press(5);
+        self.run("wtype", &["-k", "Escape"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["r"]);
+        self.expect("no recommendations", |p| {
+            is_pink(p.get_pixel(5, 120).0) && !has(p, is_blue) && is_pink(p.get_pixel(295, 340).0)
+        });
+        self.open(772, "settings to turn a site on");
+        self.press(5);
+        self.run("wtype", &["-k", "Escape"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.click(559, 94);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("new", |p| has(p, is_blue) && has(p, is_red));
+        self.run("wtype", &["/"]);
+        std::thread::sleep(Duration::from_millis(300));
         self.run("wtype", &["kiss", "-k", "Return"]);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("search results", |p| has(p, is_blue) && has(p, is_red));

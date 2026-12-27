@@ -230,6 +230,10 @@ enum Message {
     Picture(String, Option<image::Handle>),
     /// The site and address of a creator's picture that is visible.
     Avatar(String, String),
+    /// Another list on the start page.
+    Home(HomeSection),
+    /// Opens the settings of a site, which have its login.
+    LogIn(String),
     /// What a site says about a creator.
     About(u64, Result<Box<Creator>, Arc<CallError>>),
     /// Follows a creator, or stops that.
@@ -312,11 +316,7 @@ impl App {
             away: None,
         };
         app.read_library();
-        let page = if words.is_empty() {
-            app.list(What::Home(HomeSection::Recommended))
-        } else {
-            app.search(words.into())
-        };
+        let page = if words.is_empty() { app.home() } else { app.search(words.into()) };
         let check = app.check(CHECK);
         let lock = app.lock();
         // For as long as the app runs.
@@ -444,15 +444,18 @@ impl App {
         Task::batch([self.push(Page::List(Box::new(list))), load])
     }
 
+    /// The start page, with the list that it showed last.
+    fn home(&mut self) -> Task<Message> {
+        let section = self.core.library().settings().home;
+        self.list(What::Home(section))
+    }
+
     fn search(&mut self, words: String) -> Task<Message> {
         self.typed.clone_from(&words);
         if words.contains("://") {
             if self.pages.is_empty() {
                 // Something has to be behind the video.
-                return Task::batch([
-                    self.list(What::Home(HomeSection::Recommended)),
-                    Task::done(Message::Search(words)),
-                ]);
+                return Task::batch([self.home(), Task::done(Message::Search(words))]);
             }
             return Task::perform(self.core.find(words), |found| {
                 Message::Found(found.unwrap_or_default())
@@ -523,7 +526,7 @@ impl App {
             Place::Home => {
                 self.typed.clear();
                 self.close_pages();
-                return self.list(What::Home(HomeSection::Recommended));
+                return self.home();
             }
             _ if self.pages.last().and_then(Page::place) == Some(place) => {
                 return self.scroll(0.0);
@@ -588,7 +591,7 @@ impl App {
         let settings = library.settings();
         self.sound = Sound { volume: settings.volume, muted: settings.muted };
         self.refresh();
-        if incognito { self.list(What::Home(HomeSection::Recommended)) } else { Task::none() }
+        if incognito { self.home() } else { Task::none() }
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -615,6 +618,16 @@ impl App {
                 self.pages.pop();
                 let (list, load) = List::new(self.id(), What::Search(search), site, &self.core);
                 return Task::batch([self.push(Page::List(Box::new(list))), load]);
+            }
+            Message::Home(section) => {
+                let library = self.core.library();
+                watch::log_problem(library.change_settings(|settings| settings.home = section));
+                self.pages.pop();
+                return self.home();
+            }
+            Message::LogIn(site) => {
+                let open = Message::Settings(settings::Message::Open(Some(site)));
+                return Task::batch([self.go(Place::Settings), Task::done(open)]);
             }
             Message::OpenSearch => {
                 self.searching = true;
@@ -962,7 +975,7 @@ impl App {
         let Some(settings) = settings else { return Task::none() };
         self.typed.clear();
         self.close_pages();
-        let home = self.list(What::Home(HomeSection::Recommended));
+        let home = self.home();
         self.pages.push(settings);
         home
     }

@@ -8,6 +8,15 @@ use crate::{
     SettingError,
 };
 
+/// Says that a site has no recommendations without a login.
+pub fn recommends_with_login(site: &str) -> String {
+    format!("{site} only recommends videos to someone who is logged in.")
+}
+
+/// The same if all sites are like that.
+pub const NO_RECOMMENDATIONS: &str = "No recommendations yet. Sites recommend videos to people who \
+     are logged in. Once you log in to one, its recommendations appear here.";
+
 /// Explains an error of a site, and what helps.
 pub fn error(site: &str, error: &CallError) -> String {
     use types::{Block, Error, RequestError};

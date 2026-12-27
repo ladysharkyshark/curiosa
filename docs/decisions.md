@@ -49,6 +49,9 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Automatic quality stays. It has to keep working on every site.
 - When someone leaves a playing video, it goes on in a corner of the window.
 - Replies to comments are collapsed at first.
+- The start page has three tabs: what the sites recommend, what is popular, and what is new on the sites.
+  Only the open one is loaded, and the last one is remembered. New videos of creators that someone follows
+  stay in the subscriptions.
 - Watched videos have a check mark in the top right corner of their picture, everywhere. As in Lewdex, a
   video counts as watched once it was at 90% of its length, also after skipping there, and stays so
   until it is deleted from the history. A video also has the mark if its site says that it was watched.

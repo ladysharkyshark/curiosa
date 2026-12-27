@@ -6,6 +6,8 @@
 # It searches, scrolls, and plays the first videos of the results, which are from both sites. It prints
 # what the sites answered and how the videos played, without titles and addresses. With SCREENSHOTS set
 # to a folder, it also saves pictures there.
+#
+# With `--home` as a second argument, it only opens each of the three lists of the start page once.
 set -euo pipefail
 app=$1
 words=${2:-kiss}
@@ -38,7 +40,9 @@ WAYLAND_DISPLAY=wayland-test niri --config="$folder/niri.kdl" > "$folder/niri.lo
 wait_for wayland-1
 
 export WAYLAND_DISPLAY=wayland-1
-RUST_LOG=curiosa=info "$app" "$words" 2> >(grep --line-buffered ' curiosa' >&2) &
+arguments=("$words")
+if [ "$words" = --home ]; then arguments=(); fi
+RUST_LOG=curiosa=info "$app" "${arguments[@]}" 2> >(grep --line-buffered ' curiosa' >&2) &
 app=$!
 
 step() {
@@ -51,6 +55,15 @@ step() {
 }
 point() { wlrctl pointer move -9999 -9999; wlrctl pointer move "$1" "$2"; }
 click() { point "$1" "$2"; wlrctl pointer click left; }
+
+if [ "$words" = --home ]; then
+  sleep 15; step recommended
+  click 461 94
+  sleep 15; step popular
+  click 559 94
+  sleep 15; step new
+  exit
+fi
 
 sleep 12; step results
 point 600 400

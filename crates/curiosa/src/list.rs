@@ -3,21 +3,28 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use curiosa_core::types::{Creator, CreatorItem, VideoPage};
+use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection, VideoPage};
 use curiosa_core::{
     CallError, Core, Feed, FeedState, Library, PageRequest, Progress, SiteCreator, SiteVideo, What,
 };
-use iced::widget::{column, container, row, sensor, text};
-use iced::{Center, Fill, Task, task};
+use iced::widget::{button, column, container, row, sensor, space, text};
+use iced::{Center, Color, Fill, Shrink, Task, Theme, task};
 
 use crate::card::{self, Names};
 use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, Message, filters, watch, words};
+use crate::{Element, Message, Place, filters, watch, words};
 
 /// How wide the page has to be for two videos to carry on with.
 const TWO_UNFINISHED: f32 = 720.0;
 const AVATAR: f32 = 132.0;
+const RECOMMENDED: What = What::Home(HomeSection::Recommended);
+/// What the start page can show, in the order of its tabs.
+const SECTIONS: [(HomeSection, &str); 3] = [
+    (HomeSection::Recommended, "Recommended"),
+    (HomeSection::Popular, "Popular"),
+    (HomeSection::Newest, "New"),
+];
 
 /// A feed that is on a page of the app.
 pub struct List {
@@ -87,7 +94,7 @@ impl List {
 
     /// Asks the library again, because other pages can change it.
     pub fn refresh(&mut self, library: &Library) {
-        if matches!(self.what(), What::Home(_)) {
+        if *self.what() == RECOMMENDED {
             let unfinished = watch::log_problem(library.unfinished(None));
             let unfinished = unfinished.into_iter().flat_map(|page| page.rows);
             let unfinished = unfinished.filter(|watched| !watched.gone).take(2);
@@ -187,6 +194,12 @@ impl List {
         // Problems with a first page are at the top, and later ones where the page would be.
         let failed = |first| {
             self.feed.sites().filter_map(move |(site, state)| match state {
+                FeedState::Failed(error) if first && self.wants_login(error) => {
+                    let log_in = filters::link("Log in", Message::LogIn(site.to_owned()));
+                    let words = words::recommends_with_login(name(names, site));
+                    // It says so for all of them.
+                    (!self.only_with_login()).then(|| look::notice(&words, Some(log_in)))
+                }
                 FeedState::Failed(error) if self.feed.failed_first(site) == first => {
                     let retry = Message::Retry(self.id, site.to_owned());
                     let retry = filters::link("Try again", retry);
@@ -202,6 +215,7 @@ impl List {
             } else {
                 let why = match self.what() {
                     What::Favourites => "Log in to a site in the settings to see your favourites.",
+                    What::Home(_) if !all_off(core) => "None of your sites has this list.",
                     _ => "All sites are turned off in the settings.",
                 };
                 text(why).into()
@@ -225,7 +239,7 @@ impl List {
             text("").into()
         };
         let top: Option<Element<'_>> = match self.what() {
-            What::Home(_) => self.carry_on(width, pictures),
+            What::Home(section) => Some(self.home(*section, width, names, pictures)),
             What::Favourites => Some(
                 container(look::heading("Favourites", 30.0)).padding(iced::padding::top(18)).into(),
             ),
@@ -258,6 +272,61 @@ impl List {
         .into()
     }
 
+    /// Whether a site only has this list for someone who is logged in.
+    fn wants_login(&self, error: &CallError) -> bool {
+        *self.what() == RECOMMENDED && matches!(error, CallError::Site(Error::LoginRequired))
+    }
+
+    /// Whether that is so for every site.
+    fn only_with_login(&self) -> bool {
+        self.feed.sites().next().is_some()
+            && self.feed.sites().all(|(_, state)| match state {
+                FeedState::Failed(error) => self.wants_login(error),
+                _ => false,
+            })
+    }
+
+    /// What is above the videos of the start page.
+    fn home<'a>(
+        &'a self,
+        shown: HomeSection,
+        width: f32,
+        names: &'a Names,
+        pictures: &'a Pictures,
+    ) -> Element<'a> {
+        let tabs = SECTIONS.map(|(section, words)| tab(words, section, section == shown));
+        let more = match shown {
+            HomeSection::Recommended if self.only_with_login() => Some(self.log_in(names)),
+            HomeSection::Recommended => self.carry_on(width, pictures),
+            HomeSection::Popular => None,
+            HomeSection::Newest => {
+                let words =
+                    text("The newest videos of every site. From creators you follow, they are in");
+                let subscriptions =
+                    filters::link("Subscriptions", Message::Go(Place::Subscriptions));
+                let words = row![words.style(text::secondary), subscriptions];
+                Some(words.spacing(5).align_y(Center).wrap().into())
+            }
+        };
+        column![row(tabs).spacing(32), more].spacing(16).into()
+    }
+
+    /// Instead of recommendations, if no site has any without a login.
+    fn log_in<'a>(&'a self, names: &'a Names) -> Element<'a> {
+        let (title, why) = words::split(words::NO_RECOMMENDATIONS);
+        let sites = self.feed.sites().map(|(site, _)| {
+            let words = format!("Log in to {}", name(names, site));
+            let log_in = look::filled(words, look::BOLD).style(look::primary);
+            log_in.on_press(Message::LogIn(site.to_owned())).into()
+        });
+        let popular = look::filled("See what is popular", look::MEDIUM)
+            .style(look::secondary)
+            .on_press(Message::Home(HomeSection::Popular));
+        let buttons = row(sites).push(popular).spacing(12).wrap().vertical_spacing(12);
+        let words = column![look::heading(title, 22.0), text(why)].spacing(8).max_width(560);
+        column![words, buttons].spacing(18).padding(iced::padding::top(12)).into()
+    }
+
     /// The videos that someone did not finish.
     fn carry_on<'a>(&'a self, width: f32, pictures: &'a Pictures) -> Option<Element<'a>> {
         if self.unfinished.is_empty() {
@@ -267,9 +336,37 @@ impl List {
         let cards = self.unfinished.iter().take(count);
         let cards = cards.map(|(card, progress)| card::unfinished(card, *progress, pictures));
         let title = look::heading("Carry on watching", 26.0);
-        let new = container(look::heading("New", 26.0)).padding(iced::padding::top(8));
-        Some(column![title, row(cards).spacing(20), new].spacing(12).into())
+        let cards = container(row(cards).spacing(20)).padding(iced::padding::bottom(8));
+        Some(column![title, cards].spacing(12).into())
     }
+}
+
+/// The name of a list on the start page, with a line below the one that is visible.
+fn tab<'a>(words: &'a str, section: HomeSection, shown: bool) -> Element<'a> {
+    let line = container(space()).width(Fill).height(4);
+    let line = line.style(move |theme: &Theme| {
+        let line = if shown { theme.palette().primary } else { Color::TRANSPARENT };
+        container::background(line)
+    });
+    let content = column![look::heading(words, 26.0), line].spacing(8).width(Shrink);
+    button(content)
+        .padding(iced::padding::top(8))
+        .style(move |theme: &Theme, status| {
+            let text_color = match status {
+                _ if shown => theme.palette().primary,
+                button::Status::Hovered | button::Status::Pressed => theme.palette().text,
+                _ => theme.extended_palette().secondary.base.color,
+            };
+            button::Style { text_color, ..Default::default() }
+        })
+        .on_press(Message::Home(section))
+        .into()
+}
+
+/// Whether someone turned every site off.
+fn all_off(core: &Core) -> bool {
+    let off = core.library().settings().sites_off;
+    core.sites().iter().all(|site| off.contains(&site.info().id))
 }
 
 impl About {

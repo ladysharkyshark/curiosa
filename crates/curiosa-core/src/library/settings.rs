@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Library, Result};
 use crate::SettingValues;
+use crate::types::HomeSection;
 
 /// What someone chose, and what stays the same from one start to the next.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -25,6 +26,8 @@ pub struct Settings {
     pub download_height: Option<u32>,
     /// How many downloads run at the same time.
     pub downloads_at_once: usize,
+    /// What the start page showed last.
+    pub home: HomeSection,
     /// The IDs of sites that are turned off.
     pub sites_off: Vec<String>,
     /// What someone changed in the settings of plugins, by the ID of the site. Use
@@ -50,6 +53,7 @@ impl Default for Settings {
             download_folder: None,
             download_height: None,
             downloads_at_once: 2,
+            home: HomeSection::Recommended,
             sites_off: vec![],
             plugins: BTreeMap::new(),
             send_watched: vec![],
