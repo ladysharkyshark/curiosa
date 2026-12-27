@@ -80,6 +80,8 @@ a browser. Requests without a login start without any.
 - So `checks.rs` reads `/subscriptions` first, up to 3 pages, until it finds a video that it knows. The
   creators in it get a check of their own only once a week, one in a minute. After a refusal, it asks for
   no creators for 1 to 24 hours. What someone opens by hand still goes out.
+- With all of that, one slow run on the real site with a login on 2026-12-27 was not refused: the list of
+  new videos, the page of a creator and a video. It was too short to say what happens with more requests.
 
 ## xHamster
 
