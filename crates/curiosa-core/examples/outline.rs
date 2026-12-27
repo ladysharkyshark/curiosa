@@ -18,6 +18,9 @@
 //! - `@key.key` loads the page whose address is there in the JSON of the page before.
 //! - `json` shows the keys of the page's JSON, and `json key.key` one part of it.
 //! - `css SELECTOR` shows the first three elements that match, and how many there are.
+//! - `ids` lists the IDs in the page, for finding lists.
+//! - `has TEXT` says whether the page contains this text.
+//! - `is key.key TEXT` says whether this is the text in the JSON.
 //!
 //! Only tags, classes and keys are printed. Texts, numbers, names and the values of cookies are not,
 //! but some classes on a site's pages say what country or section someone uses. So look through the
@@ -243,6 +246,20 @@ async fn step(site: &mut Site, page: &mut String, step: &str) -> Result<()> {
         }
         "wait" => site.pause = Duration::from_secs(rest.parse()?),
         "json" => lines = show_json(page, rest).unwrap_or_else(|error| vec![error.to_string()]),
+        "ids" => {
+            let html = Html::parse_document(page);
+            let selector = Selector::parse("ul[id], section[id], div[id]").expect("a selector");
+            let ids = html.select(&selector).filter_map(|element| element.attr("id"));
+            // Those with a number are for a single video or person.
+            let ids = ids.filter(|id| !id.contains(|c: char| c.is_ascii_digit()));
+            lines.extend(ids.map(Into::into));
+        }
+        "has" => lines.push(page.contains(rest).to_string()),
+        "is" => {
+            let (keys, text) = rest.split_once(' ').ok_or("which key and text?")?;
+            let json = json_of(page)?;
+            lines.push((part(&json, keys).and_then(Value::as_str) == Some(text)).to_string());
+        }
         "css" => lines = show_html(page, rest).unwrap_or_else(|error| vec![error.to_string()]),
         _ => {
             let mut path = match command.strip_prefix('@') {
