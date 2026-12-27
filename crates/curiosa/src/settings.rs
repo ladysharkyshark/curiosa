@@ -9,7 +9,8 @@ use iced::{Border, Center, Fill, Task, Theme, border, padding};
 use rfd::AsyncFileDialog;
 
 use crate::accounts::{self, Accounts};
-use crate::{Element, downloads, lock, look, preview, watch};
+use crate::plugins::Plugins;
+use crate::{Element, downloads, lock, look, preview, reach, watch};
 
 /// Narrower pages have everything below each other.
 const TWO_COLUMNS: f32 = 760.0;
@@ -18,7 +19,7 @@ const PASSWORD: &str = "new password";
 /// The key of this app's own setting in the library.
 const START_INCOGNITO: &str = "start_incognito";
 
-const KEYS: [(&str, &str); 17] = [
+const KEYS: [(&str, &str); 18] = [
     ("Space", "Play or pause"),
     ("← →", "Back or forward 10 seconds"),
     ("↑ ↓", "Volume"),
@@ -34,6 +35,7 @@ const KEYS: [(&str, &str); 17] = [
     ("D", "Download"),
     ("I", "Go or leave incognito"),
     ("L", "Lock"),
+    ("Tab", "Go to the next button in the settings"),
     ("Esc", "Back"),
     ("?", "Show these keys"),
 ];
@@ -197,7 +199,13 @@ impl Settings {
         Task::none()
     }
 
-    pub fn view<'a>(&'a self, width: f32, core: &'a Core, accounts: &'a Accounts) -> Element<'a> {
+    pub fn view<'a>(
+        &'a self,
+        width: f32,
+        core: &'a Core,
+        accounts: &'a Accounts,
+        plugins: &'a Plugins,
+    ) -> Element<'a> {
         let tabs = [
             (Tab::Sites, "Sites"),
             (Tab::Accounts, "Accounts"),
@@ -208,11 +216,12 @@ impl Settings {
             let chosen = tab == self.tab;
             let font = if chosen { look::BOLD } else { look::FONT };
             let words = container(text(words).size(17).font(font)).center_y(Fill);
-            let button = button(words)
-                .height(look::HEIGHT)
-                .padding(0)
-                .style(if chosen { look::link } else { look::plain })
-                .on_press(message(Message::Tab(tab)));
+            let button = button(words).height(look::HEIGHT).padding(0).style(if chosen {
+                look::link
+            } else {
+                look::plain
+            });
+            let button = reach::button(button, Some(message(Message::Tab(tab))));
             let line = container(space()).width(Fill).height(3).style(move |theme: &Theme| {
                 if chosen {
                     container::background(theme.palette().primary)
@@ -230,12 +239,12 @@ impl Settings {
             .incognito()
             .then(|| look::notice("You're incognito. Changes here last until you leave.", None));
         let content = match self.tab {
-            Tab::Sites => sites(core),
+            Tab::Sites => plugins.view(width, core),
             Tab::Privacy => self.privacy(width, core.library()),
             Tab::Accounts => accounts.view(core),
             Tab::Keys => playback(width, core),
         };
-        column![look::heading("Settings", 30.0), row(tabs).spacing(28), incognito, content]
+        column![look::heading("Settings", 30.0), row(tabs).spacing(28).wrap(), incognito, content]
             .spacing(14)
             .padding(padding::vertical(26))
             .into()
@@ -388,25 +397,6 @@ fn columns<'a>(width: f32, left: Element<'a>, right: Element<'a>) -> Element<'a>
     row![container(left).width(Fill), container(right).width(Fill)].spacing(48).into()
 }
 
-fn sites(core: &Core) -> Element<'_> {
-    let off = core.library().settings().sites_off;
-    let sites = core.sites().iter().map(|site| {
-        let info = site.info();
-        let on = !off.contains(&info.id);
-        let state = if on { "Is searched and shown" } else { "Turned off" };
-        let id = info.id.clone();
-        let about = column![look::heading(&info.name, 19.0), text(state)].spacing(3).width(Fill);
-        let content =
-            row![about, switch(on, true, move |on| Message::Site(id.clone(), on))].align_y(Center);
-        container(content).padding([10, 18]).style(look::panel).into()
-    });
-    let failed = core.failed().iter().map(|(file, error)| {
-        look::notice(&format!("{} doesn't work. {error}", file.display()), None)
-    });
-    let title = look::heading("Your sites", 22.0);
-    column![title, column(sites.chain(failed)).spacing(6)].spacing(12).into()
-}
-
 /// The best quality to play, or `None` for the best that there is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limit(Option<u32>);
@@ -478,7 +468,7 @@ fn setting<'a>(
 }
 
 /// A square switch, and what it does with its new state.
-fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> Message) -> Element<'a> {
+pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> Message) -> Element<'a> {
     let knob = container(space()).width(14).height(14).style(move |theme: &Theme| {
         let palette = theme.extended_palette();
         container::background(if on {
@@ -489,22 +479,17 @@ fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> Message) -> Elemen
     });
     let knob = container(knob).width(Fill).height(Fill).padding(5);
     let knob = if on { knob.align_right(Fill) } else { knob };
-    button(knob)
-        .width(44)
-        .height(24)
-        .padding(0)
-        .style(move |theme: &Theme, _| {
-            let palette = theme.extended_palette();
-            let style = button::Style::default();
-            if on {
-                return style.with_background(palette.primary.base.color);
-            }
-            let border =
-                Border { color: palette.secondary.base.color, width: 2.0, ..border::rounded(0) };
-            button::Style { border, ..style }
-        })
-        .on_press_maybe(works.then(|| message(change(!on))))
-        .into()
+    let button = button(knob).width(44).height(24).padding(0).style(move |theme: &Theme, _| {
+        let palette = theme.extended_palette();
+        let style = button::Style::default();
+        if on {
+            return style.with_background(palette.primary.base.color);
+        }
+        let border =
+            Border { color: palette.secondary.base.color, width: 2.0, ..border::rounded(0) };
+        button::Style { border, ..style }
+    });
+    reach::button(button, works.then(|| message(change(!on))))
 }
 
 fn delete_all(library: &Library) -> Result<(), LibraryError> {

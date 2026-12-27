@@ -12,10 +12,13 @@ mod history;
 mod list;
 mod lock;
 mod look;
+mod made_up;
 mod menu;
 mod pictures;
 mod playlists;
+mod plugins;
 mod preview;
+mod reach;
 mod settings;
 mod subscriptions;
 mod watch;
@@ -44,6 +47,7 @@ use lock::Lock;
 use look::Icon;
 use pictures::Pictures;
 use playlists::Playlists;
+use plugins::Plugins;
 use preview::Preview;
 use settings::Settings;
 use subscriptions::Subscriptions;
@@ -111,6 +115,7 @@ struct App {
     left: Option<(Box<Watch>, String)>,
     pictures: Pictures,
     accounts: Accounts,
+    plugins: Plugins,
     sound: Sound,
     fullscreen: bool,
     /// Shows the search above a video, where it is hidden otherwise.
@@ -242,6 +247,7 @@ enum Message {
     DownloadsChanged,
     Settings(settings::Message),
     Accounts(accounts::Message),
+    Plugins(plugins::Message),
     Favourites,
     Lock(lock::Message),
     /// Whether the window is in use.
@@ -278,6 +284,11 @@ impl App {
             left: None,
             pictures: Pictures::default(),
             accounts: Accounts::default(),
+            plugins: {
+                let mut plugins = Plugins::default();
+                plugins.now = made_up::snapshot();
+                plugins
+            },
             sound: Sound { volume: settings.volume, muted: settings.muted },
             fullscreen: false,
             searching: false,
@@ -746,6 +757,10 @@ impl App {
                 self.count_new();
                 return if changed { Task::batch([task, self.start_again()]) } else { task };
             }
+            Message::Plugins(message) => {
+                let (task, changed) = self.plugins.update(message, &self.core);
+                return if changed { Task::batch([task, self.start_again()]) } else { task };
+            }
             Message::Favourites => return self.list(What::Favourites),
             Message::Lock(message) => return self.update_lock(message),
             Message::Focused(focused) => {
@@ -966,7 +981,13 @@ impl App {
         if modifiers.control() || modifiers.alt() || modifiers.logo() {
             return Task::none();
         }
+        if key == Key::Named(Named::Tab) {
+            return reach::go(modifiers.shift());
+        }
         if key == Key::Named(Named::Escape) {
+            if matches!(self.pages.last(), Some(Page::Settings(_))) && self.plugins.cancel() {
+                return Task::none();
+            }
             if let Some(Page::Watch(watch, _)) = self.pages.last()
                 && watch.menu_open
             {
@@ -1125,7 +1146,9 @@ impl App {
                 }
                 Some(Page::History(page)) => page.view(names, pictures),
                 Some(Page::Downloads(page)) => page.view(names, pictures),
-                Some(Page::Settings(page)) => page.view(width, &self.core, &self.accounts),
+                Some(Page::Settings(page)) => {
+                    page.view(width, &self.core, &self.accounts, &self.plugins)
+                }
                 None => text("").into(),
             };
             let corner = self.in_corner().and_then(Watch::corner);

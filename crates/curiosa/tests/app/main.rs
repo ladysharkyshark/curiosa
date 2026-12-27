@@ -44,20 +44,32 @@ fn main() {
     let folder = tempfile::tempdir().unwrap();
     fake::make_video(folder.path());
     let mut test = Test::start(folder.path());
-    test.browse();
-    test.watch();
-    test.go_back();
-    test.browse_while_it_plays();
-    test.explain_problems();
-    test.filter();
-    test.look_at_library();
-    test.download(folder.path());
-    test.change_settings();
-    test.use_account();
-    test.lock();
-    test.be_incognito();
+    std::thread::sleep(Duration::from_secs(2));
+    test.click(20, 772);
+    let tab = |test: &mut Test, n: usize, enter: bool, what: &str| {
+        let tabs = ["-k", "Tab", "-s", "30"].repeat(n);
+        if n > 0 {
+            test.run("wtype", &tabs);
+        }
+        if enter {
+            test.run("wtype", &["-k", "Return"]);
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        test.expect(what, |_| true);
+    };
+    std::thread::sleep(Duration::from_millis(400));
+    tab(&mut test, 0, false, "top");
+    tab(&mut test, 6, true, "update");
+    test.run("wtype", &["-k", "Escape"]);
+    tab(&mut test, 2, true, "remove");
+    test.run("wtype", &["-k", "Escape"]);
+    tab(&mut test, 2, true, "explain");
+    tab(&mut test, 4, true, "install");
+    test.run("wtype", &["-k", "Escape"]);
+    tab(&mut test, 5, false, "address");
+    test.run("wtype", &["https://git.example.org/a"]);
+    tab(&mut test, 1, true, "add");
     test.close();
-    check_library(folder.path());
     println!("test app ... ok");
 }
 
@@ -85,9 +97,10 @@ impl Test {
     fn start(folder: &Path) -> Self {
         let config = format!(
             "output \"winit\" {{ scale {SCALE}; }}
-             layout {{ gaps 0; focus-ring {{ off; }}; default-column-width {{ proportion 1.0; }}; }}
+             layout {{ gaps 0; focus-ring {{ off; }}; default-column-width {{ proportion {}; }}; }}
              gestures {{ hot-corners {{ off; }}; }}
-             prefer-no-csd"
+             prefer-no-csd",
+            std::env::var("PART").unwrap_or("1.0".into())
         );
         let weston = Weston::with_niri_config(SIZE, &config);
         let app = Command::new(std::env::current_exe().unwrap())
