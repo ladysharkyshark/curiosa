@@ -57,10 +57,11 @@ impl Seen {
 }
 
 impl Library {
-    /// All videos that count as watched, to mark them wherever they appear. Read it again after
-    /// changes.
+    /// All videos that count as watched, here or on the site, to mark them wherever they appear. Read
+    /// it again after changes.
     pub fn seen(&self) -> Result<Seen> {
-        let sql = "SELECT site, id FROM history JOIN videos ON videos.key = video WHERE watched";
+        let sql = "SELECT site, id FROM history JOIN videos ON videos.key = video WHERE watched
+                   UNION SELECT site, id FROM watched_there";
         let state = self.lock();
         let mut query = state.db.prepare_cached(sql)?;
         let mut rows = query.query([])?;

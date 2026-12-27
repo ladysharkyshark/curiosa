@@ -41,8 +41,8 @@ interface types {
     flags features {
         home, search, creators, comments,
         min-duration, max-duration, uploaded-after, min-height,
-        /// Someone can log in. The next three only work then.
-        account, favourites, subscriptions, new-videos,
+        /// Someone can log in. The next four only work then.
+        account, favourites, subscriptions, new-videos, watch-history,
         /// Nothing works without an account, so the app doesn't ask the site before someone logs in.
         needs-account,
         /// Pictures and streams on the site's own hosts need the login too.
@@ -305,6 +305,9 @@ interface site {
     /// The videos of all those creators together, the newest first. With it, the app rarely has to ask
     /// for each of them. So every video needs its creator, with the ID that `subscriptions` returns.
     new-videos: async func(cursor: option<string>) -> result<video-page, error>;
+    /// The videos that they watched on the site, the last one first. For sites where not every list
+    /// says so in `watched`. The app reads it now and then, and marks these videos wherever they are.
+    watch-history: async func(cursor: option<string>) -> result<video-page, error>;
     /// Tells the site how far they watched a video, in seconds. Called while it plays, and at the end.
     report-watched: async func(
         video: string, position: u32, duration: option<u32>

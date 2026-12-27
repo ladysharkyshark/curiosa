@@ -210,6 +210,13 @@ pub trait Plugin {
         unsupported(cursor)
     }
 
+    /// The videos that they watched on the site, the last one first. For sites where not every list says
+    /// so in [`VideoItem::watched`]. The app reads it now and then, and marks these videos wherever they
+    /// are.
+    fn watch_history(cursor: Option<String>) -> impl Future<Output = Result<VideoPage>> {
+        unsupported(cursor)
+    }
+
     /// Tells the site how far they watched a video, in seconds. The app calls it while it plays and at
     /// the end, if they turned that on.
     fn report_watched(
@@ -361,6 +368,11 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
     async fn new_videos(cursor: Option<String>) -> Result<VideoPage> {
         start::<P>();
         P::new_videos(cursor).await
+    }
+
+    async fn watch_history(cursor: Option<String>) -> Result<VideoPage> {
+        start::<P>();
+        P::watch_history(cursor).await
     }
 
     async fn report_watched(video: String, position: u32, duration: Option<u32>) -> Result<()> {

@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::{Library, Result, answers};
+use super::{Library, Result, answers, watched_there};
 use crate::http::{Cookie, Engine, Token};
 use crate::types::Account;
 
@@ -43,6 +43,7 @@ impl Library {
     pub fn log_out(&self, site: &str) -> Result<()> {
         self.delete(|change| {
             change.execute("DELETE FROM logins WHERE site = ?1", [site])?;
+            watched_there::forget(change, site)?;
             answers::forget_answers(change, Some(site))?;
             Ok(())
         })
@@ -57,10 +58,12 @@ impl Library {
             let sql = "INSERT OR REPLACE INTO logins (site, name, premium, engine, cookies, token)
                        VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
             let Login { site, account } = login;
-            // Another account follows others.
-            let other = "DELETE FROM feeds WHERE site = ?1
-                         AND NOT EXISTS (SELECT 1 FROM logins WHERE site = ?1 AND name = ?2)";
-            change.execute(other, [site, &account.name])?;
+            // Another account follows others, and has watched others.
+            let same = "SELECT 1 FROM logins WHERE site = ?1 AND name = ?2";
+            if !change.prepare_cached(same)?.exists([site, &account.name])? {
+                change.execute("DELETE FROM feeds WHERE site = ?1", [site])?;
+                watched_there::forget(change, site)?;
+            }
             answers::forget_answers(change, Some(site))?;
             change.execute(
                 sql,

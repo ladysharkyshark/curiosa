@@ -41,7 +41,8 @@ impl Plugin for XHamster {
                 | Features::MIN_HEIGHT
                 | Features::ACCOUNT
                 | Features::FAVOURITES
-                | Features::SUBSCRIPTIONS,
+                | Features::SUBSCRIPTIONS
+                | Features::WATCH_HISTORY,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -114,6 +115,10 @@ impl Plugin for XHamster {
 
     async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
         account::subscriptions(cursor).await
+    }
+
+    async fn watch_history(cursor: Option<String>) -> Result<VideoPage> {
+        account::watch_history(cursor).await
     }
 
     async fn video(id: String) -> Result<Video> {

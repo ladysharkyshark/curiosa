@@ -115,6 +115,11 @@ pub trait Site: Send + Sync {
         unsupported(cursor)
     }
 
+    /// The videos that someone watched on the site, the last one first.
+    fn watch_history(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        unsupported(cursor)
+    }
+
     /// Tells the site how far someone watched a video, in seconds.
     fn report_watched(
         &self,
@@ -225,6 +230,10 @@ impl Site for Plugin {
 
     fn new_videos(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
         Box::pin(self.new_videos(cursor))
+    }
+
+    fn watch_history(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(self.watch_history(cursor))
     }
 
     fn report_watched(

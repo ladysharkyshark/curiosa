@@ -23,6 +23,8 @@ const LONG_PAUSE: Duration = Duration::from_secs(60);
 const RARELY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// How many pages of that list to read, if a lot is new.
 const FEED_PAGES: usize = 3;
+/// How many pages of what someone watched on the site to read the first time. Later, usually one.
+const HISTORY_PAGES: usize = 50;
 /// How long a site is left alone after someone opened something on it.
 const QUIET: Duration = Duration::from_secs(5);
 
@@ -31,16 +33,29 @@ const QUIET: Duration = Duration::from_secs(5);
 pub struct Checked {
     /// The ID of the site.
     pub site: String,
-    /// Who, unless it was the site's list of the new videos of everyone.
-    pub creator: Option<SiteCreator>,
-    /// How many videos are new.
+    /// What it looked at.
+    pub what: Look,
+    /// How many videos are new, or newly known as watched.
     pub result: Result<u32, CallError>,
+}
+
+/// What [`Core::check_subscriptions`] looks at.
+#[derive(Debug, PartialEq)]
+pub enum Look {
+    /// The videos of a creator.
+    Creator(SiteCreator),
+    /// The site's list of the new videos of everyone.
+    NewVideos,
+    /// What someone watched on the site itself.
+    WatchHistory,
 }
 
 /// What to look at next.
 enum Next {
     /// The site's list of the new videos of everyone.
     Feed,
+    /// What someone watched on the site.
+    History,
     Creator(SiteCreator),
 }
 
@@ -107,6 +122,9 @@ impl Core {
     /// If someone is logged in to a site that has a list of the new videos of everyone they follow, it
     /// reads that instead, and only checks the creators in it once a week.
     ///
+    /// It also reads which videos someone watched on the sites that have a history, see
+    /// [`Library::seen`](crate::Library::seen).
+    ///
     /// This takes long, because it only asks each site once in some seconds, and what someone opens
     /// goes first. Dropping it stops it. If a site is being checked already, that check goes on with
     /// these creators instead. When a site refuses something, it gets a break, see
@@ -134,9 +152,9 @@ impl Core {
                     return None;
                 }
                 let checked = core.check_next(&site, &mut last).await?;
-                let goes_on = match checked.creator {
-                    Some(_) => is_about_one_creator,
-                    None => is_about_one_list,
+                let goes_on = match checked.what {
+                    Look::Creator(_) => is_about_one_creator,
+                    Look::NewVideos | Look::WatchHistory => is_about_one_list,
                 };
                 let stop = checked.result.as_ref().is_err_and(|error| !goes_on(error));
                 Some((checked, (core, site, last, stop)))
@@ -176,7 +194,16 @@ impl Core {
                         log_problem(library.feed_failed(site));
                     }
                     let result = result.transpose()?;
-                    return Some(Checked { site: site.into(), creator: None, result });
+                    return Some(Checked { site: site.into(), what: Look::NewVideos, result });
+                }
+                Next::History => {
+                    let result = self.read_history(site).await;
+                    **last = Some(Instant::now());
+                    if result.as_ref().is_err_and(is_about_one_list) {
+                        log_problem(library.watched_there_failed(site));
+                    }
+                    let result = result.transpose()?;
+                    return Some(Checked { site: site.into(), what: Look::WatchHistory, result });
                 }
             };
             let id = creator.item.id.clone();
@@ -216,7 +243,7 @@ impl Core {
                     Err(error)
                 }
             };
-            return Some(Checked { site: site.into(), creator: Some(creator), result });
+            return Some(Checked { site: site.into(), what: Look::Creator(creator), result });
         }
     }
 
@@ -246,9 +273,39 @@ impl Core {
         Ok(new.inspect_err(|error| log::warn!("could not save a check: {error}")).ok())
     }
 
+    /// Reads what someone watched on the site, up to what is known. Returns `None` if it can't be
+    /// saved. Nothing is saved before the end, because the next time would stop at it.
+    async fn read_history(&self, site: &str) -> Result<Option<u32>, CallError> {
+        let (library, mut videos, mut cursor) = (self.library(), Vec::new(), None);
+        for number in 0..HISTORY_PAGES {
+            if number > 0 {
+                tokio::time::sleep(PAUSE).await;
+            }
+            let page =
+                self.ask(site, |site| async move { site.watch_history(cursor).await }).await?;
+            // Not the first one, because that can be an old one that someone watched again.
+            let known = page
+                .items
+                .last()
+                .is_none_or(|item| library.knows_watched_there(site, &item.id).unwrap_or(true));
+            videos.extend(page.items);
+            cursor = page.next;
+            if known || cursor.is_none() {
+                break;
+            }
+        }
+        let new = library.watched_there(site, &videos);
+        Ok(new.inspect_err(|error| log::warn!("could not save what was watched: {error}")).ok())
+    }
+
     /// Whether a site has a list of the new videos of everyone that someone follows there.
     fn has_feed(&self, site: &str) -> bool {
-        let has = |site: Arc<dyn Site>| site.info().features.contains(Features::NEW_VIDEOS);
+        self.has_own(site, Features::NEW_VIDEOS)
+    }
+
+    /// Whether a site can do something for someone who is logged in, and they are.
+    fn has_own(&self, site: &str, feature: Features) -> bool {
+        let has = |site: Arc<dyn Site>| site.info().features.contains(feature);
         self.site(site).is_some_and(has) && self.is_logged_in(site)
     }
 
@@ -261,6 +318,12 @@ impl Core {
             return None;
         }
         let next = || {
+            if self.has_own(site, Features::WATCH_HISTORY)
+                && !self.has_break(site)
+                && library.watched_there_tried(site)?.is_none_or(|tried| tried <= before)
+            {
+                return Ok(Some(Next::History));
+            }
             // Nobody to look for.
             let Some(_) = library.unchecked(site, Timestamp::MAX, Timestamp::MAX)? else {
                 return Ok(None);

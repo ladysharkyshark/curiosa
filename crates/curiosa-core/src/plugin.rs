@@ -465,6 +465,14 @@ impl Plugin {
         Ok(page)
     }
 
+    /// The videos that someone watched on the site, the last one first.
+    pub async fn watch_history(&self, cursor: Option<String>) -> Result<VideoPage, CallError> {
+        self.needs(Features::WATCH_HISTORY)?;
+        let mut page = call!(self, call_watch_history, cursor)?;
+        self.check_items(&mut page.items);
+        Ok(page)
+    }
+
     /// Tells the site how far someone watched a video, in seconds.
     pub async fn report_watched(
         &self,

@@ -97,6 +97,8 @@ fn video(item: &Value) -> Option<VideoItem> {
         views: item["views"].as_u64(),
         uploaded: item["created"].as_u64(),
         creator: landing(&item["landing"]),
+        // Only on pages that were loaded with a login.
+        watched: (item["isWatched"] == true).then_some(Watched { position: None, finished: true }),
         ..VideoItem::new(id, text(&item["title"])?)
     })
 }

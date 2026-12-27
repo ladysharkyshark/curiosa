@@ -94,6 +94,7 @@ enum List {
     Creator,
     Favourites,
     NewVideos,
+    WatchHistory,
 }
 
 struct Site {
@@ -126,6 +127,7 @@ impl Site {
             (List::Creator, Features::CREATORS),
             (List::Favourites, Features::FAVOURITES),
             (List::NewVideos, Features::NEW_VIDEOS),
+            (List::WatchHistory, Features::WATCH_HISTORY),
         ];
         lists.into_iter().filter(|(_, feature)| self.has(*feature)).map(|(list, _)| list)
     }
@@ -137,6 +139,7 @@ impl Site {
             List::Creator => self.plugin.creator_videos(self.creator.0.clone(), cursor).await,
             List::Favourites => self.with_login("1").favourites(cursor).await,
             List::NewVideos => self.with_login("1").new_videos(cursor).await,
+            List::WatchHistory => self.with_login("1").watch_history(cursor).await,
         }
     }
 
@@ -168,6 +171,9 @@ impl Site {
         if self.has(Features::NEW_VIDEOS) {
             results.push(("new_videos", plugin.new_videos(None).await.map(drop)));
         }
+        if self.has(Features::WATCH_HISTORY) {
+            results.push(("watch_history", plugin.watch_history(None).await.map(drop)));
+        }
         results
     }
 
@@ -181,7 +187,7 @@ impl Site {
                 List::Search => "search",
                 List::Creator => "creator_videos",
                 // Below, with the rest of the account.
-                List::Favourites | List::NewVideos => continue,
+                List::Favourites | List::NewVideos | List::WatchHistory => continue,
             };
             results.push((name, self.list(list, None).await.map(drop)));
         }
@@ -308,6 +314,7 @@ async fn describes_itself() {
         let needs = Features::FAVOURITES
             | Features::SUBSCRIPTIONS
             | Features::NEW_VIDEOS
+            | Features::WATCH_HISTORY
             | Features::NEEDS_ACCOUNT;
         assert!(site.has(Features::ACCOUNT) || !info.features.intersects(needs));
         assert!(site.requests().is_empty());

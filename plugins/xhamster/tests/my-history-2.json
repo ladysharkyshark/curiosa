@@ -1,0 +1,52 @@
+{
+ "layout": {
+  "headerWrapperProps": {
+   "headerDesktopProps": {
+    "headerNavProps": {
+     "isAuth": true
+    },
+    "userHeadProps": {
+     "user": {
+      "id": 9,
+      "name": "Sample User 9",
+      "modelName": "userModel",
+      "pageURL": "https://xhamster.com/users/profiles/sample-user-9",
+      "thumbURL": null
+     }
+    }
+   }
+  }
+ },
+ "layoutPage": {
+  "watchVideoListProps": {
+   "videoThumbProps": [
+    {
+     "id": 61324546,
+     "duration": 1082,
+     "created": 1716615481,
+     "title": "Sample Video Title 3",
+     "videoType": "video",
+     "pageURL": "https://xhamster.com/videos/sample-video-title-3-xhIjK3l",
+     "thumbURL": "https://ic-vt-nss.xhcdn.com/a/B/s(w:526,h:298),webp/061/324/546/v2/526x298.230.webp",
+     "icon": null,
+     "trailerURL": "https://thumb-nss.xhcdn.com/a/F/526x298.t.av1.mp4",
+     "views": 438438,
+     "isUHD": true,
+     "isWatched": true
+    }
+   ]
+  },
+  "isAuth": true,
+  "pagination": {
+   "active": 2,
+   "next": 2,
+   "prev": 1,
+   "minPage": 1,
+   "maxPage": 2,
+   "maxPages": 2,
+   "pageLinkTemplate": "https://xhamster.com/my/watch-history/{#}",
+   "pageLinkFirst": "https://xhamster.com/my/watch-history"
+  },
+  "totalVideosCount": 3
+ }
+}

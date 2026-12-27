@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use super::*;
 use crate::testing::item;
 use crate::types::{Account, CreatorItem, Error, Features, Info, VideoItem};
-use crate::{Checked, Cookie, Engine};
+use crate::{Checked, Cookie, Engine, Look};
 
 /// A site with one creator, whose videos can change.
 struct Fake {
@@ -44,6 +44,18 @@ impl Site for Arc<LoggedIn> {
 
     fn account(&self) -> Answer<'_, Account> {
         Box::pin(async { Ok(Account { name: "Ann".into(), premium: false }) })
+    }
+
+    /// Two videos on a page.
+    fn watch_history(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(async move {
+            let number: usize = cursor.map_or(0, |cursor| cursor.parse().unwrap());
+            self.0.asked.lock().unwrap().push((format!("history {number}"), Instant::now()));
+            let all = self.0.videos.lock().unwrap();
+            let items: Vec<_> = all.iter().skip(2 * number).take(2).cloned().collect();
+            let next = (all.len() > 2 * number + 2).then(|| (number + 1).to_string());
+            Ok(VideoPage { items, next })
+        })
     }
 
     fn new_videos(&self, _: Option<String>) -> Answer<'_, VideoPage> {
@@ -138,6 +150,24 @@ fn core() -> (Core, Arc<Fake>) {
     core_with(fake_info())
 }
 
+/// A site with this feature, and someone who is logged in.
+async fn logged_in(feature: Features) -> (Core, Arc<LoggedIn>) {
+    let features = Features::CREATORS | Features::ACCOUNT | feature;
+    let info = Info { features, site_hosts: vec!["example.com".into()], ..fake_info() };
+    let site = Arc::new(LoggedIn(fake(info)));
+    let core = Core::with_sites(vec![Arc::new(site.clone())], Library::in_memory().unwrap());
+    let cookie = Cookie {
+        name: "a".into(),
+        value: "1".into(),
+        domain: "example.com".into(),
+        host_only: false,
+        path: "/".into(),
+        expires: None,
+    };
+    core.log_in("fake", vec![cookie], Engine::Firefox).await.unwrap();
+    (core, site)
+}
+
 /// Everything that a check finds. Tokio's clock skips the waiting, and the library's has to move too.
 async fn check(core: &Core, age: Duration) -> Vec<Checked> {
     core.library().wait(Duration::from_secs(2));
@@ -172,7 +202,7 @@ async fn finds_new_videos_of_subscriptions() {
 
     *site.fails.lock().unwrap() = true;
     let checked = check(&core, Duration::ZERO).await;
-    assert!(checked[0].result.is_err() && checked[0].creator == Some(creator()));
+    assert!(checked[0].result.is_err() && checked[0].what == Look::Creator(creator()));
     library.set_incognito(true).unwrap();
     let checked = core.check_subscriptions(Duration::ZERO);
     assert!(matches!(checked, Err(LibraryError::Incognito)));
@@ -233,22 +263,9 @@ async fn leaves_a_site_alone_that_refuses() {
 #[tokio::test(start_paused = true)]
 async fn reads_one_list_instead_of_asking_for_everyone() {
     const HOUR: Duration = Duration::from_secs(60 * 60);
-    let features = Features::CREATORS | Features::ACCOUNT | Features::NEW_VIDEOS;
-    let mut info = Info { features, ..fake_info() };
-    info.site_hosts = vec!["example.com".into()];
-    let site = Arc::new(LoggedIn(fake(info)));
-    let core = Core::with_sites(vec![Arc::new(site.clone())], Library::in_memory().unwrap());
+    let (core, site) = logged_in(Features::NEW_VIDEOS).await;
     let site = &site.0;
-    let cookie = Cookie {
-        name: "a".into(),
-        value: "1".into(),
-        domain: "example.com".into(),
-        host_only: false,
-        path: "/".into(),
-        expires: None,
-    };
     // Without subscriptions, there is nothing to look for.
-    core.log_in("fake", vec![cookie], Engine::Firefox).await.unwrap();
     assert!(check(&core, HOUR).await.is_empty());
     let creators = ["a", "b"].map(|id| {
         let mut creator = creator();
@@ -270,7 +287,7 @@ async fn reads_one_list_instead_of_asking_for_everyone() {
     core.creator_videos("fake", "a".into(), None).await.unwrap();
     assert_eq!(site.asked(), ["a"]);
     let checked = check(&core, HOUR).await;
-    assert!(matches!(checked[..], [Checked { creator: None, result: Ok(1), .. }]));
+    assert!(matches!(checked[..], [Checked { what: Look::NewVideos, result: Ok(1), .. }]));
     assert_eq!(site.asked(), ["feed"]);
     // The page of the creator that was kept doesn't have the new video.
     core.creator_videos("fake", "a".into(), None).await.unwrap();
@@ -292,6 +309,37 @@ async fn reads_one_list_instead_of_asking_for_everyone() {
     core.library().wait(HOUR / 2);
     check(&core, Duration::ZERO).await;
     assert!(site.asked().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn marks_what_someone_watched_on_the_site() {
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    let (core, site) = logged_in(Features::WATCH_HISTORY).await;
+    let site = &site.0;
+    let has = |id: &str| {
+        let video = SiteVideo { site: "fake".into(), item: item(id) };
+        core.library().seen().unwrap().has(&video)
+    };
+    *site.videos.lock().unwrap() = ["5", "4", "3", "2", "1"].map(item).to_vec();
+    let checked = check(&core, HOUR).await;
+    assert!(matches!(checked[..], [Checked { what: Look::WatchHistory, result: Ok(5), .. }]));
+    assert_eq!(site.asked(), ["history 0", "history 1", "history 2"]);
+    assert!(has("5") && has("1") && !has("6"));
+    // It's only a mark.
+    assert!(core.library().history("", None).unwrap().rows.is_empty());
+    assert!(check(&core, HOUR).await.is_empty());
+
+    // An old one comes first again, and there are more new ones than fit on the page.
+    *site.videos.lock().unwrap() = ["2", "7", "6", "5", "4", "3", "1"].map(item).to_vec();
+    core.library().wait(HOUR);
+    let checked = check(&core, HOUR).await;
+    assert!(matches!(checked[..], [Checked { result: Ok(2), .. }]));
+    assert_eq!(site.asked(), ["history 0", "history 1"]);
+    assert!(has("7") && has("6"));
+
+    core.library().log_out("fake").unwrap();
+    assert!(!has("5"));
+    assert!(check(&core, Duration::ZERO).await.is_empty());
 }
 
 #[tokio::test(start_paused = true)]

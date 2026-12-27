@@ -9,6 +9,20 @@
  },
  "pages": [
   {
+   "url": "https://xhamster.com/my/watch-history/2",
+   "login": true,
+   "file": "my-history-2.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/my/watch-history",
+   "login": true,
+   "file": "my-history.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
    "url": "https://xhamster.com/my/favorites/videos/5f0c1a2b/2",
    "login": true,
    "file": "my-favourites-2.json",

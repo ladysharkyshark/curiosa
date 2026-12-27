@@ -90,6 +90,10 @@ a browser. Requests without a login start without any.
 - MP4 files redirect to servers under `ahcdn.com`.
 - With a login, home, search and creator pages only show the section that the account uses. So the plugin
   asks for them without it.
+- Lists that are loaded with a login say which videos the account watched (`isWatched`). Home, search and
+  creators are loaded without it. So the app reads `/my/watch-history` (48 on a page) once, then only up to
+  what it knows, at most twice a day and when someone opens the subscriptions. It keeps the IDs for the
+  marks.
 - Uploaders can be `creators`, `pornstars`, `channels` or ordinary `users`. The page of a user can be for
   friends only.
 - When a search finds nothing, it shows unrelated videos and doesn't say so.

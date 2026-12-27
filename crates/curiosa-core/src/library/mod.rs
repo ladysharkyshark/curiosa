@@ -10,6 +10,7 @@ mod refusals;
 mod settings;
 mod subscriptions;
 mod transfer;
+mod watched_there;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -46,6 +47,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version7.sql"),
     include_str!("version8.sql"),
     include_str!("version9.sql"),
+    include_str!("version10.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.

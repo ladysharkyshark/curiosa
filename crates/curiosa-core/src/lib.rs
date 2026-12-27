@@ -53,7 +53,7 @@ pub mod words;
 pub use accounts::{Copied, LoginError};
 #[cfg(target_os = "linux")]
 pub use browsers::{InstalledBrowser, installed_browsers};
-pub use checks::Checked;
+pub use checks::{Checked, Look};
 pub use comments::{Comments, Thread};
 pub use core::{Core, StartError};
 pub use download::DownloadChanges;

@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use curiosa_core::types::{CommentPage, Creator, Link, Video, VideoPage};
-use curiosa_core::{CallError, Checked, Core, Search, SiteCreator, SiteVideo, What};
+use curiosa_core::{CallError, Checked, Core, Look, Search, SiteCreator, SiteVideo, What};
 use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
 use iced::keyboard::{self, Key, key::Named};
@@ -861,11 +861,15 @@ impl App {
 
     /// Shows what a check of a creator or site found.
     fn checked(&mut self, checked: &Checked) {
-        let Checked { site, creator, result } = checked;
+        let Checked { site, what, result } = checked;
         match result {
             Ok(0) => {}
             Ok(new) => {
-                log::info!("{site}: {new} new videos");
+                let what = match what {
+                    Look::WatchHistory => "more videos that were watched on the site",
+                    Look::Creator(_) | Look::NewVideos => "new videos",
+                };
+                log::info!("{site}: {new} {what}");
                 self.read_library();
                 if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
                     page.refresh(self.core.library());
@@ -874,10 +878,13 @@ impl App {
             Err(error) => {
                 let site_name = self.core.site_name(site);
                 let why = words::error(&site_name, error);
-                let what = if creator.is_some() { "a creator" } else { "the new videos" };
+                let (what, name) = match what {
+                    Look::Creator(creator) => ("a creator", &creator.item.name),
+                    Look::NewVideos => ("the new videos", &site_name),
+                    Look::WatchHistory => ("what was watched on the site", &site_name),
+                };
                 log::info!("{site}: could not check {what}: {why}");
                 if matches!(self.pages.last(), Some(Page::Subscriptions(_))) {
-                    let name = creator.as_ref().map_or(&site_name, |creator| &creator.item.name);
                     self.notices = vec![format!("{name} couldn't be checked. {why}")];
                     self.show_breaks();
                 }

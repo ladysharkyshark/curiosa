@@ -71,6 +71,25 @@ fn saved(page: &Value) -> Result<(Vec<VideoItem>, bool)> {
     Ok((videos(&list["list"])?, more))
 }
 
+pub async fn watch_history(cursor: Option<String>) -> Result<VideoPage> {
+    let number: u32 = cursor.map_or(Ok(1), |cursor| cursor.parse().map_err(|_| Error::NotFound))?;
+    let end = if number == 1 { String::new() } else { format!("/{number}") };
+    let (items, more) = watched(&own_page(&format!("watch-history{end}")).await?)?;
+    Ok(VideoPage { items, next: more.then(|| (number + 1).to_string()) })
+}
+
+fn watched(page: &Value) -> Result<(Vec<VideoItem>, bool)> {
+    let list = &page["layoutPage"];
+    let pages = &list["pagination"];
+    let more = pages["active"].as_u64() < pages["maxPages"].as_u64();
+    let items = &list["watchVideoListProps"]["videoThumbProps"];
+    // Nobody has seen how the page looks without any.
+    if items.is_null() && list["totalVideosCount"] == 0 {
+        return Ok((vec![], false));
+    }
+    Ok((videos(items)?, more))
+}
+
 /// First the people, then the channels. A cursor is one of them and a page, such as `channels:2`.
 pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
     let cursor = cursor.as_deref().unwrap_or("pornstars:1");
@@ -160,6 +179,18 @@ mod tests {
         let (items, more) = saved(&page).unwrap();
         assert_eq!((items.len(), more), (2, true));
         assert_eq!(items[0].id, "sample-video-title-1-xhAbC1d");
+    }
+
+    #[test]
+    fn finds_what_someone_watched() {
+        let page = saved_page(include_str!("../tests/my-history.json"));
+        let (items, more) = watched(&page).unwrap();
+        assert_eq!((items.len(), more), (2, true));
+        assert_eq!(items[0].id, "sample-video-title-1-xhAbC1d");
+        assert!(items.iter().all(|item| item.watched.is_some_and(|watched| watched.finished)));
+        let page = json!({ "layoutPage": { "totalVideosCount": 0 } });
+        assert_eq!(watched(&page).unwrap(), (vec![], false));
+        assert!(watched(&json!({ "layoutPage": {} })).is_err());
     }
 
     #[test]
