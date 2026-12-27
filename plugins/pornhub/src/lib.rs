@@ -9,7 +9,6 @@ mod video;
 use std::collections::HashSet;
 
 use curiosa_plugin::*;
-use futures_util::future::join;
 use scraper::Html;
 
 const SITE: &str = "https://www.pornhub.com";
@@ -204,7 +203,14 @@ async fn both(
     second: impl Future<Output = Result<(Vec<VideoItem>, bool)>>,
     page: u32,
 ) -> Result<VideoPage> {
-    let (first, second) = join(first, second).await;
+    // Not at once, and not at all after a refusal. The site answered 403 after a few pages in a row.
+    let first = first.await;
+    if let Err(error @ (Error::Blocked(_) | Error::Request(RequestError::Status(403 | 429)))) =
+        first
+    {
+        return Err(error);
+    }
+    let second = second.await;
     // One section is better than none.
     let ((first, more), (second, more_too)) = match (first, second) {
         (Ok(first), Ok(second)) => (first, second),
@@ -297,5 +303,20 @@ mod tests {
         assert_eq!(refused(r#"<body onload="go()">"#), Some(Block::Challenge));
         assert_eq!(refused(r#"<body class="sfw-page">"#), Some(Block::SafeForWorkOnly));
         assert_eq!(refused("<body>"), None);
+    }
+
+    #[test]
+    fn asks_nothing_more_after_a_refusal() {
+        use futures_util::FutureExt;
+
+        let mut asked = false;
+        let second = async {
+            asked = true;
+            Ok((vec![], false))
+        };
+        let refused = || Error::Request(RequestError::Status(403));
+        let page = both(async { Err(refused()) }, second, 1).now_or_never();
+        assert_eq!(page, Some(Err(refused())));
+        assert!(!asked);
     }
 }
