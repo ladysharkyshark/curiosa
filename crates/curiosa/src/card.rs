@@ -95,7 +95,9 @@ fn view<'a>(
 /// Tells that someone has watched this video, in the top right corner of its picture.
 fn check<'a>(card: &SiteVideo, pictures: &Pictures) -> Option<Element<'a>> {
     let icon = || look::icon(Icon::Check, 20.0, |theme| theme.palette().primary);
-    pictures.seen.has(card).then(|| {
+    // On this computer, or somewhere else with the account of the site.
+    let on_site = card.item.watched.is_some_and(|watched| watched.finished);
+    (on_site || pictures.seen.has(card)).then(|| {
         // A notch, like the length.
         let notch = container(icon())
             .padding(padding::bottom(4).left(4))

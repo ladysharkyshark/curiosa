@@ -186,6 +186,10 @@ impl Test {
         self.run("wtype", &["kiss", "-k", "Return"]);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("search results", |p| has(p, is_blue) && has(p, is_red));
+        // The site says that the third one was watched.
+        self.expect("check mark from the site", |p| {
+            (1538..1568).any(|x| (178..200).any(|y| is_pink(p.get_pixel(x, y).0)))
+        });
         // Each site is only asked again if someone wants that.
         self.run("wtype", &["/kiss", "-k", "Return"]);
         std::thread::sleep(Duration::from_secs(1));

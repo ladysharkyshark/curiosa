@@ -41,7 +41,7 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Replies to comments are collapsed at first.
 - Watched videos have a check mark in the top right corner of their picture, everywhere. As in Lewdex, a
   video counts as watched once it was at 90% of its length, also after skipping there, and stays so
-  until it is deleted from the history.
+  until it is deleted from the history. A video also has the mark if its site says that it was watched.
 - A video that is partly scrolled out of the window is cut off, not shrunk. A patched GStreamer is fine
   for that. Our own video sink isn't.
 - Incognito exists, but nobody should put more work into it.

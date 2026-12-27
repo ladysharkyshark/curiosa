@@ -9,7 +9,7 @@ use std::time::Duration;
 use curiosa_core::types::{
     Account, Block, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features,
     Header, Info, Link, Media, Protocol, Quality, Query, RequestError, Stream, Video, VideoItem,
-    VideoPage,
+    VideoPage, Watched,
 };
 use curiosa_core::{
     Answer, CallError, Cookies, Core, Fetch, Library, Request, Response, Setup, Site,
@@ -155,7 +155,9 @@ fn item(site: &str, words: &str, number: usize) -> VideoItem {
         thumbnail: (number % 10 != 9).then(|| format!("https://{site}.test/{number}.png")),
         preview: Some(format!("file://{}/preview.webm", folder.display())),
         animation: None,
-        watched: None,
+        // Alpha has a mark for one of them.
+        watched: (site == "alpha" && number == 1)
+            .then_some(Watched { position: None, finished: true }),
         duration: Some(20 + number as u32 * 97),
         height: Some(if number.is_multiple_of(3) { 2160 } else { 1080 }),
         views: Some(1234 * number as u64),
