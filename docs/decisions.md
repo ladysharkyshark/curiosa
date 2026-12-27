@@ -39,6 +39,9 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Automatic quality stays. It has to keep working on every site.
 - When someone leaves a playing video, it goes on in a corner of the window.
 - Replies to comments are collapsed at first.
+- Watched videos have a check mark in the top right corner of their picture, everywhere. As in Lewdex, a
+  video counts as watched once it was at 90% of its length, also after skipping there, and stays so
+  until it is deleted from the history.
 - A video that is partly scrolled out of the window is cut off, not shrunk. A patched GStreamer is fine
   for that. Our own video sink isn't.
 - Incognito exists, but nobody should put more work into it.

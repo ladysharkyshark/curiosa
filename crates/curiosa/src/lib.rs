@@ -304,7 +304,7 @@ impl App {
             lock: None,
             away: None,
         };
-        app.count_new();
+        app.read_library();
         let page = if words.is_empty() { app.list(What::Home) } else { app.search(words.into()) };
         let check = app.check(CHECK);
         let lock = app.lock();
@@ -532,7 +532,7 @@ impl App {
 
     /// Lets the visible page read the library again.
     fn refresh(&mut self) {
-        self.count_new();
+        self.read_library();
         let library = self.core.library();
         match self.pages.last_mut() {
             Some(Page::List(list)) => list.refresh(library),
@@ -545,7 +545,9 @@ impl App {
         }
     }
 
-    fn count_new(&mut self) {
+    /// Reads what several pages show: the number of new videos, and what was watched.
+    fn read_library(&mut self) {
+        self.pictures.seen = watch::log_problem(self.core.library().seen()).unwrap_or_default();
         let subscriptions = watch::log_problem(self.core.library().subscriptions());
         self.new = subscriptions.iter().flatten().map(|creator| creator.new).sum();
     }
@@ -732,7 +734,7 @@ impl App {
             Message::Subscriptions(message) => {
                 if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
                     page.update(message, self.core.library());
-                    self.count_new();
+                    self.read_library();
                 }
             }
             Message::Playlists(message) => {
@@ -747,6 +749,7 @@ impl App {
             Message::History(message) => {
                 if let Some(Page::History(page)) = self.pages.last_mut() {
                     page.update(message, self.core.library());
+                    self.read_library();
                 }
             }
             Message::Downloads(message) => {
@@ -767,13 +770,13 @@ impl App {
             Message::Settings(message) => {
                 if let Some(Page::Settings(page)) = self.pages.last_mut() {
                     let task = page.update(message, self.core.library());
-                    self.count_new();
+                    self.read_library();
                     return task;
                 }
             }
             Message::Accounts(message) => {
                 let (task, changed) = self.accounts.update(message, &self.core);
-                self.count_new();
+                self.read_library();
                 return if changed { Task::batch([task, self.start_again()]) } else { task };
             }
             Message::Plugins(message) => {
@@ -851,7 +854,7 @@ impl App {
             Ok(0) => {}
             Ok(new) => {
                 log::info!("{site}: {new} new videos");
-                self.count_new();
+                self.read_library();
                 if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
                     page.refresh(self.core.library());
                 }
@@ -893,8 +896,13 @@ impl App {
         let Some(watch) = self.playing_mut() else { return Task::none() };
         let save = matches!(message, watch::Message::Volume(_) | watch::Message::ToggleMute);
         let ended = matches!(message, watch::Message::Video(Event::State(State::Ended)));
+        let seen = watch.seen;
         let task = watch.update(message, &mut sound, &core);
+        let newly_seen = watch.seen && !seen;
         self.sound = sound;
+        if newly_seen {
+            self.read_library();
+        }
         if save {
             let Sound { volume, muted } = self.sound;
             let result = self.core.library().change_settings(|settings| {

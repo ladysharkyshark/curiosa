@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use rusqlite::{OptionalExtension, ToSql, params};
@@ -14,6 +15,9 @@ const START: Duration = Duration::from_secs(10);
 /// The end is often only credits. This much of it, but at most `MAX_END`.
 const END: f64 = 0.05;
 const MAX_END: Duration = Duration::from_secs(60);
+
+/// From this part on, a video counts as watched. The same as in Lewdex, which has it from Jellyfin.
+const WATCHED: f64 = 0.9;
 
 const BARELY: i64 = 0;
 const UNFINISHED: i64 = 1;
@@ -41,7 +45,32 @@ pub struct Progress {
     pub finished: bool,
 }
 
+/// Which videos count as watched. See [`Library::seen`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seen(HashMap<String, HashSet<String>>);
+
+impl Seen {
+    /// Whether someone watched this video.
+    pub fn has(&self, video: &SiteVideo) -> bool {
+        self.0.get(&video.site).is_some_and(|ids| ids.contains(&video.item.id))
+    }
+}
+
 impl Library {
+    /// All videos that count as watched, to mark them wherever they appear. Read it again after
+    /// changes.
+    pub fn seen(&self) -> Result<Seen> {
+        let sql = "SELECT site, id FROM history JOIN videos ON videos.key = video WHERE watched";
+        let state = self.lock();
+        let mut query = state.db.prepare_cached(sql)?;
+        let mut rows = query.query([])?;
+        let mut seen = Seen::default();
+        while let Some(row) = rows.next()? {
+            seen.0.entry(row.get("site")?).or_default().insert(row.get("id")?);
+        }
+        Ok(seen)
+    }
+
     /// Adds a video that someone opens to the history, and returns where to carry on, if they were in
     /// the middle of it. It is no longer new in the subscriptions.
     ///
@@ -64,6 +93,9 @@ impl Library {
 
     /// Remembers where a video is. Call it every few seconds, and when the video closes.
     ///
+    /// Returns whether it counts as watched. That is so once it was at 90% of its length, also after
+    /// skipping there, and stays so until it is deleted from the history.
+    ///
     /// Does nothing if the video is not in the history, so it stays deleted if someone deletes the
     /// history while it plays.
     pub fn watched_to(
@@ -72,10 +104,12 @@ impl Library {
         id: &str,
         position: Duration,
         length: Option<Duration>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if self.settings().history_paused {
-            return Ok(());
+            return Ok(false);
         }
+        let known = length.filter(|length| !length.is_zero());
+        let watched = known.is_some_and(|length| position >= length.mul_f64(WATCHED));
         let near_end = length.is_some_and(|length| {
             !length.is_zero() && length.saturating_sub(position) <= length.mul_f64(END).min(MAX_END)
         });
@@ -85,14 +119,17 @@ impl Library {
             () => BARELY,
         };
         self.unless_incognito(|change, _| {
-            let Some(video) = find_video(change, site, id)? else { return Ok(()) };
-            let sql = "UPDATE history SET position = ?2, state = ?3 WHERE video = ?1";
-            change.prepare_cached(sql)?.execute([video, millis(position), state])?;
+            let Some(video) = find_video(change, site, id)? else { return Ok(false) };
+            let sql = "UPDATE history SET position = ?2, state = ?3, watched = watched OR ?4
+                       WHERE video = ?1 RETURNING watched";
+            let values = [video, millis(position), state, i64::from(watched)];
+            let watched = change.prepare_cached(sql)?.query_row(values, |row| row.get(0));
+            let watched = watched.optional()?.unwrap_or(false);
             // Not every site says it in lists.
             let sql = "UPDATE videos SET duration = ?2 WHERE key = ?1 AND duration IS NULL";
             let length = length.and_then(|length| u32::try_from(length.as_secs()).ok());
             change.prepare_cached(sql)?.execute(params![video, length])?;
-            Ok(())
+            Ok(watched)
         })
     }
 

@@ -8,6 +8,7 @@ use curiosa_core::{Progress, SiteVideo};
 use iced::widget::{button, column, container, image, mouse_area, row, sensor, space, stack, text};
 use iced::{Center, ContentFit, Fill, Theme, padding};
 
+use crate::look::Icon;
 use crate::pictures::Pictures;
 use crate::preview::Preview;
 use crate::{Element, Message, look, words};
@@ -76,7 +77,7 @@ fn view<'a>(
         }
         None => stack![picture],
     };
-    let picture = picture.push(duration).width(width).height(height);
+    let picture = picture.push(duration).push(check(card, pictures)).width(width).height(height);
     let content = column![picture, title, facts];
     let card_view = button(content.spacing(6).width(width))
         .padding(0)
@@ -89,6 +90,24 @@ fn view<'a>(
         .on_enter(Message::Enter(card.clone()))
         .on_exit(Message::Leave(card.clone()));
     seen(card, card_view)
+}
+
+/// Tells that someone has watched this video, in the top right corner of its picture.
+fn check<'a>(card: &SiteVideo, pictures: &Pictures) -> Option<Element<'a>> {
+    let icon = || look::icon(Icon::Check, 20.0, |theme| theme.palette().primary);
+    pictures.seen.has(card).then(|| {
+        // A notch, like the length.
+        let notch = container(icon())
+            .padding(padding::bottom(4).left(4))
+            .style(|theme: &Theme| container::background(theme.palette().background));
+        container(notch).width(Fill).height(Fill).align_right(Fill).align_top(Fill).into()
+    })
+}
+
+/// The picture of a video in a list, with its check mark.
+fn small<'a>(card: &SiteVideo, (width, height): (f32, f32), pictures: &'a Pictures) -> Element<'a> {
+    let picture = picture(card.item.thumbnail.as_deref(), width, height, pictures);
+    stack![picture].push(check(card, pictures)).width(width).height(height).into()
 }
 
 /// A picture, or an area where it will be.
@@ -141,7 +160,7 @@ pub fn unfinished<'a>(
     });
     let about = column![title, line(creator).style(text::secondary), space::vertical(), left, bar];
     let content = row![
-        picture(item.thumbnail.as_deref(), 190.0, 107.0, pictures),
+        small(card, (190.0, 107.0), pictures),
         about.width(Fill).height(107).padding([10, 14]),
     ];
     let view = button(content)
@@ -169,7 +188,7 @@ pub fn line<'a>(
     let title = text(&item.title).size(TITLE).font(look::BOLD).line_height(LINE);
     let title = container(title.wrapping(text::Wrapping::None)).clip(true);
     let about = column![title, facts, more].width(Fill);
-    let picture = picture(item.thumbnail.as_deref(), 142.0, 80.0, pictures);
+    let picture = small(card, (142.0, 80.0), pictures);
     let view = button(row![picture, about].spacing(16).align_y(Center))
         .padding(0)
         .width(Fill)

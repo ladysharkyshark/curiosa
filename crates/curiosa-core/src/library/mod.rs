@@ -20,7 +20,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehav
 
 pub use answers::{Asked, Permit, Question};
 pub use downloads::{Download, DownloadId, DownloadState, Job, Saved, SavedFile};
-pub use history::{Progress, Watched};
+pub use history::{Progress, Seen, Watched};
 pub use logins::Login;
 pub use playlists::{Playlist, PlaylistId, PlaylistVideo};
 pub use plugins::{FileRow, InstalledRow, RepoRow};
@@ -43,6 +43,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version5.sql"),
     include_str!("version6.sql"),
     include_str!("version7.sql"),
+    include_str!("version8.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.
@@ -262,9 +263,12 @@ impl Library {
     }
 
     /// For what happens by itself, such as history. Does nothing if it is incognito.
-    fn unless_incognito(&self, change: impl FnOnce(&Transaction, i64) -> Result<()>) -> Result<()> {
+    fn unless_incognito<T: Default>(
+        &self,
+        change: impl FnOnce(&Transaction, i64) -> Result<T>,
+    ) -> Result<T> {
         match self.write(change) {
-            Err(LibraryError::Incognito) => Ok(()),
+            Err(LibraryError::Incognito) => Ok(T::default()),
             result => result,
         }
     }

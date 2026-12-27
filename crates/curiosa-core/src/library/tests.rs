@@ -88,6 +88,38 @@ fn a_long_video_ends_shortly_before_its_end() {
 }
 
 #[test]
+fn counts_as_watched_near_the_end() {
+    let (library, _) = library();
+    let seen = |site: &str, id: &str| {
+        library.seen().unwrap().has(&SiteVideo { site: site.into(), ..video(id) })
+    };
+    let play = |id: &str, position, length: Option<u64>| {
+        library.watched_to("a", id, seconds(position), length.map(seconds)).unwrap()
+    };
+    for id in ["1", "2", "3"] {
+        library.open_video(&video(id)).unwrap();
+    }
+    assert!(!play("1", 1079, Some(1200)));
+    assert!(!seen("a", "1"));
+    assert!(play("1", 1080, Some(1200)));
+    // It stays watched, also when someone starts again.
+    library.open_video(&video("1")).unwrap();
+    assert!(play("1", 0, Some(1200)));
+    assert!(seen("a", "1"));
+    // Another site can have the same ID.
+    assert!(!seen("b", "1"));
+    assert!(play("2", 20, Some(20)));
+    assert!(!play("3", 5000, None));
+    assert!(!play("3", 0, Some(0)));
+
+    library.forget("a", "1").unwrap();
+    assert!(!seen("a", "1") && seen("a", "2"));
+    library.set_incognito(true).unwrap();
+    assert!(!play("4", 60, Some(60)));
+    assert!(!seen("a", "4"));
+}
+
+#[test]
 fn history_in_pages() {
     let (library, time) = library();
     for number in 0..120 {
@@ -389,7 +421,7 @@ fn two_creators_can_have_the_same_video() {
 fn import_merges() {
     let (old, time) = library();
     old.open_video(&video("both")).unwrap();
-    old.watched_to("a", "both", seconds(50), None).unwrap();
+    old.watched_to("a", "both", seconds(50), Some(seconds(55))).unwrap();
     old.open_video(&video("only old")).unwrap();
     old.subscribe(&site_creator("x")).unwrap();
     let mine = old.create_playlist("Mine").unwrap();
@@ -404,6 +436,7 @@ fn import_merges() {
     let all = Imported { history: 2, subscriptions: 1, playlist_videos: 3 };
     assert_eq!(new.import(&export).unwrap(), all);
     assert_eq!(new.export().unwrap(), export);
+    assert!(new.seen().unwrap().has(&video("both")));
     // Again, nothing changes.
     assert_eq!(new.import(&export).unwrap(), Imported::default());
     assert_eq!(new.export().unwrap(), export);

@@ -87,6 +87,8 @@ pub struct Watch {
     pub position: Duration,
     /// What the library has.
     saved: Duration,
+    /// Whether it counts as watched.
+    pub seen: bool,
     /// Why nothing plays.
     pub problem: Option<String>,
     pub moved: Instant,
@@ -151,6 +153,7 @@ impl Watch {
             player: None,
             position: Duration::ZERO,
             saved: Duration::ZERO,
+            seen: false,
             problem: None,
             moved: Instant::now(),
             menu_open: false,
@@ -310,7 +313,8 @@ impl Watch {
     fn save_position(&mut self) {
         let Some(player) = self.player.as_ref().filter(|player| player.worked) else { return };
         let length = player.video.duration();
-        log_problem(self.library.watched_to(&self.site, &self.video, self.position, length));
+        let result = self.library.watched_to(&self.site, &self.video, self.position, length);
+        self.seen = log_problem(result).unwrap_or(self.seen);
         self.saved = self.position;
     }
 
@@ -452,7 +456,10 @@ impl Watch {
                     self.position = video.position();
                     self.carried =
                         self.carried.filter(|carried| self.position < *carried + CARRIED);
-                    if self.position.abs_diff(self.saved) >= SAVE {
+                    // At once if it is paused or at its end, because nothing may follow.
+                    let stopped = matches!(video.state(), State::Paused | State::Ended);
+                    let change = self.position.abs_diff(self.saved);
+                    if change >= SAVE || stopped && !change.is_zero() {
                         let size = video.size();
                         log::info!("{}: at {} s, {size:?}", self.site, self.position.as_secs());
                         self.save_position();

@@ -84,8 +84,8 @@ fn check_library(folder: &Path) {
     let library = Library::open(&folder.join("library.db")).unwrap();
     let history = library.history("", None).unwrap().rows;
     // The one that needs a paid account did not play.
-    assert_eq!(history.len(), 1);
-    assert!(history[0].video.item.id.starts_with("kiss-"));
+    assert_eq!(history.len(), 2);
+    assert!(history.iter().all(|watched| watched.video.item.id.starts_with("kiss-")));
     // It may have started again in the corner after its end.
     assert!(history[0].progress.position > Duration::from_secs(1), "{:?}", history[0].progress);
     // One from a video, which can be from Alpha too, and two from the account there.
@@ -332,6 +332,34 @@ impl Test {
         self.open(138, "subscriptions");
         self.open(182, "playlists");
         self.open(226, "history");
+        let is_marked = |p: &image::RgbImage| {
+            (440..465).any(|x| (150..350).any(|y| is_pink(p.get_pixel(x, y).0)))
+        };
+        self.expect("history without a check mark", |p| !is_marked(p));
+        // To its end.
+        self.click(500, 190);
+        self.expect("video to watch", |p| share(p, is_green) > 0.3);
+        self.run("wtype", &["-k", "Right", "-k", "Right", "-k", "Right"]);
+        self.run("wtype", &["-k", "Right", "-k", "Right", "-k", "Right"]);
+        std::thread::sleep(Duration::from_secs(2));
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("history with a check mark", is_marked);
+        // One on a card, also while its preview plays.
+        self.run("wtype", &["/"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["kiss", "-k", "Return"]);
+        std::thread::sleep(Duration::from_secs(2));
+        let is_marked = |p: &image::RgbImage| {
+            (666..696).any(|x| (178..200).any(|y| is_pink(p.get_pixel(x, y).0)))
+        };
+        self.expect("results without a check mark", |p| has(p, is_red) && !is_marked(p));
+        self.click(350, 200);
+        self.expect("video from the results", |p| share(p, is_green) > 0.3);
+        self.run("wtype", &["-k", "Right", "-k", "Right", "-k", "Right", "-k", "Right"]);
+        self.run("wtype", &["-k", "Right", "-k", "Right", "-k", "Right"]);
+        std::thread::sleep(Duration::from_secs(2));
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("results with a check mark", is_marked);
     }
 
     fn download(&mut self, folder: &Path) {

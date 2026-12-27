@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use curiosa_core::Answer;
 use curiosa_core::types::RequestError;
+use curiosa_core::{Answer, Seen};
 use iced::Task;
 use iced::widget::image::Handle;
 
@@ -20,6 +20,8 @@ const SIZE: (u32, u32) = (480, 270);
 pub struct Pictures {
     /// The card that the mouse is over.
     pub preview: Option<Preview>,
+    /// The videos that count as watched, which get a check mark.
+    pub seen: Seen,
     pictures: HashMap<String, Picture>,
     clock: u64,
 }
