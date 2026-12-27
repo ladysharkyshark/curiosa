@@ -23,6 +23,9 @@ sketched is in the app, so look there.
 
 ![Sites with versions, updates and roll back, a site to install, and the repositories](plugin-repos.png)
 
+The [plan](../plugin-repos.md) came later. Versions are whole numbers there, and updates install by
+themselves, so "Update" only shows if one wants new hosts.
+
 **Android**: the start page, a video, and what the list of recent apps shows.
 
 ![Three pages of the Android app](android.png)

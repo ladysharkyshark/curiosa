@@ -15,7 +15,7 @@ work on them.
 | 3. Plugins | Done |
 | 4. The Linux app | Built. Not all of it was tried with the real sites |
 | 5. Downloads | Built. Long and interrupted ones weren't tried with the real sites |
-| 6. Plugin repos and accounts | Accounts are built, and partly tried. **Plugin repos are next** |
+| 6. Plugin repos and accounts | Accounts are built, and partly tried. **Plugin repos are next**, and [planned](docs/plugin-repos.md) |
 | 7. Android | Not started. CI builds the core for it |
 
 ## Decisions
@@ -28,7 +28,7 @@ work on them.
 | Android (later) | Kotlin, Compose and Media3 over the Rust core, laid out like Obelus |
 | Plugins | WebAssembly components with a WIT interface, run by wasmtime |
 | HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |
-| Plugin repos | Plain git repos: an index, manifests, `.wasm` files, hashes, signatures |
+| Plugin repos | Git repos with an index and signed `.wasm` files, read over HTTPS. See [docs/plugin-repos.md](docs/plugin-repos.md) |
 | First sites | PornHub and xHamster |
 | Accounts | Optional and view-only, by importing cookies from a browser |
 | Checks such as Cloudflare's | You pass them in your own browser, and the core reuses its clearance cookie. No web view in the Linux app, no automatic solving |
@@ -77,7 +77,7 @@ released while it fails.
 | Android support in the core | CI builds `core` for Android from its first week |
 | Iced, GStreamer or wasmtime | Versions are locked, and updates go through the same tests |
 
-The parsers of untrusted data in the core (plugin manifests, repo indexes, HLS playlists) should be
+The parsers of untrusted data in the core (repo indexes, HLS playlists) should be
 fuzzed. Nothing is yet.
 
 Live tests don't block every push, because a site can be down or refuse CI servers. They run on a
@@ -179,7 +179,7 @@ Done when: both sites work through the same interface, with no site-specific cod
 How it is built:
 
 - A plugin describes itself with a function, so there is no separate manifest to keep in step. The
-  repos of step 6 can generate theirs from it.
+  repos of step 6 don't have one either.
 - One call gets a video's details and streams, because both sites have them on the same page.
 - xHamster shows unrelated videos when a search finds nothing, and nothing on the page says so.
 - Every call runs in a new instance without cookies, so that a plugin can't leak or mix up anything
@@ -234,6 +234,7 @@ Done when: an interrupted download finishes after a restart, and the file plays 
 
 - Add and remove repos, with a default one. Install, update and roll back plugins.
 - Signatures: the author's key is pinned on first install.
+- The plan for both is in [docs/plugin-repos.md](docs/plugin-repos.md).
 - Cookie import, then subscriptions, favourites and premium videos from the account.
 
 How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:

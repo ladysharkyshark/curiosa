@@ -15,6 +15,7 @@ the others. So whatever the next one has to know belongs here, in `docs`, or in 
 | [docs/building.md](docs/building.md) | Nix, CI, Android builds, and the tests |
 | [docs/video.md](docs/video.md) | Traps in GStreamer, Wayland and the compositors |
 | [docs/sites.md](docs/sites.md) | How the sites behave, and how to test with them without being blocked |
+| [docs/plugin-repos.md](docs/plugin-repos.md) | The plan for installing and updating plugins from repos |
 | [docs/design](docs/design/README.md) | The look, and sketches of pages that aren't built yet |
 
 Read the document for the part that you change. The crates and what each must not know about are in the

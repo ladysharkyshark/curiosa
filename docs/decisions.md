@@ -26,6 +26,12 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Passing a check in the normal browser is fine. A browser inside the Linux app isn't wanted.
 - Only the plan exists, and nothing should be built until a plugin needs it.
 
+**Plugin repos** ([plan](plugin-repos.md))
+
+- Updates of plugins install by themselves, once a day. The app asks first if a plugin wants to contact
+  new hosts.
+- Our own plugins are signed on the owner's computer, not in CI.
+
 **The app**
 
 - The look is the green and pink one, in [design](design/README.md). Don't change its direction.
