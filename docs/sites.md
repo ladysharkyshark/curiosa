@@ -92,6 +92,13 @@ a browser. Requests without a login start without any.
   its list is empty in the HTML, probably because a script loads it. See
   [issue 34](https://github.com/ladysharkyshark/curiosa/issues/34). Several addresses under it change the
   account, so don't open them.
+- AI videos are allowed. Its help pages ban deepfakes, and don't say that a video has to be marked.
+  On 2026-12-27, without a login:
+  - On a video's page, `.categoriesWrapper` links to the category `Ai`. Only one such page was opened.
+  - Its number is 2421, but `/video?c=2421` redirects to a search. No list of the category was found.
+  - In lists, `i.ph-icon-ai` in `.usernameWrapper` says that the uploader was generated using AI. Of 31
+    results for "ai generated", 18 had it, and 7 had neither it nor AI in the title or the uploader's name.
+  - Titles can have the name Ai, which is a common one, so that word alone proves nothing.
 - With all of that, one slow run on the real site with a login on 2026-12-27 was not refused: the list of
   new videos, the page of a creator and a video. It was too short to say what happens with more requests.
 
@@ -114,6 +121,11 @@ a browser. Requests without a login start without any.
   marks.
 - Uploaders can be `creators`, `pornstars`, `channels` or ordinary `users`. The page of a user can be for
   friends only.
+- AI videos have the category `AI` (`/categories/ai`). On 2026-12-27, without a login, both AI videos that
+  were opened had it in `videoTagsComponent.tags`, with the slug `ai` and `isCategory`. Both also had the
+  label `[data-role="ai-notice"]`. `aiNoticeComponent` in the JSON was empty, so don't use it.
+- Nothing in its lists says that a video is AI. Of 45 videos in the category, 21 had no AI in the title or
+  the uploader's name.
 - When a search finds nothing, it shows unrelated videos and doesn't say so.
 
 ## Lewdex
@@ -127,6 +139,8 @@ uses.
 - Performers and studios are only names that the search can filter by.
 - It has no list of popular videos, on purpose: it keeps no view counts, and a list by likes could give
   away single votes. The newest ones are a search without words, sorted by date.
+- Nothing says that a video is AI, except for a tag that someone gave it. Tags are only on a video's own
+  page, not in lists.
 - Previews are animated WebP pictures. They, the pictures and the files need the login.
 - Files are played and downloaded as they are, so they can be of any kind. Lewdex converts nothing.
 - The saved pages in `plugins/lewdex/tests` are from a test server with made-up videos.
