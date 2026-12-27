@@ -110,9 +110,17 @@ Outside the app, it goes on in Android's small window above other apps. The owne
 - **Downloads** run as one of Android's jobs for transfers that a person started. These have to start while the
   app is open, and show a notification, which doesn't name the video. Android can stop them at any time. The
   core already carries on where it was.
-- **Logins** need a web view, because an app can't read another app's cookies. So here someone does type
-  the password inside Curiosa, although Curiosa doesn't read it. Android only gives the names and values of the
-  cookies, so the app has to fill in the rest. Sites with a token, such as Lewdex, don't need this.
+- **Logins** open the site in Android's own WebView, because an app can't read another app's cookies. The
+  owner chose that on 2026-12-27, over sending the login from the computer, an extension for Firefox,
+  and Mozilla's GeckoView, which would make the app much larger.
+  - So here someone types the password inside Curiosa, although Curiosa doesn't read it.
+  - `CookieManagerCompat.getCookieInfo` in `androidx.webkit` returns the cookies with their domain, path and end,
+    as `Core::log_in` needs them. Afterwards, everything in the WebView is deleted.
+  - Sites with a token, such as Lewdex, don't need this.
+- **Which browser we look like**: Chrome on Android, with and without a login, because the WebView is made from
+  Chromium. On Linux it is Firefox or Chrome on Linux. `wreq-util` 0.2.1 has a profile for it, but only for
+  Chrome 149. It has to be compared with the phone's real one, as [sites.md](sites.md) did for Firefox,
+  because PornHub has refused us before.
 - **A server at home**, such as someone's own Lewdex, needs Android's permission for the local network since
   Android 17. The app asks when someone enters such an address, and not before.
 - **New videos of subscriptions** are looked for while the app is open, as on Linux.

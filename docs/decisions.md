@@ -19,6 +19,7 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Lewdex is the first site with that. PornHub and xHamster should get it too.
 - Someone's own server has to use HTTPS.
 - Someone logs in with their normal browser, and Curiosa copies the cookies. It never sees a password.
+  Android doesn't allow that, so there the site opens in Android's own WebView, inside Curiosa.
 - A login is used for everything on that site: home, search and videos. Incognito never uses it. The one
   exception is xHamster's home, search and creator pages, because a login there hides the other
   sections. The owner was told about this exception and hasn't commented on it.
