@@ -19,13 +19,6 @@ The same on Linux and Android. The code in `crates/curiosa/src/look.rs` is the r
 The sketches show what a page has and where. The names in them are made up. Everything else that was
 sketched is in the app, so look there.
 
-**Sites and plugins in the settings.** The present page only lists the sites.
-
-![Sites with versions, updates and roll back, a site to install, and the repositories](plugin-repos.png)
-
-The [plan](../plugin-repos.md) came later. Versions are whole numbers there, and updates install by
-themselves, so "Update" only shows if one wants new hosts.
-
 **Android**: the start page, a video, and what the list of recent apps shows.
 
 ![Three pages of the Android app](android.png)

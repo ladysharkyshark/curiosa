@@ -15,7 +15,9 @@ mod look;
 mod menu;
 mod pictures;
 mod playlists;
+mod plugins;
 mod preview;
+mod reach;
 mod settings;
 mod subscriptions;
 mod watch;
@@ -44,6 +46,7 @@ use lock::Lock;
 use look::Icon;
 use pictures::Pictures;
 use playlists::Playlists;
+use plugins::Plugins;
 use preview::Preview;
 use settings::Settings;
 use subscriptions::Subscriptions;
@@ -116,6 +119,7 @@ struct App {
     left: Option<(Box<Watch>, String)>,
     pictures: Pictures,
     accounts: Accounts,
+    plugins: Plugins,
     sound: Sound,
     fullscreen: bool,
     /// Shows the search above a video, where it is hidden otherwise.
@@ -248,6 +252,7 @@ enum Message {
     PluginsChanged,
     Settings(settings::Message),
     Accounts(accounts::Message),
+    Plugins(plugins::Message),
     Favourites,
     Lock(lock::Message),
     /// Whether the window is in use.
@@ -276,6 +281,7 @@ impl App {
         let mut app = Self {
             notices: failed.collect(),
             names: names(&core).collect(),
+            plugins: Plugins::new(&core),
             core,
             typed: String::new(),
             pages: vec![],
@@ -743,6 +749,7 @@ impl App {
             // The sites can be others now, and everything that is drawn asks for them each time.
             Message::PluginsChanged => {
                 self.names.extend(names(&self.core));
+                self.plugins.refresh(&self.core);
             }
             Message::DownloadsChanged => match self.pages.last_mut() {
                 Some(Page::Downloads(page)) => page.refresh(&self.core),
@@ -759,6 +766,10 @@ impl App {
             Message::Accounts(message) => {
                 let (task, changed) = self.accounts.update(message, &self.core);
                 self.count_new();
+                return if changed { Task::batch([task, self.start_again()]) } else { task };
+            }
+            Message::Plugins(message) => {
+                let (task, changed) = self.plugins.update(message, &self.core);
                 return if changed { Task::batch([task, self.start_again()]) } else { task };
             }
             Message::Favourites => return self.list(What::Favourites),
@@ -981,7 +992,13 @@ impl App {
         if modifiers.control() || modifiers.alt() || modifiers.logo() {
             return Task::none();
         }
+        if key == Key::Named(Named::Tab) {
+            return reach::go(modifiers.shift());
+        }
         if key == Key::Named(Named::Escape) {
+            if matches!(self.pages.last(), Some(Page::Settings(_))) && self.plugins.cancel() {
+                return Task::none();
+            }
             if let Some(Page::Watch(watch, _)) = self.pages.last()
                 && watch.menu_open
             {
@@ -1140,7 +1157,9 @@ impl App {
                 }
                 Some(Page::History(page)) => page.view(names, pictures),
                 Some(Page::Downloads(page)) => page.view(names, pictures),
-                Some(Page::Settings(page)) => page.view(width, &self.core, &self.accounts),
+                Some(Page::Settings(page)) => {
+                    page.view(width, &self.core, &self.accounts, &self.plugins)
+                }
                 None => text("").into(),
             };
             let corner = self.in_corner().and_then(Watch::corner);

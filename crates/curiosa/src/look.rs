@@ -304,7 +304,7 @@ pub fn notice<'a>(words: &str, button: Option<Button<'a>>) -> Element<'a> {
 }
 
 /// A button that is only words.
-pub fn words_button<'a>(words: &'a str) -> Button<'a> {
+pub fn words_button<'a>(words: impl text::IntoFragment<'a>) -> Button<'a> {
     button(container(text(words)).center_y(Fill)).height(HEIGHT).padding(0).style(plain)
 }
 

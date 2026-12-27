@@ -237,8 +237,8 @@ Done when: an interrupted download finishes after a restart, and the file plays 
 
 - Add and remove repos, with a default one. Install, update and roll back plugins.
 - Signatures: the author's key is pinned on first install.
-- The plan for both is in [docs/plugin-repos.md](docs/plugin-repos.md). The core does all of it. The
-  settings don't show it yet.
+- The plan for both is in [docs/plugin-repos.md](docs/plugin-repos.md). The core does all of it, and
+  the settings show it, under "Sites".
 - Cookie import, then subscriptions, favourites and premium videos from the account.
 
 How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:

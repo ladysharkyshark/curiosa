@@ -2,16 +2,21 @@
 //!
 //! `CURIOSA_SCREENSHOTS=folder cargo test -p curiosa --test app` keeps a picture of every step.
 
+#[path = "../../../curiosa-core/tests/common/mod.rs"]
+mod build;
 mod fake;
+#[allow(dead_code, reason = "this test needs only a part of it")]
+#[path = "../../../curiosa-core/tests/common/repo.rs"]
+mod repo;
 #[path = "../../../curiosa-video/tests/headless/weston.rs"]
 mod weston;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use curiosa_core::{Cookie, Core, DownloadState, Engine, Library, Site};
+use build::build;
+use curiosa_core::{Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, Plugins};
 use weston::Weston;
 
 type Rgb = [u8; 3];
@@ -23,9 +28,6 @@ const SCALE: f64 = 1.25;
 fn main() {
     if let Some(folder) = std::env::var_os(fake::FOLDER) {
         let folder = PathBuf::from(folder);
-        let library = Library::open(&folder.join("library.db")).unwrap();
-        let site = |id, name| Arc::new(fake::Fake::new(id, name, &folder)) as Arc<dyn Site>;
-        let core = Core::with_sites(vec![site("alpha", "Alpha"), site("beta", "Beta")], library);
         // There is no browser to copy a login from.
         let cookie = Cookie {
             name: "login".into(),
@@ -35,7 +37,8 @@ fn main() {
             path: "/".into(),
             expires: None,
         };
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let runtime = runtime();
+        let core = runtime.block_on(fake::core(&folder));
         runtime.block_on(core.log_in("alpha", vec![cookie], Engine::Firefox)).unwrap();
         drop(runtime);
         curiosa::run(core, "").unwrap();
@@ -53,12 +56,27 @@ fn main() {
     test.look_at_library();
     test.download(folder.path());
     test.change_settings();
+    test.manage_plugins(folder.path());
     test.use_account();
     test.lock();
     test.be_incognito();
     test.close();
     check_library(folder.path());
     println!("test app ... ok");
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap()
+}
+
+/// What the app knows about plugins, read from its files as at a new start.
+fn plugins_now(folder: &Path) -> Plugins {
+    runtime().block_on(fake::core(folder)).plugins().unwrap()
+}
+
+/// The plugin from the repo.
+fn lantern(plugins: &Plugins) -> Option<&InstalledPlugin> {
+    plugins.installed.iter().find(|plugin| plugin.id == "lantern")
 }
 
 /// The app has remembered what was watched.
@@ -350,6 +368,136 @@ impl Test {
         self.expect("settings, keys", |_| true);
     }
 
+    /// Presses something in the settings with the keyboard: the button that is this many steps from the
+    /// first one, or from the last one if it is negative.
+    fn press(&mut self, steps: i32) {
+        // Nothing is here, so nothing has the focus after it.
+        self.click(600, 40);
+        std::thread::sleep(Duration::from_millis(200));
+        self.tab(steps);
+        self.run("wtype", &["-k", "Return"]);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+
+    fn tab(&self, steps: i32) {
+        let key: &[&str] = if steps < 0 {
+            &["-M", "shift", "-k", "Tab", "-m", "shift", "-s", "30"]
+        } else {
+            &["-k", "Tab", "-s", "30"]
+        };
+        self.run("wtype", &key.repeat(steps.unsigned_abs() as usize));
+    }
+
+    /// Waits until the app has done something with its plugins.
+    fn wait_for(&mut self, folder: &Path, what: &str, test: impl Fn(&Plugins) -> bool) {
+        let start = Instant::now();
+        loop {
+            let plugins = plugins_now(folder);
+            let passed = test(&plugins);
+            if passed || start.elapsed() > Duration::from_secs(20) {
+                // The window comes after the files.
+                std::thread::sleep(Duration::from_millis(500));
+                let picture = self.weston.screenshot();
+                self.save(what, &picture);
+                assert!(passed, "never happened: {what}. {plugins:#?}");
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Makes the window this much of the screen.
+    fn set_width(&self, width: &str) {
+        let folder = self.weston.socket().parent().unwrap().to_owned();
+        let files = std::fs::read_dir(folder).unwrap().map(|file| file.unwrap().path());
+        let is_niri = |path: &PathBuf| {
+            path.extension().is_some_and(|extension| extension == "sock")
+                && path.file_name().unwrap().to_string_lossy().starts_with("niri.")
+        };
+        let socket = files.into_iter().find(is_niri).expect("niri has a socket");
+        let mut niri = Command::new("niri");
+        niri.args(["msg", "action", "set-column-width", width]).env("NIRI_SOCKET", socket);
+        assert!(niri.output().unwrap().status.success());
+    }
+
+    /// Everything with a repo. The buttons before those of the plugin are 4 tabs and 2 switches.
+    fn manage_plugins(&mut self, folder: &Path) {
+        const REPO: &str = "https://plugins.test/someone/";
+        const HOSTS: (&str, &str) = ("", "");
+        let (net, author, stranger) = (repo::Net::default(), repo::key(), repo::key());
+        let publish = |key, version, hosts| {
+            net.publish(REPO, key, "lantern", version, hosts);
+            std::fs::create_dir_all(folder.join("net")).unwrap();
+            for (url, file) in net.files.lock().unwrap().iter() {
+                std::fs::write(folder.join("net").join(fake::net_file(url)), file).unwrap();
+            }
+        };
+        publish(&author, 1, HOSTS);
+        // The first tab.
+        self.click(246, 94);
+        std::thread::sleep(Duration::from_millis(300));
+
+        // The last one is the field for an address.
+        self.press(-1);
+        self.run("wtype", &["https://nowhere.test/", "-k", "Return"]);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("repo that isn't there", |p| warns(p, 0..1000));
+        self.run("wtype", &["-M", "ctrl", "-k", "a", "-m", "ctrl", REPO, "-k", "Return"]);
+        self.wait_for(folder, "added a repo", |now| now.repos.len() == 2 && now.offered.len() == 1);
+
+        // The question has a second button below the first one.
+        let asks = |p: &image::RgbImage| (640..720).any(|y| is_pink(p.get_pixel(320, y).0));
+        self.press(7);
+        self.expect("asks before installing", asks);
+        assert!(lantern(&plugins_now(folder)).is_none(), "installed without asking");
+        // It closes the question, and not the page.
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("no question", |p| !asks(p) && is_pink(p.get_pixel(5, 965).0));
+        self.press(7);
+        self.expect("asks again", asks);
+        self.set_width("45%");
+        // What is behind it.
+        self.expect("asks in a narrow window", |p| {
+            let [r, g, b] = p.get_pixel(1200, 500).0;
+            r == g && g == b
+        });
+        self.set_width("100%");
+        self.expect("wide again", asks);
+        self.tab(1);
+        self.run("wtype", &["-k", "Return"]);
+        self.wait_for(folder, "installed", |now| lantern(now).is_some_and(|it| it.version == 1));
+
+        // Past its own two buttons.
+        publish(&author, 2, ("new.test", "cdn.new.test"));
+        self.press(9);
+        self.wait_for(folder, "update waits", |now| {
+            lantern(now).is_some_and(|it| it.version == 1 && it.waiting.is_some())
+        });
+        self.press(7);
+        self.wait_for(folder, "updated", |now| lantern(now).is_some_and(|it| it.version == 2));
+        self.press(7);
+        self.wait_for(folder, "went back", |now| {
+            lantern(now).is_some_and(|it| it.version == 1 && it.skipped == Some(2))
+        });
+
+        publish(&stranger, 3, HOSTS);
+        self.press(9);
+        self.wait_for(folder, "refused an update", |now| {
+            lantern(now).is_some_and(|it| it.version == 1 && it.problem.is_some())
+        });
+        self.expect("says why", |p| warns(p, 380..480));
+
+        self.press(7);
+        self.expect("asks before removing", asks);
+        assert!(lantern(&plugins_now(folder)).is_some(), "removed without asking");
+        self.tab(2);
+        self.run("wtype", &["-k", "Return"]);
+        self.wait_for(folder, "removed", |now| lantern(now).is_none());
+        // The one before the field.
+        self.press(-2);
+        self.wait_for(folder, "removed the repo", |now| now.repos.len() == 1);
+    }
+
     fn use_account(&mut self) {
         self.open(182, "playlists with the favourites");
         self.click(380, 180);
@@ -427,6 +575,12 @@ fn is_pink([r, g, b]: Rgb) -> bool {
 
 fn is_white([r, g, b]: Rgb) -> bool {
     [r, g, b].iter().all(|&part| part > 235)
+}
+
+/// Whether there is a warning between these heights.
+fn warns(picture: &image::RgbImage, heights: std::ops::Range<u32>) -> bool {
+    let yellow = [0xff, 0xd2, 0x7a];
+    picture.enumerate_pixels().any(|(_, y, pixel)| heights.contains(&y) && pixel.0 == yellow)
 }
 
 /// The colour behind the menu.

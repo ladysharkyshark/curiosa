@@ -2,6 +2,7 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +11,9 @@ use curiosa_core::types::{
     Header, Info, Link, Media, Protocol, Quality, Query, RequestError, Stream, Video, VideoItem,
     VideoPage,
 };
-use curiosa_core::{Answer, CallError, Cookies, Response, Site};
+use curiosa_core::{
+    Answer, CallError, Cookies, Core, Fetch, Library, Request, Response, Setup, Site,
+};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
@@ -47,6 +50,44 @@ impl Fake {
             filters: vec![],
         };
         Self { info, folder: folder.into() }
+    }
+}
+
+/// The app as it is in the test, with the two sites, and plugins from repos that are files in `net`.
+pub async fn core(folder: &Path) -> Core {
+    let library = Library::open(&folder.join("library.db")).unwrap();
+    let site = |id, name| Arc::new(Fake::new(id, name, folder)) as Arc<dyn Site>;
+    let setup = Setup {
+        installed: Some(folder.join("plugins-from-repos")),
+        fetch: Some(Arc::new(Net(folder.join("net")))),
+        sites: vec![site("alpha", "Alpha"), site("beta", "Beta")],
+        ..Setup::default()
+    };
+    Core::load(setup, library).await.unwrap()
+}
+
+/// Answers with files, because the test changes them while the app runs in another process.
+struct Net(PathBuf);
+
+/// The file for an address.
+pub fn net_file(url: &str) -> String {
+    url.replace('/', "_")
+}
+
+impl Fetch for Net {
+    fn fetch(
+        &self,
+        request: Request,
+    ) -> Pin<Box<dyn Future<Output = Result<Response, RequestError>> + Send + '_>> {
+        let file = std::fs::read(self.0.join(net_file(request.url.as_str())));
+        Box::pin(async {
+            // Long enough to see that something goes on.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(match file {
+                Ok(body) => Response { status: 200, headers: vec![], body: body.into() },
+                Err(_) => Response { status: 404, ..Response::default() },
+            })
+        })
     }
 }
 

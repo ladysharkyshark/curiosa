@@ -25,10 +25,23 @@ nix run . -- some words  # starts with a search
 | F, or a double click | Fullscreen |
 | Escape | Leave fullscreen, or go back |
 | / | Search |
+| Tab, Enter | Go to the next button in the settings, and press it |
 | ? | Show all keys |
 
-Pasting the address of a video into the search opens it. Your own plugins go into
-`~/.local/share/curiosa/plugins`, as `.wasm` files.
+Pasting the address of a video into the search opens it.
+
+## More sites
+
+Every site is a plugin. To add one that someone else made, open the settings, paste the address of their
+Git repository below "Where plugins come from", and press "Add". What it has is then under "Add a site".
+Before Curiosa installs something, it shows where the plugin may connect to, and the key of its author.
+Updates install by themselves once a day, and only if they are signed with the same key. If one wants to
+connect to new addresses, it waits until you press "Update".
+
+Only add repositories of people you trust: if you log in to a site, its plugin's servers get that login.
+The format of a repository is in [docs/plugin-repos.md](docs/plugin-repos.md).
+
+Your own plugins go into `~/.local/share/curiosa/plugins`, as `.wasm` files. They need no signature.
 
 ## When something doesn't work
 

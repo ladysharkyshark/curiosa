@@ -1245,7 +1245,9 @@ dependencies = [
  "image",
  "jiff",
  "log",
+ "minisign",
  "rfd",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

@@ -9,6 +9,7 @@ When something turns out differently while it is built, change this document.
 | Installing, exchanging, going back and removing | `crates/curiosa-core/src/plugins.rs` |
 | Reading repos, and the daily check | `crates/curiosa-core/src/plugins/check.rs` |
 | What is installed, in the library | `crates/curiosa-core/src/library/plugins.rs` |
+| The page in the settings of the Linux app | `crates/curiosa/src/plugins.rs` |
 
 `crates/curiosa-core/tests/plugins.rs` tests the rules below with made-up repos. No real repo exists yet.
 
