@@ -28,6 +28,7 @@
 | | |
 |---|---|
 | `cargo test -p curiosa-core` | The core, with made-up sites. `tests/contract.rs` checks every plugin on saved pages |
+| `cargo test -p curiosa-publish` | Makes plugin repos with `minisign` and test keys |
 | `cargo test -p curiosa-video` | Plays videos in Weston and niri, without a screen |
 | `cargo test -p curiosa --test app` | Uses the app with mouse and keys in niri, with made-up sites. It checks colours in screenshots |
 | `./test-asan.sh` | The video tests with AddressSanitizer |

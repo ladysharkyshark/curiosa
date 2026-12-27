@@ -31,7 +31,7 @@ pornhub-3.wasm.minisig
   "plugins": [{
     "id": "pornhub",
     "name": "PornHub",
-    "key": "RW…",
+    "key": "U0…",
     "releases": [{ "version": 3, "api": "0.1" }]
   }]
 }
@@ -44,9 +44,9 @@ pornhub-3.wasm.minisig
   index. IDs only have `a-z`, `0-9` and `-`, and at most 32 characters.
 - **Signatures have the format of minisign.** The crate `minisign-verify` checks them. Authors sign with
   the normal tool. `key` is the public key as minisign prints it. Both kinds of keys work: Ed25519, which
-  start with `RW`, and SLH-DSA, which start with `U0` and are the default since minisign 2. Signatures
-  of files that
-  weren't hashed first, which old versions made, are refused.
+  start with `RW`, and SLH-DSA, which start with `U0` and are the default since minisign 2. Signatures of
+  files that weren't hashed first, which old versions made, are refused. Minisign calls the signatures
+  of new keys `.minisig2`, but in a repo all are `.minisig`.
 - **Versions are whole numbers**, and higher is newer. `info` in the plugin interface gets a field
   `version` for them.
 - **`api` is the major and minor version of the package `curiosa:plugin`** in `plugin.wit`. Any change of
@@ -134,6 +134,17 @@ a first start works without network.
 The owner signs on their own computer, with a key behind a password. CI never gets the key: whoever can
 push to `master` could then ship code to every user. An agent may prepare a release, but never asks for
 the password.
+
+`nix run .#publish -- FOLDER` does it, from the crate `curiosa-publish`. Other authors use the same
+command with their own `.wasm` files. Its guide is in the documentation of `curiosa-plugin`.
+
+- It builds our plugins, signs the new versions, and adds them to `index.json`. It doesn't commit or push.
+- A plugin whose file changed but whose version didn't is an error, and then nothing changes. That can
+  happen without a change to the plugin itself: after an update of Rust or a library, or when only a
+  comment in `curiosa-plugin` changed, because the files contain line numbers. Then it needs a new version
+  too, or stays out: name only the other `.wasm` files.
+- Our key is `~/.minisign/curiosa-plugins.key`, apart from other keys of the owner. We use the new kind
+  of key, because a key can't be replaced later.
 
 ## Not in this version
 

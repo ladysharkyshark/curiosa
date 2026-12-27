@@ -1,0 +1,20 @@
+[package]
+name = "curiosa-publish"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Puts signed plugins into a plugin repo for Curiosa"
+repository = "https://github.com/ladysharkyshark/curiosa"
+license = "Apache-2.0"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+curiosa-core = { path = "../curiosa-core" }
+lexopt = "0.3"
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

@@ -86,6 +86,7 @@
           pkgs.niri # Another one, which treats subsurfaces differently.
           pkgs.wlrctl # Moves and clicks the mouse in tests.
           pkgs.wtype # Types in tests.
+          pkgs.minisign # Signs plugins, also in tests.
           pkgs.gst_all_1.gstreamer.bin # gst-launch-1.0 and gst-inspect-1.0.
           pkgs.cmake # Builds BoringSSL, for `wreq`.
           pkgs.rustPlatform.bindgenHook # The same.
@@ -156,6 +157,24 @@
         meta.mainProgram = "curiosa";
       });
 
+      # Signs plugins and puts them into a plugin repo.
+      publishCommand = app // {
+        pname = "curiosa-publish";
+        cargoExtraArgs = "--locked -p curiosa-publish";
+        buildInputs = [ ]; # Without GStreamer and the rest that only the app needs.
+      };
+      publish = craneLib.buildPackage (publishCommand // {
+        # Not the app's, because the shared libraries have other features there and compile again.
+        cargoArtifacts = craneLib.buildDepsOnly publishCommand;
+        nativeBuildInputs = app.nativeBuildInputs ++ [ pkgs.makeWrapper ];
+        postInstall = ''
+          wrapProgram $out/bin/curiosa-publish \
+            --set-default CURIOSA_PLUGINS ${plugins} \
+            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.minisign ]}
+        '';
+        meta.mainProgram = "curiosa-publish";
+      });
+
       # Makes plugins components. It comes with Rust, but not in PATH.
       wasmLinker.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER =
         "${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld";
@@ -198,7 +217,7 @@
       ] ++ pkgs.lib.concatLists (pkgs.lib.mapAttrsToList (name: value: [ "--set" name value ]) environment);
     in
     {
-      packages.${system} = { default = curiosa; inherit curiosa plugins; };
+      packages.${system} = { default = curiosa; inherit curiosa plugins publish; };
 
       devShells.${system} = {
         # Two coding agents, and what they read the issues with.

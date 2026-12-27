@@ -66,6 +66,30 @@
 //!
 //! People share their logs, so leave out names, titles, whole addresses and secrets. Only messages
 //! from the plugin's own crate count, because the parsers log a lot, texts of the page included.
+//!
+//! # Publishing
+//!
+//! People add the address of your plugin repo to the app, which then installs your plugins and their
+//! updates. A plugin repo is a public Git repository on GitHub or GitLab, or a folder on any HTTPS
+//! server. It has an `index.json`, and each version of each plugin with its signature.
+//!
+//! 1. Make a key. Keep a copy of the secret one and its password in a safe place: the app only takes
+//!    updates that are signed with the same key, and there is no way to replace a lost one.
+//!
+//!    ```sh
+//!    nix run nixpkgs#minisign -- -G -s ~/.minisign/curiosa-plugins.key -p ~/.minisign/curiosa-plugins.pub
+//!    ```
+//! 2. Sign your plugins and put them into the checkout of your repo. `--name` is what the repo is called,
+//!    and only needed the first time.
+//!
+//!    ```sh
+//!    nix run github:ladysharkyshark/curiosa#publish -- --name "My plugins" path/to/repo example.wasm
+//!    ```
+//! 3. Look at the changes, commit and push them.
+//!
+//! For an update, raise [`Info::version`] and do the last two steps again. Published files never
+//! change, so a different file with the same version is refused. Keep the old ones: people whose app
+//! is older or newer than your last plugin may still need them.
 
 /// Generated from `wit/plugin.wit`.
 #[doc(hidden)]

@@ -59,6 +59,8 @@ cargo build --profile plugin --target wasm32-unknown-unknown -p plugin-pornhub -
 CURIOSA_PLUGINS=target/wasm32-unknown-unknown/plugin cargo run --release -p curiosa
 ```
 
+`nix run .#publish -- FOLDER` signs the plugins and puts them into a [plugin repo](docs/plugin-repos.md).
+
 The video player also has a small demo of its own:
 
 ```sh
