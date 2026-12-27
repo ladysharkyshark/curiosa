@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::types::VideoPage;
+use crate::types::{HomeSection, VideoPage};
 use crate::{CallError, Search, SiteVideo};
 
 /// How many pages of a site in a row may have nothing to show. Without a limit, it could go on
@@ -11,8 +11,8 @@ const EMPTY_PAGES: u32 = 5;
 /// What a [`Feed`] shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum What {
-    /// What the sites show first.
-    Home,
+    /// A list for someone who isn't looking for anything yet, of the sites that have it.
+    Home(HomeSection),
     /// What the sites find.
     Search(Search),
     /// What someone saved on the sites that they are logged in to.
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn visible_videos_stay() {
-        let mut feed = feed(What::Home);
+        let mut feed = feed(What::Home(HomeSection::Recommended));
         let requests = feed.more();
         assert_eq!(requests.len(), 2);
         assert!(feed.more().is_empty(), "they are still loading");
@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn a_site_can_be_tried_again() {
-        let mut feed = feed(What::Home);
+        let mut feed = feed(What::Home(HomeSection::Recommended));
         feed.more();
         feed.loaded("a", Err(Arc::new(CallError::TimedOut)), true);
         assert!(feed.failed_first("a") && !feed.failed_first("b"));

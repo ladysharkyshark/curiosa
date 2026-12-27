@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use curiosa_core::types::{Block, Error, Header, Link, Query, RequestError, VideoPage};
+use curiosa_core::types::{
+    Block, Error, Header, HomeSection, Link, Query, RequestError, VideoPage,
+};
 use curiosa_core::{
     CallError, Core, Fetch, Library, LoadError, Plugin, Request, Response, Runtime, Setup,
 };
@@ -96,7 +98,7 @@ async fn returns_what_the_plugin_says() {
     assert!(plugin.parse_url("https://other.test/").await.unwrap().is_none());
     let error = search(&plugin, "error").await;
     assert!(matches!(error, Err(CallError::Site(Error::Blocked(Block::AgeCheck)))));
-    let error = plugin.home(None).await;
+    let error = plugin.home(HomeSection::Popular, None).await;
     assert!(matches!(error, Err(CallError::Site(Error::Unsupported))));
 }
 

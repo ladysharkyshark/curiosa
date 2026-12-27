@@ -156,9 +156,13 @@ pub trait Plugin {
     /// Details and streams of a video. Also called again when the streams' addresses expire.
     fn video(id: String) -> impl Future<Output = Result<Video>>;
 
-    /// What the site shows first. `cursor` is the `next` of the page before.
-    fn home(cursor: Option<String>) -> impl Future<Output = Result<VideoPage>> {
-        unsupported(cursor)
+    /// Lists for someone who isn't looking for anything yet. If the site is split into sections, such as
+    /// one for gay videos, mix them evenly. `cursor` is the `next` of the page before.
+    fn home(
+        section: HomeSection,
+        cursor: Option<String>,
+    ) -> impl Future<Output = Result<VideoPage>> {
+        unsupported((section, cursor))
     }
 
     /// Searches the whole site, also if the site splits it into sections.
@@ -320,9 +324,9 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
         P::parse_url(&url)
     }
 
-    async fn home(cursor: Option<String>) -> Result<VideoPage> {
+    async fn home(section: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
         start::<P>();
-        P::home(cursor).await
+        P::home(section, cursor).await
     }
 
     async fn search(query: Query, cursor: Option<String>) -> Result<VideoPage> {

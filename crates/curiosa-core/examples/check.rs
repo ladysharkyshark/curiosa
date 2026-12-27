@@ -10,7 +10,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use curiosa_core::types::{Features, Protocol, Query, Sort, Stream, VideoPage};
+use curiosa_core::types::{Features, HomeSection, Protocol, Query, Sort, Stream, VideoPage};
 use curiosa_core::{Core, Library, Setup, Site};
 use futures_util::StreamExt;
 
@@ -101,9 +101,14 @@ async fn check(site: Arc<dyn Site>, text: &str) {
         min_height: None,
         filters: vec![],
     };
-    let home = step("home", site.home(None), page).await;
-    if let Some(next) = home.and_then(|page| page.next) {
-        step("home, page 2", site.home(Some(next)), page).await;
+    for section in [HomeSection::Recommended, HomeSection::Popular, HomeSection::Newest] {
+        if !site.info().features.contains(section.feature()) {
+            continue;
+        }
+        let home = step(&format!("{section:?}"), site.home(section, None), page).await;
+        if let Some(next) = home.and_then(|page| page.next) {
+            step(&format!("{section:?}, page 2"), site.home(section, Some(next)), page).await;
+        }
     }
     let found = step("search", site.search(query(text, None), None), page).await;
     let next = found.as_ref().and_then(|page| page.next.clone());

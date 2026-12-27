@@ -8,7 +8,7 @@ use tokio::sync::Notify;
 use super::*;
 use crate::library::{Login, Secret};
 use crate::testing::item;
-use crate::types::{Account, Comment, CreatorItem, Error, Features, Info, Video};
+use crate::types::{Account, Comment, CreatorItem, Error, Features, HomeSection, Info, Video};
 use crate::{CallError, Cookies, Engine, Library, PageRequest, Search, Site};
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -59,7 +59,7 @@ impl Site for Counting {
         self.build.load(Relaxed)
     }
 
-    fn home(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+    fn home(&self, _: HomeSection, cursor: Option<String>) -> Answer<'_, VideoPage> {
         self.page(cursor)
     }
 
@@ -112,7 +112,10 @@ fn core_in(library: Library) -> (Core, Arc<Counting>) {
         login_values: vec![],
         token_page: None,
         settings: vec![],
-        features: Features::HOME | Features::SEARCH | Features::CREATORS | Features::COMMENTS,
+        features: Features::RECOMMENDED
+            | Features::SEARCH
+            | Features::CREATORS
+            | Features::COMMENTS,
         sorts: vec![],
         filters: vec![],
     };
@@ -148,15 +151,15 @@ fn search(words: &str) -> What {
 #[tokio::test]
 async fn asks_only_once_until_it_is_old() {
     let (core, site) = core();
-    let first = page(&core, &What::Home, None).await;
-    page(&core, &What::Home, Some("more")).await;
+    let first = page(&core, &What::Home(HomeSection::Recommended), None).await;
+    page(&core, &What::Home(HomeSection::Recommended), Some("more")).await;
     assert_eq!(site.asked(), 2);
     core.library().wait(29 * MINUTE);
-    assert_eq!(page(&core, &What::Home, None).await, first);
-    page(&core, &What::Home, Some("more")).await;
+    assert_eq!(page(&core, &What::Home(HomeSection::Recommended), None).await, first);
+    page(&core, &What::Home(HomeSection::Recommended), Some("more")).await;
     assert_eq!(site.asked(), 0);
     core.library().wait(MINUTE);
-    assert_ne!(page(&core, &What::Home, None).await, first);
+    assert_ne!(page(&core, &What::Home(HomeSection::Recommended), None).await, first);
     assert_eq!(site.asked(), 1);
 
     // The time in the query changes, but the search is the same.
@@ -213,11 +216,11 @@ async fn failures_and_empty_pages_are_not_kept() {
     let (core, site) = core();
     let request = || PageRequest { site: "fake".into(), cursor: None };
     *site.fails.lock().unwrap() = true;
-    core.page(&What::Home, request()).await.unwrap_err();
+    core.page(&What::Home(HomeSection::Recommended), request()).await.unwrap_err();
     *site.fails.lock().unwrap() = false;
     *site.empty.lock().unwrap() = true;
-    core.page(&What::Home, request()).await.unwrap();
-    core.page(&What::Home, request()).await.unwrap();
+    core.page(&What::Home(HomeSection::Recommended), request()).await.unwrap();
+    core.page(&What::Home(HomeSection::Recommended), request()).await.unwrap();
     assert_eq!(site.asked(), 3);
 }
 
@@ -226,20 +229,23 @@ async fn incognito_reads_and_keeps_nothing() {
     let (core, site) = core();
     let library = core.library();
     library.set_incognito(true).unwrap();
-    page(&core, &What::Home, None).await;
+    page(&core, &What::Home(HomeSection::Recommended), None).await;
     // The answer comes after leaving.
     let notify = Arc::new(Notify::new());
     *site.wait.lock().unwrap() = Some(notify.clone());
-    let late = core.page(&What::Home, PageRequest { site: "fake".into(), cursor: None });
+    let late = core.page(
+        &What::Home(HomeSection::Recommended),
+        PageRequest { site: "fake".into(), cursor: None },
+    );
     library.set_incognito(false).unwrap();
     notify.notify_one();
     late.await.unwrap();
     *site.wait.lock().unwrap() = None;
     assert_eq!(site.asked(), 2);
-    page(&core, &What::Home, None).await;
+    page(&core, &What::Home(HomeSection::Recommended), None).await;
     assert_eq!(site.asked(), 1);
     library.set_incognito(true).unwrap();
-    page(&core, &What::Home, None).await;
+    page(&core, &What::Home(HomeSection::Recommended), None).await;
     assert_eq!(site.asked(), 1);
 }
 
@@ -255,22 +261,25 @@ async fn logging_in_or_out_forgets_the_answers() {
     let log_out = || library.log_out("fake").unwrap();
     let changes: [&dyn Fn(); 2] = [&log_in, &log_out];
     for change in changes {
-        core.ask_again(&What::Home);
-        page(&core, &What::Home, None).await;
+        core.ask_again(&What::Home(HomeSection::Recommended));
+        page(&core, &What::Home(HomeSection::Recommended), None).await;
         change();
-        page(&core, &What::Home, None).await;
+        page(&core, &What::Home(HomeSection::Recommended), None).await;
         assert_eq!(site.asked(), 2);
 
         // Also an answer that was on its way.
-        core.ask_again(&What::Home);
+        core.ask_again(&What::Home(HomeSection::Recommended));
         let notify = Arc::new(Notify::new());
         *site.wait.lock().unwrap() = Some(notify.clone());
-        let late = core.page(&What::Home, PageRequest { site: "fake".into(), cursor: None });
+        let late = core.page(
+            &What::Home(HomeSection::Recommended),
+            PageRequest { site: "fake".into(), cursor: None },
+        );
         change();
         notify.notify_one();
         late.await.unwrap();
         *site.wait.lock().unwrap() = None;
-        page(&core, &What::Home, None).await;
+        page(&core, &What::Home(HomeSection::Recommended), None).await;
         assert_eq!(site.asked(), 2);
     }
 }
@@ -278,10 +287,10 @@ async fn logging_in_or_out_forgets_the_answers() {
 #[tokio::test]
 async fn another_plugin_is_asked_again() {
     let (core, site) = core();
-    page(&core, &What::Home, None).await;
+    page(&core, &What::Home(HomeSection::Recommended), None).await;
     site.build.store(5, Relaxed);
-    page(&core, &What::Home, None).await;
-    page(&core, &What::Home, None).await;
+    page(&core, &What::Home(HomeSection::Recommended), None).await;
+    page(&core, &What::Home(HomeSection::Recommended), None).await;
     assert_eq!(site.asked(), 2);
 }
 

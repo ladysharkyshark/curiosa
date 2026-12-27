@@ -6,7 +6,7 @@ use tokio::time::Instant;
 
 use super::*;
 use crate::testing::item;
-use crate::types::{Account, CreatorItem, Error, Features, Info, VideoItem};
+use crate::types::{Account, CreatorItem, Error, Features, HomeSection, Info, VideoItem};
 use crate::{Checked, Cookie, Engine, Look};
 
 /// A site with one creator, whose videos can change.
@@ -124,7 +124,7 @@ fn fake_info() -> Info {
         login_values: vec![],
         token_page: None,
         settings: vec![],
-        features: Features::HOME | Features::CREATORS,
+        features: Features::RECOMMENDED | Features::CREATORS,
         sorts: vec![],
         filters: vec![],
     }
@@ -390,9 +390,11 @@ async fn notices_that_a_video_is_gone() {
 #[tokio::test]
 async fn sites_can_be_turned_off() {
     let (core, _) = core();
-    assert_eq!(core.feed(What::Home).more().len(), 1);
+    assert_eq!(core.feed(What::Home(HomeSection::Recommended)).more().len(), 1);
+    // The site doesn't say that it has this.
+    assert!(core.feed(What::Home(HomeSection::Popular)).more().is_empty());
     core.library().change_settings(|settings| settings.sites_off = vec!["fake".into()]).unwrap();
-    assert!(core.feed(What::Home).more().is_empty());
+    assert!(core.feed(What::Home(HomeSection::Recommended)).more().is_empty());
     let error = core.video("missing", "1".into()).await.unwrap_err();
     assert!(matches!(error, CallError::NoPlugin));
     assert_eq!([core.site_name("fake"), core.site_name("missing")], ["Fake", "missing"]);
@@ -402,7 +404,7 @@ async fn sites_can_be_turned_off() {
 async fn sites_can_need_an_account() {
     let info = Info { features: Features::all(), ..fake_info() };
     let (core, _) = core_with(info);
-    assert!(core.feed(What::Home).more().is_empty());
+    assert!(core.feed(What::Home(HomeSection::Recommended)).more().is_empty());
     let error = core.video("fake", "1".into()).await.unwrap_err();
     assert!(matches!(error, CallError::LoggedOut));
 }

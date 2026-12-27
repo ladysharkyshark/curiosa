@@ -87,7 +87,7 @@ impl List {
 
     /// Asks the library again, because other pages can change it.
     pub fn refresh(&mut self, library: &Library) {
-        if *self.what() == What::Home {
+        if matches!(self.what(), What::Home(_)) {
             let unfinished = watch::log_problem(library.unfinished(None));
             let unfinished = unfinished.into_iter().flat_map(|page| page.rows);
             let unfinished = unfinished.filter(|watched| !watched.gone).take(2);
@@ -225,7 +225,7 @@ impl List {
             text("").into()
         };
         let top: Option<Element<'_>> = match self.what() {
-            What::Home => self.carry_on(width, pictures),
+            What::Home(_) => self.carry_on(width, pictures),
             What::Favourites => Some(
                 container(look::heading("Favourites", 30.0)).padding(iced::padding::top(18)).into(),
             ),

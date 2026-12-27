@@ -108,10 +108,15 @@ impl Core {
         let sites = self.sites().into_iter().filter(|site| {
             let info = site.info();
             let favourites = what == What::Favourites;
+            let has = match &what {
+                What::Home(section) => info.features.contains(section.feature()),
+                What::Favourites => info.features.contains(Features::FAVOURITES),
+                What::Search(_) | What::Creator { .. } => true,
+            };
             let needs_login = favourites || info.features.contains(Features::NEEDS_ACCOUNT);
             !off.contains(&info.id)
                 && (!has_server(info) || site.server().is_some())
-                && (!favourites || info.features.contains(Features::FAVOURITES))
+                && has
                 && (!needs_login || self.is_logged_in(&info.id))
         });
         let ids: Vec<_> = sites.map(|site| site.info().id.clone()).collect();
@@ -125,9 +130,12 @@ impl Core {
     pub fn page(&self, what: &What, request: PageRequest) -> Answer<'static, VideoPage> {
         let PageRequest { site, cursor } = request;
         match what {
-            What::Home => self.kept(&site, Question::Home, cursor.clone(), || {
-                self.call(&site, |site| async move { site.home(cursor).await })
-            }),
+            What::Home(section) => {
+                let section = *section;
+                self.kept(&site, Question::Home(section), cursor.clone(), || {
+                    self.call(&site, |site| async move { site.home(section, cursor).await })
+                })
+            }
             What::Search(search) => self.search(&site, search, cursor),
             What::Favourites => self.kept(&site, Question::Favourites, cursor.clone(), || {
                 self.call_logged_in(&site, |site| async move { site.favourites(cursor).await })

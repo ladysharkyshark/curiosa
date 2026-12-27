@@ -4,13 +4,14 @@
 //! ```no_run
 //! use std::path::Path;
 //!
+//! use curiosa_core::types::HomeSection;
 //! use curiosa_core::{Core, Library, Setup, What};
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! let library = Library::open(Path::new("/home/me/.local/share/curiosa/library.db"))?;
 //! let bundled = Some("/usr/lib/curiosa/plugins".into());
 //! let core = Core::load(Setup { bundled, ..Setup::default() }, library).await?;
-//! let mut feed = core.feed(What::Home);
+//! let mut feed = core.feed(What::Home(HomeSection::Recommended));
 //! for request in feed.more() {
 //!     let site = request.site.clone();
 //!     let page = core.page(feed.what(), request).await;

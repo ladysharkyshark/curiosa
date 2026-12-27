@@ -110,7 +110,7 @@ impl Core {
     pub fn ask_again(&self, what: &What) {
         let library = self.library();
         log_problem(match what {
-            What::Home => library.ask_again(None, &Question::Home),
+            What::Home(section) => library.ask_again(None, &Question::Home(*section)),
             What::Search(search) => library.ask_again(None, &Question::Search(search.clone())),
             What::Favourites => library.ask_again(None, &Question::Favourites),
             What::Creator { site, id, .. } => library

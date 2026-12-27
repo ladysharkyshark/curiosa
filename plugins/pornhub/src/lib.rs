@@ -29,7 +29,7 @@ impl Plugin for PornHub {
             login_values: vec![],
             token_page: None,
             settings: Self::Settings::describe(),
-            features: Features::HOME
+            features: Features::RECOMMENDED
                 | Features::SEARCH
                 | Features::CREATORS
                 | Features::COMMENTS
@@ -65,7 +65,7 @@ impl Plugin for PornHub {
         is_id(id).then(|| Link::Video(id.into()))
     }
 
-    async fn home(cursor: Option<String>) -> Result<VideoPage> {
+    async fn home(_: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
         let page = page_number(cursor)?;
         let list = |section| list(format!("{SITE}{section}/video?page={page}"), "#videoCategory");
         both(list(""), list("/gay"), page).await

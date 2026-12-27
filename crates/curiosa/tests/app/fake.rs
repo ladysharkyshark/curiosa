@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use curiosa_core::types::{
     Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
-    Features, Header, Info, Link, Media, NumberSetting, Protocol, Quality, Query, RequestError,
-    Setting, SettingKind, SettingOption, Stream, Video, VideoItem, VideoPage, Watched,
+    Features, Header, HomeSection, Info, Link, Media, NumberSetting, Protocol, Quality, Query,
+    RequestError, Setting, SettingKind, SettingOption, Stream, Video, VideoItem, VideoPage,
+    Watched,
 };
 use curiosa_core::{
     Answer, CallError, Cookies, Core, Fetch, Library, Request, Response, SettingValue,
@@ -41,7 +42,7 @@ impl Fake {
             login_values: vec![],
             token_page: None,
             settings: vec![],
-            features: Features::HOME
+            features: Features::RECOMMENDED
                 | Features::SEARCH
                 | Features::CREATORS
                 | Features::COMMENTS
@@ -250,7 +251,7 @@ impl Site for Fake {
         &self.info
     }
 
-    fn home(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+    fn home(&self, _: HomeSection, cursor: Option<String>) -> Answer<'_, VideoPage> {
         self.page("home", cursor)
     }
 

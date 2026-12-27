@@ -28,7 +28,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use curiosa_core::types::{CommentPage, Creator, Link, Video, VideoPage};
+use curiosa_core::types::{CommentPage, Creator, HomeSection, Link, Video, VideoPage};
 use curiosa_core::{CallError, Checked, Core, Look, Search, SiteCreator, SiteVideo, What};
 use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
@@ -165,7 +165,7 @@ impl Page {
     /// Where in the menu it is.
     fn place(&self) -> Option<Place> {
         match self {
-            Self::List(list) => (*list.what() == What::Home).then_some(Place::Home),
+            Self::List(list) => matches!(list.what(), What::Home(_)).then_some(Place::Home),
             Self::Watch(..) => None,
             Self::Subscriptions(_) => Some(Place::Subscriptions),
             Self::Playlists(_) => Some(Place::Playlists),
@@ -309,7 +309,11 @@ impl App {
             away: None,
         };
         app.read_library();
-        let page = if words.is_empty() { app.list(What::Home) } else { app.search(words.into()) };
+        let page = if words.is_empty() {
+            app.list(What::Home(HomeSection::Recommended))
+        } else {
+            app.search(words.into())
+        };
         let check = app.check(CHECK);
         let lock = app.lock();
         // For as long as the app runs.
@@ -442,7 +446,10 @@ impl App {
         if words.contains("://") {
             if self.pages.is_empty() {
                 // Something has to be behind the video.
-                return Task::batch([self.list(What::Home), Task::done(Message::Search(words))]);
+                return Task::batch([
+                    self.list(What::Home(HomeSection::Recommended)),
+                    Task::done(Message::Search(words)),
+                ]);
             }
             return Task::perform(self.core.find(words), |found| {
                 Message::Found(found.unwrap_or_default())
@@ -513,7 +520,7 @@ impl App {
             Place::Home => {
                 self.typed.clear();
                 self.close_pages();
-                return self.list(What::Home);
+                return self.list(What::Home(HomeSection::Recommended));
             }
             _ if self.pages.last().and_then(Page::place) == Some(place) => {
                 return self.scroll(0.0);
@@ -578,7 +585,7 @@ impl App {
         let settings = library.settings();
         self.sound = Sound { volume: settings.volume, muted: settings.muted };
         self.refresh();
-        if incognito { self.list(What::Home) } else { Task::none() }
+        if incognito { self.list(What::Home(HomeSection::Recommended)) } else { Task::none() }
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -946,7 +953,7 @@ impl App {
         let Some(settings) = settings else { return Task::none() };
         self.typed.clear();
         self.close_pages();
-        let home = self.list(What::Home);
+        let home = self.list(What::Home(HomeSection::Recommended));
         self.pages.push(settings);
         home
     }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Library, Result, millis};
 use crate::Search;
+use crate::types::HomeSection;
 
 /// Of all answers together. A page of a list has about 15 kB.
 const MAX_SIZE: i64 = 20_000_000;
@@ -16,7 +17,7 @@ const MAX_SIZE: i64 = 20_000_000;
 /// user's IP address.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Question {
-    Home,
+    Home(HomeSection),
     Search(Search),
     Favourites,
     /// By ID, like the next one.
@@ -31,7 +32,7 @@ impl Question {
     fn lasts(&self) -> Duration {
         const MINUTE: Duration = Duration::from_secs(60);
         match self {
-            Self::Home => 30 * MINUTE,
+            Self::Home(_) => 30 * MINUTE,
             Self::Search(_) | Self::CreatorVideos(_) => 60 * MINUTE,
             // These are few requests, and people expect to see what they or others just did.
             Self::Favourites | Self::Comments(_) => 10 * MINUTE,

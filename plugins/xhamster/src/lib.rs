@@ -31,7 +31,7 @@ impl Plugin for XHamster {
             login_values: vec![],
             token_page: None,
             settings: Self::Settings::describe(),
-            features: Features::HOME
+            features: Features::RECOMMENDED
                 | Features::SEARCH
                 | Features::CREATORS
                 | Features::COMMENTS
@@ -67,7 +67,7 @@ impl Plugin for XHamster {
         is_id(id).then(|| Link::Video(id.into()))
     }
 
-    async fn home(cursor: Option<String>) -> Result<VideoPage> {
+    async fn home(_: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
         sections(cursor, |section, page| {
             let page = if page == 1 { String::new() } else { format!("/{page}") };
             format!("{SITE}{section}{page}")

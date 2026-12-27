@@ -13,8 +13,8 @@ use crate::plugin_log::{self, Call};
 use crate::plugin_settings::{self, SettingValues};
 use crate::stream;
 use crate::types::{
-    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, Info, Link,
-    Method, Query, RequestError, Video, VideoItem, VideoPage,
+    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, HomeSection,
+    Info, Link, Method, Query, RequestError, Video, VideoItem, VideoPage,
 };
 
 #[allow(missing_docs, unsafe_code, clippy::undocumented_unsafe_blocks)]
@@ -45,6 +45,17 @@ mod flags {
     impl<'de> Deserialize<'de> for Features {
         fn deserialize<D: Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
             Err(de::Error::custom("features are not kept"))
+        }
+    }
+}
+
+impl HomeSection {
+    /// What a site has to have for it.
+    pub fn feature(self) -> Features {
+        match self {
+            Self::Recommended => Features::RECOMMENDED,
+            Self::Popular => Features::POPULAR,
+            Self::Newest => Features::NEWEST,
         }
     }
 }
@@ -356,10 +367,14 @@ impl Plugin {
         self.code.store(self.hosts.clone(), self.settings.clone(), login, log)
     }
 
-    /// What the site shows first. `cursor` is the `next` of the page before.
-    pub async fn home(&self, cursor: Option<String>) -> Result<VideoPage, CallError> {
-        self.needs(Features::HOME)?;
-        let mut page = call!(self, call_home, cursor)?;
+    /// Lists for someone who isn't looking for anything yet. `cursor` is the `next` of the page before.
+    pub async fn home(
+        &self,
+        section: HomeSection,
+        cursor: Option<String>,
+    ) -> Result<VideoPage, CallError> {
+        self.needs(section.feature())?;
+        let mut page = call!(self, call_home, section, cursor)?;
         self.check_items(&mut page.items);
         Ok(page)
     }

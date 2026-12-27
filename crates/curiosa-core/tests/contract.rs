@@ -15,8 +15,8 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use curiosa_core::types::{
-    ChosenFilter, CreatorItem, Error, Features, Link, Query, RequestError, Sort, VideoItem,
-    VideoPage,
+    ChosenFilter, CreatorItem, Error, Features, HomeSection, Link, Query, RequestError, Sort,
+    VideoItem, VideoPage,
 };
 use curiosa_core::{CallError, Cookie, Cookies, Engine, Fetch, Plugin, Request, Response, Runtime};
 use futures_util::future::join_all;
@@ -89,7 +89,7 @@ impl Fetch for Saved {
 /// The functions that return lists of videos.
 #[derive(Clone, Copy, Debug)]
 enum List {
-    Home,
+    Home(HomeSection),
     Search,
     Creator,
     Favourites,
@@ -122,7 +122,9 @@ impl Site {
 
     fn lists(&self) -> impl Iterator<Item = List> {
         let lists = [
-            (List::Home, Features::HOME),
+            (List::Home(HomeSection::Recommended), Features::RECOMMENDED),
+            (List::Home(HomeSection::Popular), Features::POPULAR),
+            (List::Home(HomeSection::Newest), Features::NEWEST),
             (List::Search, Features::SEARCH),
             (List::Creator, Features::CREATORS),
             (List::Favourites, Features::FAVOURITES),
@@ -134,7 +136,7 @@ impl Site {
 
     async fn list(&self, list: List, cursor: Option<String>) -> Result<VideoPage, CallError> {
         match list {
-            List::Home => self.plugin.home(cursor).await,
+            List::Home(section) => self.plugin.home(section, cursor).await,
             List::Search => self.plugin.search(query("a"), cursor).await,
             List::Creator => self.plugin.creator_videos(self.creator.0.clone(), cursor).await,
             List::Favourites => self.with_login("1").favourites(cursor).await,
@@ -183,7 +185,7 @@ impl Site {
         let mut results = vec![("video", plugin.video(video.clone()).await.map(drop))];
         for list in self.lists() {
             let name = match list {
-                List::Home => "home",
+                List::Home(_) => "home",
                 List::Search => "search",
                 List::Creator => "creator_videos",
                 // Below, with the rest of the account.

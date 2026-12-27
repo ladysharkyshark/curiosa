@@ -39,7 +39,9 @@ interface types {
     }
 
     flags features {
-        home, search, creators, comments,
+        /// Which sections `home` has.
+        recommended, popular, newest,
+        search, creators, comments,
         min-duration, max-duration, uploaded-after, min-height,
         /// Someone can log in. The next four only work then.
         account, favourites, subscriptions, new-videos, watch-history,
@@ -87,6 +89,15 @@ interface types {
         /// Such as `https://example.com` or `https://192.0.2.1:8443`, without a path or a slash at the
         /// end.
         server(string),
+    }
+    /// The lists on the app's first page.
+    enum home-section {
+        /// What the site picks, for whoever is logged in if it can.
+        recommended,
+        /// What many people watch at the moment, such as today or this week.
+        popular,
+        /// The newest videos of the whole site, not only of subscriptions.
+        newest,
     }
     enum sort { relevance, newest, most-viewed, top-rated, longest }
 
@@ -282,14 +293,17 @@ interface host {
 
 interface site {
     use types.{
-        info, query, video-page, video, creator, creator-page, comment-page, link, account, error
+        info, home-section, query, video-page, video, creator, creator-page, comment-page, link,
+        account, error
     };
     /// Has to work without network.
     get-info: func() -> info;
     /// Recognises a pasted address.
     parse-url: func(url: string) -> option<link>;
-    /// What the site shows first. A cursor is the `next` of the page before.
-    home: async func(cursor: option<string>) -> result<video-page, error>;
+    /// Lists for someone who isn't looking for anything yet. If the site is split into sections, such as
+    /// one for gay videos, mix them evenly. `login-required` if there is nothing without an account. A
+    /// cursor is the `next` of the page before.
+    home: async func(section: home-section, cursor: option<string>) -> result<video-page, error>;
     /// Covers the whole site, also if the site splits it into sections.
     search: async func(query: query, cursor: option<string>) -> result<video-page, error>;
     get-video: async func(id: string) -> result<video, error>;

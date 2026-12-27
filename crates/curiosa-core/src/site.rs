@@ -4,8 +4,8 @@ use std::sync::Arc;
 use crate::plugin::site_address;
 use crate::plugin_settings::SettingValues;
 use crate::types::{
-    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, Info, Link,
-    Query, RequestError, Video, VideoItem, VideoPage,
+    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, HomeSection,
+    Info, Link, Query, RequestError, Video, VideoItem, VideoPage,
 };
 use crate::{CallError, Cookies, Plugin, Response};
 
@@ -59,9 +59,9 @@ pub trait Site: Send + Sync {
         Box::pin(async { Ok(None) })
     }
 
-    /// What the site shows first. `cursor` is the `next` of the page before.
-    fn home(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
-        unsupported(cursor)
+    /// Lists for someone who isn't looking for anything yet. `cursor` is the `next` of the page before.
+    fn home(&self, section: HomeSection, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        unsupported((section, cursor))
     }
 
     /// Searches the whole site.
@@ -187,8 +187,8 @@ impl Site for Plugin {
         Box::pin(self.parse_url(url))
     }
 
-    fn home(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
-        Box::pin(self.home(cursor))
+    fn home(&self, section: HomeSection, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(self.home(section, cursor))
     }
 
     fn search(&self, query: Query, cursor: Option<String>) -> Answer<'_, VideoPage> {

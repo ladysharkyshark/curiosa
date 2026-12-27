@@ -19,7 +19,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::time::{Duration, Instant};
 
-use curiosa_core::types::{Features, Header, RequestError, VideoPage};
+use curiosa_core::types::{Features, Header, HomeSection, RequestError, VideoPage};
 use curiosa_core::{
     Browser, Core, Fetch, Library, Request, Response, Runtime, Search, What, installed_browsers,
 };
@@ -253,12 +253,21 @@ async fn main() -> Result<()> {
         )
         .await?;
     }
-    for what in [What::Home, What::Search(Search { words: "massage".into(), ..Search::default() })]
-    {
+    let search = Search { words: "massage".into(), ..Search::default() };
+    for what in [
+        What::Home(HomeSection::Recommended),
+        What::Home(HomeSection::Popular),
+        What::Home(HomeSection::Newest),
+        What::Search(search),
+    ] {
         let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
-        let name = if what == What::Home { "home" } else { "search" };
-        let request = request.ok_or("no feed")?;
-        slow.step(name, || core.page(&what, request.clone()), videos).await?;
+        let name = match &what {
+            What::Home(section) => format!("{section:?}"),
+            _ => "search".into(),
+        };
+        // Not every site has every list.
+        let Some(request) = request else { continue };
+        slow.step(&name, || core.page(&what, request.clone()), videos).await?;
     }
     Ok(())
 }
