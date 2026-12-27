@@ -89,7 +89,8 @@ fn video(item: &Value) -> Option<VideoItem> {
     let (_, id) = item["pageURL"].as_str()?.split_once("/videos/")?;
     let id = id.split(['?', '#']).next().filter(|id| is_id(id))?;
     Some(VideoItem {
-        thumbnail: text(&item["thumbURL"]),
+        // Some new videos only have the larger one.
+        thumbnail: text(&item["thumbURL"]).or_else(|| text(&item["imageURL"])),
         // This one is H.264, and the other AV1.
         preview: text(&item["trailerFallbackUrl"]).or_else(|| text(&item["trailerURL"])),
         duration: number(&item["duration"]),

@@ -80,6 +80,12 @@ a browser. Requests without a login start without any.
 - So `checks.rs` reads `/subscriptions` first, up to 3 pages, until it finds a video that it knows. The
   creators in it get a check of their own only once a week, one in a minute. After a refusal, it asks for
   no creators for 1 to 24 hours. What someone opens by hand still goes out.
+- The start page's lists are `/video?o=ht` ("Hottest") for popular, and `/video?o=cm` for new, and both
+  with `/gay` in front. `o=mv` has the most viewed of all time.
+- For recommendations, the plugin reads the front page, whose list `#singleFeedSection` goes on with
+  `/video?page=2`, and `/gayporn`, which is built the same. There is also `/recommended`, but it isn't
+  known what fills its list, and an account can hide it. Several addresses under it change the account, so
+  don't open them.
 - With all of that, one slow run on the real site with a login on 2026-12-27 was not refused: the list of
   new videos, the page of a creator and a video. It was too short to say what happens with more requests.
 
@@ -88,10 +94,16 @@ a browser. Requests without a login start without any.
 - The addresses of videos are scrambled. The constants come from yt-dlp and change now and then. If all
   videos fail at once, look there first.
 - MP4 files redirect to servers under `ahcdn.com`.
-- With a login, home, search and creator pages only show the section that the account uses. So the plugin
-  asks for them without it.
-- Lists that are loaded with a login say which videos the account watched (`isWatched`). Home, search and
-  creators are loaded without it. So the app reads `/my/watch-history` (48 on a page) once, then only up to
+- With a login, an address without a section, such as `/newest`, redirects to the section that was opened
+  last. So the plugin asks for search, creators, popular (`/best/weekly`) and new (`/newest`) without a
+  login.
+- `/?straight=`, `/gay` and `/shemale` open their section with any login, and switch the account to it, as
+  the site's own menu does. The owner is fine with that. The front pages with a login are the
+  recommendations: they stay much the same from one load to the next, and share nothing with those without
+  a login, which are new each time. The plugin loads one after another, because the account has only one
+  section at a time.
+- Lists that are loaded with a login say which videos the account watched (`isWatched`), but most are
+  loaded without it. So the app reads `/my/watch-history` (48 on a page) once, then only up to
   what it knows, at most twice a day and when someone opens the subscriptions. It keeps the IDs for the
   marks.
 - Uploaders can be `creators`, `pornstars`, `channels` or ordinary `users`. The page of a user can be for

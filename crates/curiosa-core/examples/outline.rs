@@ -22,6 +22,9 @@
 //! - `has TEXT` says whether the page contains this text.
 //! - `known key.key NAME` says how many items of a list in the JSON were in the same list the last times
 //!   that this step ran, by their value `NAME`, such as `id`. It shows whether a list is personal.
+//! - `scripts` lists the script files of the page, and `script NAME TEXT` shows where the one with this
+//!   name uses this text. Everyone gets the same scripts, so they aren't masked.
+//! - `ajax` asks for pages like a script does from here on.
 //! - `is key.key TEXT` says whether this is the text in the JSON.
 //!
 //! Only tags, classes and keys are printed. Texts, numbers, names and the values of cookies are not,
@@ -128,6 +131,8 @@ struct Site {
     login: Vec<Cookie>,
     cookies: Cookies,
     pause: Duration,
+    /// Whether to ask like a script does.
+    ajax: bool,
     /// Lists from the step `known`.
     known: Vec<HashSet<String>>,
 }
@@ -138,10 +143,15 @@ impl Site {
         for _ in 0..5 {
             tokio::time::sleep(self.pause).await;
             let accept = Header { name: "accept-language".into(), value: "en-US,en;q=0.9".into() };
+            let mut headers = vec![accept];
+            if self.ajax {
+                let value = "XMLHttpRequest".into();
+                headers.push(Header { name: "x-requested-with".into(), value });
+            }
             let request = Request {
                 method: Method::Get,
                 url: format!("{}{path}", self.address).parse()?,
-                headers: vec![accept],
+                headers,
                 body: vec![],
                 cookies: self.cookies.clone(),
             };
@@ -221,6 +231,18 @@ fn show_html(page: &str, selector: &str) -> Result<Vec<String>> {
     Ok(lines)
 }
 
+/// The names and addresses of a page's script files.
+fn script_files(page: &str) -> Vec<(String, String)> {
+    let html = Html::parse_document(page);
+    let selector = Selector::parse("script[src]").expect("a selector");
+    let files = html.select(&selector).filter_map(|script| {
+        let url = script.attr("src")?;
+        let name = url.split(['?', '#']).next()?.rsplit('/').next()?;
+        Some((name.to_owned(), url.to_owned()))
+    });
+    files.collect()
+}
+
 async fn step(site: &mut Site, page: &mut String, step: &str) -> Result<()> {
     let (command, rest) = step.split_once(' ').unwrap_or((step, ""));
     let mut lines = Vec::new();
@@ -275,6 +297,30 @@ async fn step(site: &mut Site, page: &mut String, step: &str) -> Result<()> {
             }
             site.known.push(items);
         }
+        "ajax" => site.ajax = true,
+        "scripts" => lines.extend(script_files(page).into_iter().map(|(name, _)| name)),
+        "script" => {
+            let (name, text) = rest.split_once(' ').ok_or("which script and text?")?;
+            let mut files = script_files(page).into_iter();
+            let (_, url) = files.find(|(file, _)| file == name).ok_or("no such script")?;
+            let url = url::Url::parse(&site.address)?.join(&url)?;
+            let request = Request {
+                method: Method::Get,
+                url,
+                headers: vec![],
+                body: vec![],
+                // Not the login.
+                cookies: Cookies::default(),
+            };
+            let response = site.http.fetch(request).await.map_err(|error| format!("{error:?}"))?;
+            let script = response.body.read(16 << 20).await.map_err(|e| format!("{e:?}"))?;
+            let script = String::from_utf8_lossy(&script);
+            for (at, _) in script.match_indices(text).take(8) {
+                let start = script.floor_char_boundary(at.saturating_sub(400));
+                let end = script.ceil_char_boundary((at + 800).min(script.len()));
+                lines.push(format!("… {} …", &script[start..end]));
+            }
+        }
         "css" => lines = show_html(page, rest).unwrap_or_else(|error| vec![error.to_string()]),
         _ => {
             let mut path = match command.strip_prefix('@') {
@@ -327,8 +373,15 @@ async fn main() -> Result<()> {
     let (login, engine) = found.ok_or("no browser has cookies for this site")?;
     let cookies = Cookies::of(&login, engine);
     let http = Browser::new()?;
-    let mut site =
-        Site { http, address, login, cookies, pause: Duration::from_secs(5), known: vec![] };
+    let mut site = Site {
+        http,
+        address,
+        login,
+        cookies,
+        pause: Duration::from_secs(5),
+        ajax: false,
+        known: vec![],
+    };
     let mut page = String::new();
     if steps.is_empty() {
         for one in std::io::stdin().lines() {

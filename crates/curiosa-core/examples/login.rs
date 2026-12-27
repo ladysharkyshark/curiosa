@@ -1,11 +1,15 @@
 //! Tries what the plugins do with someone's login, on the real sites.
 //!
 //! ```sh
-//! cargo run -p curiosa-core --example login -- FOLDER_WITH_PLUGINS SITE [seconds] [loads]
+//! cargo run -p curiosa-core --example login -- FOLDER_WITH_PLUGINS SITE [seconds] [loads] [home]
 //! ```
 //!
 //! It waits that many seconds between two loads, 5 unless told otherwise, and stops after so many of
 //! them, 40 unless told otherwise. It also stops for good when the site refuses one.
+//!
+//! With `home`, it only tries the lists of the first page, up to two pages each, and the watch history.
+//!
+//! `RUST_LOG=curiosa=debug` shows more.
 //!
 //! It copies the login of the first browser that has one for the site, and only reads. The copy is
 //! gone when it ends. It prints no names, titles, addresses or numbers, only what works.
@@ -138,16 +142,52 @@ fn videos(page: &VideoPage) -> String {
         return format!("empty, more: {}", page.next.is_some());
     }
     format!(
-        "videos, with pictures: {}, lengths: {}, creators: {}, more: {}",
+        "videos, with pictures: {}, lengths: {}, creators: {}, watched: {}, more: {}",
         part(items, |item| item.thumbnail.is_some()),
         part(items, |item| item.duration.is_some()),
         part(items, |item| item.creator.is_some()),
+        part(items, |item| item.watched.is_some()),
         page.next.is_some()
     )
 }
 
+async fn home(core: &Core, id: &str, slow: &Slow) -> Result<()> {
+    use HomeSection::{Newest, Popular, Recommended};
+    for section in [Recommended, Popular, Newest] {
+        let what = What::Home(section);
+        let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
+        let Some(mut request) = request else { continue };
+        let mut seen = HashSet::new();
+        // The popular ones have pages like the newest.
+        for page in 1..=if section == Popular { 1 } else { 2 } {
+            // An address can do something each time, such as switching the section of the account.
+            slow.saved.lock().await.clear();
+            let name = format!("{section:?}, page {page}");
+            let call = || {
+                // It would keep the answer without the pages that came too soon.
+                core.ask_again(&what);
+                core.page(&what, request.clone())
+            };
+            let found = slow.step(&name, call, videos).await?;
+            let known = part(&found.items, |item| seen.contains(&item.id));
+            println!("  on the page before: {known}");
+            seen.extend(found.items.into_iter().map(|item| item.id));
+            request.cursor = found.next;
+            if request.cursor.is_none() {
+                break;
+            }
+        }
+    }
+    let site = core.site(id).ok_or("no such plugin")?;
+    if site.info().features.contains(Features::WATCH_HISTORY) {
+        slow.step("watch history", || core.watch_history(id, None), videos).await?;
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    env_logger::init();
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [folder, id, more @ ..] = &*args else { return Err("which folder and site?".into()) };
     let number = |index: usize, other| more.get(index).map_or(Ok(other), |text| text.parse());
@@ -181,6 +221,9 @@ async fn main() -> Result<()> {
     }
     if !core.is_logged_in(id) {
         return Err("no login".into());
+    }
+    if more.get(2).is_some_and(|what| what == "home") {
+        return home(&core, id, &slow).await;
     }
     // First, because PornHub refused creators while other pages still worked.
     if has(Features::NEW_VIDEOS) {
@@ -267,7 +310,11 @@ async fn main() -> Result<()> {
         };
         // Not every site has every list.
         let Some(request) = request else { continue };
-        slow.step(&name, || core.page(&what, request.clone()), videos).await?;
+        let call = || {
+            core.ask_again(&what);
+            core.page(&what, request.clone())
+        };
+        slow.step(&name, call, videos).await?;
     }
     Ok(())
 }

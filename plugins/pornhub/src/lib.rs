@@ -30,6 +30,8 @@ impl Plugin for PornHub {
             token_page: None,
             settings: Self::Settings::describe(),
             features: Features::RECOMMENDED
+                | Features::POPULAR
+                | Features::NEWEST
                 | Features::SEARCH
                 | Features::CREATORS
                 | Features::COMMENTS
@@ -65,9 +67,23 @@ impl Plugin for PornHub {
         is_id(id).then(|| Link::Video(id.into()))
     }
 
-    async fn home(_: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
+    async fn home(section: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
         let page = page_number(cursor)?;
-        let list = |section| list(format!("{SITE}{section}/video?page={page}"), "#videoCategory");
+        let sort = match section {
+            // The site's own list of recommendations stays empty for someone who turned them off, or has
+            // no account. The front page always has something, and goes on with this list too.
+            HomeSection::Recommended if page == 1 => {
+                let list =
+                    |path| list(format!("{SITE}{path}"), "#singleFeedSection, #videoCategory");
+                return both(list("/"), list("/gayporn"), page).await;
+            }
+            HomeSection::Recommended => "",
+            // The menu calls it "Hottest". Most viewed are the same videos for years.
+            HomeSection::Popular => "o=ht&",
+            HomeSection::Newest => "o=cm&",
+        };
+        let list =
+            |section| list(format!("{SITE}{section}/video?{sort}page={page}"), "#videoCategory");
         both(list(""), list("/gay"), page).await
     }
 

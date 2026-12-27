@@ -1260,6 +1260,7 @@ dependencies = [
  "broadcast-core",
  "bytes",
  "cookie-scoop",
+ "env_logger",
  "futures-util",
  "isobmff",
  "log",

@@ -224,6 +224,11 @@ impl Core {
         self.call_logged_in(site, |site| async move { site.new_videos(cursor).await })
     }
 
+    /// The videos that someone watched on the site, the last one first.
+    pub fn watch_history(&self, site: &str, cursor: Option<String>) -> Answer<'static, VideoPage> {
+        self.call_logged_in(site, |site| async move { site.watch_history(cursor).await })
+    }
+
     /// Follows everyone in the library that someone follows on a site. This can take a while, and only
     /// fails if nothing at all can be copied.
     pub fn copy_subscriptions(&self, site: &str) -> Answer<'static, Copied, LoginError> {

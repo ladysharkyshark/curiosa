@@ -32,6 +32,8 @@ impl Plugin for XHamster {
             token_page: None,
             settings: Self::Settings::describe(),
             features: Features::RECOMMENDED
+                | Features::POPULAR
+                | Features::NEWEST
                 | Features::SEARCH
                 | Features::CREATORS
                 | Features::COMMENTS
@@ -67,10 +69,18 @@ impl Plugin for XHamster {
         is_id(id).then(|| Link::Video(id.into()))
     }
 
-    async fn home(_: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
+    async fn home(section: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
+        if section == HomeSection::Recommended && logged_in() {
+            return front_pages(cursor).await;
+        }
+        let list = match section {
+            HomeSection::Recommended => "",
+            HomeSection::Popular => "/best/weekly",
+            HomeSection::Newest => "/newest",
+        };
         sections(cursor, |section, page| {
             let page = if page == 1 { String::new() } else { format!("/{page}") };
-            format!("{SITE}{section}{page}")
+            format!("{SITE}{section}{list}{page}")
         })
         .await
     }
@@ -139,8 +149,8 @@ fn is_id(text: &str) -> bool {
 /// The site's sections: straight, gay and trans. We show them in turn. One search can cover all of
 /// them, but then the straight one hides the others.
 ///
-/// We ask for them without a login. With one, the site redirects to the section that the account
-/// uses, so another one would be missing. Asking for the others could also change the account's.
+/// We mostly ask for them without a login. With one, the site redirects to the section that the account
+/// uses, so another one would be missing. See [`front_pages`].
 const SECTIONS: [&str; 3] = ["", "/gay", "/shemale"];
 
 /// The page, and the sections that still have one. As a cursor, such as `2:0,2`.
@@ -160,8 +170,47 @@ async fn sections(cursor: Option<String>, url: impl Fn(&str, u32) -> String) -> 
         let url = url(SECTIONS[*section], number);
         async move { list::page(&read(Request::get(url).without_login()).await?) }
     });
+    mix(number, sections.iter().copied().zip(join_all(pages).await))
+}
+
+/// The front pages, which are different for someone who is logged in.
+///
+/// Each address with a section switches the account to it, and those without one lead there. The site's
+/// own menu does the same. So this loads one after another, and the straight one first says so.
+async fn front_pages(cursor: Option<String>) -> Result<VideoPage> {
+    let (number, sections) = read_cursor(cursor.as_deref()).ok_or(Error::NotFound)?;
+    let mut pages = Vec::new();
+    let mut failed = None;
+    for section in sections {
+        let page = match &failed {
+            None => front_page(SECTIONS[section], number).await,
+            // The site may have had enough.
+            Some(error) => Err(Error::clone(error)),
+        };
+        failed = page.as_ref().err().cloned();
+        pages.push((section, page));
+    }
+    mix(number, pages)
+}
+
+async fn front_page(section: &str, number: u32) -> Result<(Vec<VideoItem>, bool)> {
+    if section.is_empty() {
+        let first = page(&format!("{SITE}/?straight=")).await?;
+        if number == 1 {
+            return list::page(&first);
+        }
+    }
+    let number = if number == 1 { String::new() } else { format!("/{number}") };
+    list::page(&page(&format!("{SITE}{section}{number}")).await?)
+}
+
+/// Shows sections in turn: one video of each, and so on.
+fn mix(
+    number: u32,
+    pages: impl IntoIterator<Item = (usize, Result<(Vec<VideoItem>, bool)>)>,
+) -> Result<VideoPage> {
     let (mut lists, mut more, mut failed) = (Vec::new(), Vec::new(), None);
-    for (section, page) in sections.iter().zip(join_all(pages).await) {
+    for (section, page) in pages {
         match page {
             Ok((items, has_more)) => {
                 lists.push(items);
@@ -171,6 +220,8 @@ async fn sections(cursor: Option<String>, url: impl Fn(&str, u32) -> String) -> 
             }
             Err(error) => {
                 log::warn!("section {section} is missing: {error:?}");
+                // It can work again for the next page.
+                more.push(section.to_string());
                 failed.get_or_insert(error);
             }
         }
