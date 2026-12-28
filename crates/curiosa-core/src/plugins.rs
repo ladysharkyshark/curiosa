@@ -226,6 +226,8 @@ pub struct Setup {
     pub installed: Option<PathBuf>,
     /// Codecs that this device has no fast decoder for. Streams with others come first.
     pub slow_codecs: Vec<Codec>,
+    /// How to run plugins, if not in the usual way. For example, it can keep compiled ones on the disk.
+    pub wasmtime: Option<wasmtime::Config>,
     /// For tests: the key of our own plugins, instead of [`OWN_KEY`](crate::OWN_KEY).
     pub key: Option<String>,
     /// For tests: answers all requests, instead of a [`Browser`](crate::Browser).
@@ -385,7 +387,7 @@ impl Loaded {
         fetch: Arc<dyn Fetch>,
         library: &Library,
     ) -> Self {
-        let Setup { bundled, own, installed, key, fetch: _, sites, slow_codecs: _ } = setup;
+        let Setup { bundled, own, installed, key, sites, .. } = setup;
         let host = Host { runtime, fetch, folder: installed };
         let mut loaded = Self::only(sites);
         loaded.key = key;

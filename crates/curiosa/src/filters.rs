@@ -1,17 +1,16 @@
 //! The choices below a search: sorting, length, and so on.
 
 use std::fmt;
-use std::time::Duration;
 
+use curiosa_core::search::{AGES, HEIGHTS, LENGTHS, SORTS};
 use curiosa_core::types::Sort;
 use curiosa_core::{Criterion, Search};
 use iced::widget::{button, column, container, pick_list, row, text};
 use iced::{Center, Fill, padding};
 
 use crate::card::Names;
-use crate::{Element, Message, look};
+use crate::{Element, Message, list, look, words};
 
-const DAY: u64 = 24 * 60 * 60;
 const SPACING: f32 = 4.0;
 
 /// Something to choose, with its words.
@@ -47,51 +46,24 @@ pub fn view<'a>(
     let only = site.cloned();
     let filter = move |search| Message::Filter(search, only.clone());
 
-    let sorts = choices([
-        (Sort::Relevance, "Relevance"),
-        (Sort::Newest, "Newest"),
-        (Sort::MostViewed, "Most viewed"),
-        (Sort::TopRated, "Top rated"),
-        (Sort::Longest, "Longest"),
-    ]);
-    let sort = field("Sort by", sorts, search.sort.unwrap_or(Sort::Relevance), {
+    let sort = field("Sort by", choices(SORTS), search.sort.unwrap_or(Sort::Relevance), {
         let filter = filter.clone();
         move |sort| {
             let sort = Some(sort).filter(|sort| *sort != Sort::Relevance);
             filter(Search { sort, ..search.clone() })
         }
     });
-    let lengths = choices([
-        ((None, None), "Any"),
-        ((None, Some(10 * 60)), "Up to 10 minutes"),
-        ((Some(10 * 60), Some(40 * 60)), "10 to 40 minutes"),
-        ((Some(40 * 60), None), "Over 40 minutes"),
-    ]);
-    let length = field("Length", lengths, (search.min_duration, search.max_duration), {
+    let length = field("Length", choices(LENGTHS), (search.min_duration, search.max_duration), {
         let filter = filter.clone();
         move |(min_duration, max_duration)| {
             filter(Search { min_duration, max_duration, ..search.clone() })
         }
     });
-    let days = |days| Some(Duration::from_secs(days * DAY));
-    let ages = choices([
-        (None, "Any time"),
-        (days(1), "Today"),
-        (days(7), "This week"),
-        (days(30), "This month"),
-        (days(365), "This year"),
-    ]);
-    let uploaded = field("Uploaded", ages, search.uploaded_within, {
+    let uploaded = field("Uploaded", choices(AGES), search.uploaded_within, {
         let filter = filter.clone();
         move |uploaded_within| filter(Search { uploaded_within, ..search.clone() })
     });
-    let heights = choices([
-        (None, "Any"),
-        (Some(720), "720p and up"),
-        (Some(1080), "1080p and up"),
-        (Some(2160), "2160p and up"),
-    ]);
-    let quality = field("Quality", heights, search.min_height, {
+    let quality = field("Quality", choices(HEIGHTS), search.min_height, {
         move |min_height| filter(Search { min_height, ..search.clone() })
     });
     let mut sites: Vec<_> = names
@@ -109,20 +81,12 @@ pub fn view<'a>(
     let fields = fields.map(|field| container(field).width(one).into());
     let fields = row(fields).spacing(SPACING).wrap().vertical_spacing(SPACING);
 
-    let any = missing.iter().any(|(_, criteria)| !criteria.is_empty());
-    let notes =
-        missing.iter().filter(|(_, criteria)| !criteria.is_empty()).map(|(site, criteria)| {
-            let what = criteria.iter().map(|criterion| match criterion {
-                Criterion::Sort => "sort like this",
-                Criterion::Duration => "filter by length",
-                Criterion::Uploaded => "filter by upload date",
-                Criterion::Height => "filter by quality",
-            });
-            let what = what.collect::<Vec<_>>().join(" or ");
-            text(format!("{} can't {what}.", names.get(*site).map_or(*site, String::as_str)))
-                .font(look::BOLD)
-                .into()
-        });
+    let mut notes = missing
+        .iter()
+        .filter_map(|(site, criteria)| words::missing(list::name(names, site), criteria))
+        .map(|words| text(words).font(look::BOLD).into())
+        .peekable();
+    let any = notes.peek().is_some();
     let notes = column(notes).width(Fill);
     let clear = active(search, site).then(|| {
         let clear = Message::Filter(Search::new(&*search.words), None);

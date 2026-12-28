@@ -1427,6 +1427,7 @@ dependencies = [
  "env_logger",
  "futures-util",
  "isobmff",
+ "jiff",
  "log",
  "minisign",
  "minisign-verify",

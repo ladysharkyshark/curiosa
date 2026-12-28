@@ -1,11 +1,13 @@
 //! Words that only this app needs. The others are in the core.
 
 use curiosa_core::types::Timestamp;
+use curiosa_core::words::{self, PlayProblem};
 
 pub use curiosa_core::words::{
-    HIDDEN_AI_CREATOR, HIDDEN_AI_VIDEO, NO_RECOMMENDATIONS, about, ago, blocked, copied, count,
-    download, error, hidden_ai, length, not_checked, recommends_with_login, repo_error,
-    setting_error, site_break, split, time,
+    HIDDEN_AI_CREATOR, HIDDEN_AI_VIDEO, NO_COMMENTS, NO_RECOMMENDATIONS, about, ago, blocked,
+    comment, copied, count, day, download, error, feed_end, hidden_ai, length, missing,
+    no_comments, not_checked, recommends_with_login, replies, repo_error, setting_error,
+    site_break, split, time, watched,
 };
 use curiosa_video::ErrorKind;
 
@@ -21,13 +23,11 @@ pub fn playback(error: &curiosa_video::Error) -> String {
         ErrorKind::MissingPlugin => "A part of GStreamer is missing. Start Curiosa with `nix run`.",
         ErrorKind::NotWayland => "Videos only work on Wayland.",
         ErrorKind::Display => "The compositor can't show the video.",
-        ErrorKind::NotFound | ErrorKind::Forbidden => {
-            "The site didn't send the video. Its address may have expired, so try again."
-        }
-        ErrorKind::Read => "The connection to the video broke.",
-        ErrorKind::Unsupported => "There is no decoder for this video. Try another quality.",
-        ErrorKind::Decode => "The video is damaged. Try another quality.",
-        _ => "The video stopped because of a problem.",
+        ErrorKind::NotFound | ErrorKind::Forbidden => words::playback(PlayProblem::Refused),
+        ErrorKind::Read => words::playback(PlayProblem::Connection),
+        ErrorKind::Unsupported => words::playback(PlayProblem::Unsupported),
+        ErrorKind::Decode => words::playback(PlayProblem::Damaged),
+        _ => words::playback(PlayProblem::Other),
     };
     format!("{what}\n({error})")
 }

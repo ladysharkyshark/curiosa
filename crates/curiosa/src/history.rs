@@ -1,15 +1,11 @@
 //! The page with everything that was watched.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use curiosa_core::types::Timestamp;
 use curiosa_core::{Cursor, HidingList, Library, Progress, SiteVideo, Watched};
 use iced::widget::{column, container, row, sensor, space, text, text_input};
 use iced::{Center, Fill, padding};
-use jiff::ZonedDateTime;
-use jiff::civil::Date;
-use jiff::tz::TimeZone;
 
 use crate::card::{self, Names};
 use crate::look::{self, Icon};
@@ -136,13 +132,11 @@ impl History {
             .style(look::field);
         let field = look::with_icon(Icon::Search, field);
 
-        let today = ZonedDateTime::now().date();
         let mut before = None;
         let rows = self.rows.iter().flat_map(|row| {
-            let day = day(row.at);
-            let title = (before != Some(day)).then(|| {
-                container(look::heading(day_words(day, today), 22.0)).padding(padding::top(18))
-            });
+            let day = words::day(row.at);
+            let title = (before.as_ref() != Some(&day))
+                .then(|| container(look::heading(day.clone(), 22.0)).padding(padding::top(18)));
             before = Some(day);
             title.map(Element::from).into_iter().chain([row.view(names, pictures)])
         });
@@ -174,57 +168,11 @@ impl History {
 impl Row {
     fn view<'a>(&'a self, names: &'a Names, pictures: &'a Pictures) -> Element<'a> {
         let item = &self.card.item;
-        let length = item.duration.map(|seconds| Duration::from_secs(u64::from(seconds)));
-        let position = self.progress.position;
-        let (part, state) = match length {
-            _ if self.progress.finished => (1.0, "Watched".into()),
-            Some(length) => (
-                position.as_secs_f32() / length.as_secs_f32().max(1.0),
-                format!("{} of {}", words::time(position), words::time(length)),
-            ),
-            None => (0.0, words::time(position)),
-        };
+        let (part, state) = words::watched(item, &self.progress);
         let bar = container(look::progress(part)).max_width(300).padding(padding::top(6));
         let video = card::line(&self.card, self.gone, Some(bar.into()), names, pictures);
         let remove = Message::Remove(self.card.site.clone(), item.id.clone());
         let remove = look::words_button("Remove").on_press(crate::Message::History(remove));
         row![video, text(state), remove].spacing(16).align_y(Center).into()
-    }
-}
-
-fn day(at: Timestamp) -> Date {
-    let at = i64::try_from(at).ok().and_then(|at| jiff::Timestamp::from_second(at).ok());
-    at.unwrap_or_default().to_zoned_datetime(TimeZone::system()).date()
-}
-
-/// How one would call a day.
-fn day_words(day: Date, today: Date) -> String {
-    let age = day.until(today).map_or(0, |span| span.get_days());
-    match age {
-        ..=0 => "Today".into(),
-        1 => "Yesterday".into(),
-        2..=6 => day.strftime("%A").to_string(),
-        _ if day.year() == today.year() => day.strftime("%-d %B").to_string(),
-        _ => day.strftime("%-d %B %Y").to_string(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use jiff::civil::date;
-
-    use super::*;
-
-    #[test]
-    fn days_have_names() {
-        let today = date(2026, 12, 26);
-        let words = |year, month, day| day_words(date(year, month, day), today);
-        assert_eq!(words(2026, 12, 26), "Today");
-        // The clock was wrong.
-        assert_eq!(words(2026, 12, 27), "Today");
-        assert_eq!(words(2026, 12, 25), "Yesterday");
-        assert_eq!(words(2026, 12, 24), "Thursday");
-        assert_eq!(words(2026, 12, 19), "19 December");
-        assert_eq!(words(2025, 12, 26), "26 December 2025");
     }
 }
