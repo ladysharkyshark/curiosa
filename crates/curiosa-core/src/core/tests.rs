@@ -151,21 +151,24 @@ fn core() -> (Core, Arc<Fake>) {
     core_with(fake_info())
 }
 
-/// A site with this feature, and someone who is logged in.
-async fn logged_in(feature: Features) -> (Core, Arc<LoggedIn>) {
-    let features = Features::CREATORS | Features::ACCOUNT | feature;
-    let info = Info { features, site_hosts: vec!["example.com".into()], ..fake_info() };
-    let site = Arc::new(LoggedIn(fake(info)));
-    let core = Core::with_sites(vec![Arc::new(site.clone())], Library::in_memory().unwrap());
-    let cookie = Cookie {
+fn cookie() -> Cookie {
+    Cookie {
         name: "a".into(),
         value: "1".into(),
         domain: "example.com".into(),
         host_only: false,
         path: "/".into(),
         expires: None,
-    };
-    core.log_in("fake", vec![cookie], Engine::Firefox).await.unwrap();
+    }
+}
+
+/// A site with this feature, and someone who is logged in.
+async fn logged_in(feature: Features) -> (Core, Arc<LoggedIn>) {
+    let features = Features::CREATORS | Features::ACCOUNT | feature;
+    let info = Info { features, site_hosts: vec!["example.com".into()], ..fake_info() };
+    let site = Arc::new(LoggedIn(fake(info)));
+    let core = Core::with_sites(vec![Arc::new(site.clone())], Library::in_memory().unwrap());
+    core.log_in("fake", vec![cookie()], Engine::Firefox).await.unwrap();
     (core, site)
 }
 
@@ -376,6 +379,48 @@ async fn keeps_pictures_and_renews_their_addresses() {
     assert_eq!(core.thumbnail(&video).await.unwrap(), b"picture");
     library.clear_history().unwrap();
     assert_eq!(core.thumbnail(&video).await, Err(RequestError::TimedOut));
+}
+
+/// A site that must not be asked for a video with someone's login.
+struct Watching {
+    fake: Fake,
+    login: bool,
+}
+
+impl Site for Watching {
+    fn info(&self) -> &Info {
+        &self.fake.info
+    }
+
+    fn logged_in(&self, _: Cookies) -> Option<Arc<dyn Site>> {
+        Some(Arc::new(Self { fake: fake(self.fake.info.clone()), login: true }))
+    }
+
+    fn account(&self) -> Answer<'_, Account> {
+        Box::pin(async { Ok(Account { name: "Ann".into(), premium: false }) })
+    }
+
+    fn video(&self, id: String) -> Answer<'_, Video> {
+        assert!(!self.login, "the site could count it as watched");
+        self.fake.video(id)
+    }
+
+    fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
+        self.fake.image(url)
+    }
+}
+
+#[tokio::test]
+async fn renews_pictures_without_the_login() {
+    let info =
+        Info { features: Features::ACCOUNT, site_hosts: vec!["example.com".into()], ..fake_info() };
+    let site = Arc::new(Watching { fake: fake(info), login: false });
+    let core = Core::with_sites(vec![site], Library::in_memory().unwrap());
+    core.log_in("fake", vec![cookie()], Engine::Firefox).await.unwrap();
+    let mut video = SiteVideo { site: "fake".into(), item: item("1") };
+    video.item.thumbnail = Some("expired".into());
+    core.library().open_video(&video).unwrap();
+    assert_eq!(core.thumbnail(&video).await.unwrap(), b"picture");
 }
 
 #[tokio::test]

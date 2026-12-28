@@ -34,6 +34,8 @@ pub(crate) struct Inner {
     pub(crate) sends: Sends,
     /// Those of the sites that someone is logged in to, by ID.
     pub(crate) cookies: Mutex<HashMap<String, Cookies>>,
+    /// While a site is asked for the new address of a picture.
+    looking_up: tokio::sync::Mutex<()>,
 }
 
 /// Why nothing can work.
@@ -74,6 +76,7 @@ impl Core {
             paces: Paces::default(),
             sends: Sends::default(),
             cookies: Mutex::default(),
+            looking_up: tokio::sync::Mutex::default(),
         }))
     }
 
@@ -247,14 +250,8 @@ impl Core {
             };
             let expired = matches!(result, Err(RequestError::Status(400..500)));
             let picture = match result {
-                // Not while the site refuses us: a list can have many of these.
-                Err(_)
-                    if expired
-                        && !core.has_break(&site)
-                        && library.has_video(&site, &item.id).unwrap_or(false) =>
-                {
-                    let video = core.video(&site, item.id.clone()).await;
-                    let url = video.ok().and_then(|video| video.item.thumbnail);
+                Err(_) if expired && library.has_video(&site, &item.id).unwrap_or(false) => {
+                    let url = core.new_thumbnail(&site, item.id.clone()).await;
                     core.image(&site, url.ok_or(RequestError::Status(404))?).await?
                 }
                 result => result?,
@@ -262,6 +259,28 @@ impl Core {
             log_problem(library.save_picture(&site, &item.id, &picture));
             Ok(picture)
         })
+    }
+
+    /// Asks a site for a video only because of its picture.
+    async fn new_thumbnail(&self, site: &str, id: String) -> Option<String> {
+        // A list can have many of these, so one at a time, and not while the site refuses us.
+        let _one = self.0.looking_up.lock().await;
+        if self.has_break(site) {
+            return None;
+        }
+        let plugin = self.site(site)?;
+        let video = if plugin.info().features.contains(Features::NEEDS_ACCOUNT) {
+            self.video(site, id).await.ok()?
+        } else {
+            // Without the login. The site could count it as watched, and base recommendations on it.
+            let video = plugin.video(id.clone()).await;
+            self.note(site, &video);
+            let video = video.ok()?;
+            // Not if it failed, because the account may be allowed to see it.
+            log_problem(self.library().looked_up(site, &id, Ok(&video)));
+            video
+        };
+        video.item.thumbnail
     }
 
     /// The site that knows an address, and what is there.

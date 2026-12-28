@@ -89,16 +89,14 @@ a browser. Requests without a login start without any.
   after the other, and stops at a refusal. That wasn't tried on the real site.
 - For recommendations, the plugin reads the front page, whose list `#singleFeedSection` goes on with
   `/video?page=2`, and `/gayporn`, which is built the same. There is also `/recommended`, but
-  its list is empty in the HTML, probably because a script loads it. See
+  its list was empty. The site hides recommendations from a browser that hasn't accepted all cookies
+  (`cookieConsent`), and the app sends a copy of that browser's cookies. See
   [issue 34](https://github.com/ladysharkyshark/curiosa/issues/34). Several addresses under it change the
   account, so don't open them.
-- AI videos are allowed. Its help pages ban deepfakes, and don't say that a video has to be marked.
-  On 2026-12-27, without a login:
-  - On a video's page, `.categoriesWrapper` links to the category `Ai`. Only one such page was opened.
-  - Its number is 2421, but `/video?c=2421` redirects to a search. No list of the category was found.
-  - In lists, `i.ph-icon-ai` in `.usernameWrapper` says that the uploader was generated using AI. Of 31
-    results for "ai generated", 18 had it, and 7 had neither it nor AI in the title or the uploader's name.
-  - Titles can have the name Ai, which is a common one, so that word alone proves nothing.
+- Accepting cookies is probably saved in the account too, through `/user/log_user_cookie_consent`, and may reset its
+  recommendations everywhere. So the app must never do that by itself.
+- Pages of videos are loaded with the login only when someone opens or downloads a video. The site could
+  count them as watched. For a new picture address they are loaded without it, one at a time.
 - With all of that, one slow run on the real site with a login on 2026-12-27 was not refused: the list of
   new videos, the page of a creator and a video. It was too short to say what happens with more requests.
 
