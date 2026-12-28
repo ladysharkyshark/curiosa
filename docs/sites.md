@@ -87,12 +87,14 @@ a browser. Requests without a login start without any.
   With a login, 12 pages with 15 seconds between them had worked earlier that day, and new was among them.
   So the pace is the likely reason, but the missing login could be too. The plugin now loads one section
   after the other, and stops at a refusal. That wasn't tried on the real site.
-- For recommendations, the plugin reads the front page, whose list `#singleFeedSection` goes on with
-  `/video?page=2`, and `/gayporn`, which is built the same. There is also `/recommended`, but
-  its list was empty. The site hides recommendations from a browser that hasn't accepted all cookies
-  (`cookieConsent`), and the app sends a copy of that browser's cookies. See
-  [issue 34](https://github.com/ladysharkyshark/curiosa/issues/34). Several addresses under it change the
-  account, so don't open them.
+- `/recommended` and `/gay/recommended` have the site's own recommendations for an account, in
+  `#recommendedListings`, with pages. The plugin reads them for someone who is logged in. That was built
+  from a saved page, and not tried on the real site yet.
+- They are empty if someone turned them off, and for a browser that hasn't accepted all cookies
+  (`cookieConsent`). The app sends a copy of that browser's cookies, so after accepting them someone has to
+  log in to the app again. Several addresses under `/recommended/` change the account, so don't open them.
+- For everyone else, the plugin reads the front page, whose list `#singleFeedSection` goes on with
+  `/video?page=2`, and `/gayporn`, which is built the same.
 - Accepting cookies is probably saved in the account too, through `/user/log_user_cookie_consent`, and may reset its
   recommendations everywhere. So the app must never do that by itself.
 - Pages of videos are loaded with the login only when someone opens or downloads a video. The site could

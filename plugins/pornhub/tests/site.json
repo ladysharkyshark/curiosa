@@ -9,6 +9,16 @@
  },
  "pages": [
   {
+   "url": "https://www.pornhub.com/recommended?page=",
+   "login": true,
+   "file": "my-recommendations.html"
+  },
+  {
+   "url": "https://www.pornhub.com/gay/recommended?page=",
+   "login": true,
+   "file": "my-recommendations.html"
+  },
+  {
    "url": "https://www.pornhub.com/subscriptions",
    "login": true,
    "file": "my-videos.html"
