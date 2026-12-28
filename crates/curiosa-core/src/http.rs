@@ -1,6 +1,6 @@
 use std::fmt;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use bytes::Bytes;
@@ -15,6 +15,7 @@ use crate::chromium::chromium;
 use crate::firefox::firefox;
 use crate::hosts::Hosts;
 use crate::masked::masked_url;
+use crate::plugin::Memory;
 use crate::trace;
 use crate::types::{Header, Method, RequestError};
 
@@ -119,6 +120,8 @@ pub struct Cookies {
     jar: Arc<Jar>,
     engine: Engine,
     token: Option<Arc<Token>>,
+    /// What the plugin keeps between calls with this login.
+    pub(crate) memory: Arc<Mutex<Memory>>,
 }
 
 /// The kind of browser to look like. Some sites only accept cookies from the kind that got them.

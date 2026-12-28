@@ -29,6 +29,7 @@ impl Plugin for XHamster {
             // MP4 files redirect to the last one.
             media_hosts: ["*.xhcdn.com", "*.xhmediacdn.com", "*.ahcdn.com"].map(Into::into).into(),
             login_values: vec![],
+            login_addresses: vec![],
             token_page: None,
             settings: Self::Settings::describe(),
             features: Features::RECOMMENDED

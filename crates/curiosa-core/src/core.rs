@@ -133,6 +133,7 @@ impl Core {
                 What::Favourites => info.features.contains(Features::FAVOURITES),
                 What::Search(_) => info.features.contains(Features::SEARCH),
                 What::Shorts => info.features.contains(Features::SHORTS),
+                What::Niche { .. } => info.features.contains(Features::NICHES),
                 What::Creator { .. } => true,
             };
             let needs_login = favourites || info.features.contains(Features::NEEDS_ACCOUNT);
@@ -156,7 +157,7 @@ impl Core {
         let PageRequest { site, cursor } = request;
         let size = match what {
             What::Home(_) | What::Search(_) | What::Shorts => self.size(&site),
-            What::Favourites | What::Creator { .. } => None,
+            What::Favourites | What::Creator { .. } | What::Niche { .. } => None,
         };
         let page = self.page_only(what, &site, cursor);
         let Some((plugin, size)) = size else { return page };
@@ -214,6 +215,7 @@ impl Core {
             }),
             What::Shorts => self.shorts_page(site, cursor),
             What::Creator { id, .. } => self.creator_videos(site, id.clone(), cursor),
+            What::Niche { id, .. } => self.niche_videos(site, id.clone(), cursor),
         }
     }
 

@@ -176,6 +176,8 @@ private fun Pages(
                         Page.Log -> LogPage(below, back)
                         is Page.Site -> SitePage(curiosa, page, below, open, back)
                         is Page.Login -> LoginPage(curiosa, page, below, back)
+                        Page.Niches -> NichesPage(curiosa, below, open, back)
+                        is Page.Niche -> NichePage(curiosa, page, below, back)
                         is Page.Creator -> CreatorPage(curiosa, page, below, back)
                         is Page.Search ->
                             SearchPage(
@@ -232,6 +234,8 @@ private fun note(page: Page) {
             is Page.Site -> "settings of ${page.id}"
             is Page.Login -> "login of ${page.id}"
             is Page.Search -> "Search"
+            Page.Niches -> "Niches"
+            is Page.Niche -> "niche on ${page.site}"
             is Page.Creator -> "creator on ${page.site}"
         }
     logLine(Level.INFO, "opens the page: $name")

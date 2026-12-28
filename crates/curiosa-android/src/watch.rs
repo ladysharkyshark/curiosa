@@ -16,6 +16,7 @@ use url::Url;
 
 use crate::core::{Core, Problem};
 use crate::known::{Known, Person, Rows, VideoRow};
+use crate::niches::{self, NicheRow, NicheRows};
 use crate::playlists::{self, PlaylistChoice};
 use crate::run::{Listener, Stop, enter, load, log_problem};
 
@@ -39,6 +40,8 @@ pub struct WatchView {
     pub can_subscribe: bool,
     /// Who else is in it.
     pub people: Vec<Person>,
+    /// The niches that it is in.
+    pub niches: Vec<NicheRow>,
     /// Words to search for.
     pub tags: Vec<String>,
     /// What the uploader wrote.
@@ -334,6 +337,13 @@ impl Watch {
         if let Some(creator) = self.0.creator(&self.0.state()) {
             crate::subscriptions::follow(&self.0.core, &creator, follow)?;
         }
+        self.0.listener.changed();
+        Ok(())
+    }
+
+    /// Follows one of its niches, or stops that.
+    pub fn follow_niche(&self, niche: NicheRow, follow: bool) -> Result<(), Problem> {
+        niches::follow(&self.0.core, niche, follow)?;
         self.0.listener.changed();
         Ok(())
     }
@@ -666,6 +676,8 @@ impl Inner {
         // The uploader is often one of the performers.
         let people = details.into_iter().flat_map(|details| &details.performers);
         let people = people.filter(|who| creator.is_none_or(|creator| creator.id != who.id));
+        let niche_rows = NicheRows::new(&self.core);
+        let niches = details.into_iter().flat_map(|details| &details.niches);
         let subscribed = creator
             .is_some_and(|who| crate::subscriptions::is_followed(&self.core, &self.site, &who.id));
         let file = self.file(&state).map(|_| QualityChoice {
@@ -689,6 +701,7 @@ impl Inner {
             subscribed,
             can_subscribe: creator.is_some() && (subscribed || !library.incognito()),
             people: people.map(|who| Person::new(&self.site, who)).collect(),
+            niches: niches.map(|item| niche_rows.row(&self.site, item)).collect(),
             tags: details.map(|details| details.tags.clone()).unwrap_or_default(),
             description: details.and_then(|details| details.description.clone()),
             related: related.collect(),

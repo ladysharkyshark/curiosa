@@ -30,7 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -98,17 +101,27 @@ private fun Shorts(curiosa: Curiosa, shorts: OpenShorts, page: ShortsPage, onOpe
     ) { place ->
         val row = rows.getOrNull(place)
         val open = video?.takeIf { it.site == row?.site && it.id == row.id }
-        when {
-            row == null -> End(shorts, page)
-            open == null -> Waiting(row)
-            else -> Short(curiosa, shorts, open, row, onOpen)
+        // Otherwise the pager would put them below each other.
+        Box(Modifier.fillMaxSize()) {
+            when {
+                row == null -> End(shorts, page, onOpen)
+                open == null -> Waiting(row)
+                else -> Short(curiosa, shorts, open, row, onOpen)
+            }
+            // Later ones have it no more, because it covers a part of them.
+            val invitation = page.view.notes.find { it.action == NoteAction.FindNiches }
+            if (place == 0 && row != null && invitation != null) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    NoteView(invitation) { onOpen(Page.Niches) }
+                }
+            }
         }
     }
 }
 
 /** What is behind the last short. */
 @Composable
-private fun End(shorts: OpenShorts, page: ShortsPage) {
+private fun End(shorts: OpenShorts, page: ShortsPage, onOpen: (Page) -> Unit) {
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(EDGE),
         Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -116,7 +129,9 @@ private fun End(shorts: OpenShorts, page: ShortsPage) {
     ) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             for (note in page.view.notes) {
-                NoteView(note) { if (it is NoteAction.Retry) shorts.retry(it.site) }
+                NoteView(note) {
+                    if (it is NoteAction.Retry) shorts.retry(it.site) else onOpen(Page.Niches)
+                }
             }
             Text(page.view.end, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
         }
@@ -193,6 +208,10 @@ private fun BoxScope.About(
     val playing by video.playing.collectAsStateWithLifecycle()
     val position by video.position.collectAsStateWithLifecycle()
     val isMuted by shorts.isMuted.collectAsStateWithLifecycle()
+    var choosesNiches by rememberSaveable(video.id) { mutableStateOf(false) }
+    if (choosesNiches) {
+        NicheSheet(page.niches, { choosesNiches = false }, onOpen) { shorts.follow(video, it) }
+    }
     val actions = videoActions(curiosa, video, page, labels.playlistButton)
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
         Column(Modifier.align(Alignment.End).padding(end = 4.dp)) {
@@ -233,6 +252,7 @@ private fun BoxScope.About(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge,
             )
+            if (page.niches.isNotEmpty()) NicheNames(page.niches) { choosesNiches = true }
             page.told?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Text(
                 labels.shortMore,

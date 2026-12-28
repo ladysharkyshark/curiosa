@@ -3,7 +3,7 @@
 ///
 /// Every change here needs a new minor version, because plugins that are already compiled can stop
 /// working. See "Format" in `docs/plugin-repos.md`. There is no promise of stability yet.
-package curiosa:plugin@0.6.0;
+package curiosa:plugin@0.7.0;
 
 /// Everything that both sides talk about.
 interface types {
@@ -27,6 +27,10 @@ interface types {
         /// The login's cookies that `login-value` returns, for sites whose requests have to repeat one
         /// of them, such as the number of the account. Usually none.
         login-values: list<string>,
+        /// Further addresses that get cookies of a login, if their path matters, such as
+        /// `https://login.example.com/oauth2/token`. The first pages of all `site-hosts` are always asked
+        /// about. Usually none.
+        login-addresses: list<string>,
         /// If someone logs in with a token instead of cookies: the path of the page where they make
         /// one, such as `/account`. It is on the server from the settings, or else on the first of
         /// `site-hosts`. The core sends the token as `Authorization: Bearer`.
@@ -58,6 +62,10 @@ interface types {
         library-size,
         /// The site has short videos to swipe through, which `shorts` reads.
         shorts,
+        /// `shorts` also takes a creator.
+        creator-shorts,
+        /// The site has niches, and `shorts` also takes one of them.
+        niches,
     }
 
     /// An option of the plugin. The app shows it, and the core only takes values that fit.
@@ -180,6 +188,27 @@ interface types {
         /// If the list already has the streams, so that the next one starts at once. Otherwise the app
         /// asks `get-video` for them.
         media: option<media>,
+        niches: list<niche>,
+    }
+    /// A subject with videos of many creators that someone can follow, such as a niche on RedGIFs. What a
+    /// list doesn't say can be missing.
+    record niche {
+        id: string,
+        name: string,
+        description: option<string>,
+        picture: option<string>,
+        /// How many people follow it.
+        members: option<u64>,
+        videos: option<u64>,
+    }
+    record niche-page { items: list<niche>, next: option<string> }
+    /// Which short videos.
+    variant shorts-source {
+        /// What the site itself picks, for whoever is logged in if it can.
+        everything,
+        /// By ID.
+        niche(string),
+        creator(string),
     }
     record short-page { items: list<short>, next: option<string> }
     record comment-page { items: list<comment>, next: option<string> }
@@ -194,6 +223,7 @@ interface types {
         related: list<video-item>,
         /// Whether it is one of their favourites on the site, if the site says so.
         favourite: option<bool>,
+        niches: list<niche>,
         /// Separate, so that a premium video still has a page.
         media: result<media, error>,
     }
@@ -241,7 +271,7 @@ interface types {
         likes: option<s32>,
     }
 
-    variant link { video(string), creator(string) }
+    variant link { video(string), creator(string), niche(string) }
 
     variant error {
         /// The site has no such thing.
@@ -318,8 +348,8 @@ interface host {
     now: func() -> timestamp;
     /// Keeps a value for later calls, such as a token that every visitor gets. At most for so many
     /// seconds, and never longer than the app runs. It can be gone earlier. Up to 16 names of up to 32
-    /// bytes, with values of up to 8000 bytes. Does nothing while someone is logged in, so that nothing
-    /// of one account gets into another.
+    /// bytes, with values of up to 8000 bytes. Calls with someone's login have values of their own, which
+    /// are gone once they log out.
     remember: func(name: string, value: string, seconds: u32);
     /// What `remember` kept under this name.
     recall: func(name: string) -> option<string>;
@@ -328,7 +358,7 @@ interface host {
 interface site {
     use types.{
         info, home-section, query, video-page, short-page, video, creator, creator-page,
-        comment-page, link, account, error
+        comment-page, niche, niche-page, shorts-source, link, account, error
     };
     /// Has to work without network.
     get-info: func() -> info;
@@ -366,7 +396,17 @@ interface site {
     library-size: async func() -> result<u64, error>;
     /// Short videos, such as those that a site made for phones, in the order in which it would show them.
     /// Without an end if it can. Mix the sections of the site evenly, and leave out horizontal videos.
-    shorts: async func(cursor: option<string>) -> result<short-page, error>;
+    ///
+    /// If someone follows niches or creators, the app mixes a few of those lists. So shorter pages are
+    /// better there, such as 40 videos.
+    shorts: async func(
+        source: shorts-source, cursor: option<string>
+    ) -> result<short-page, error>;
+    /// Niches that fit the words, or all of them, those with the most members first.
+    niches: async func(words: option<string>, cursor: option<string>) -> result<niche-page, error>;
+    get-niche: async func(id: string) -> result<niche, error>;
+    /// The niches that they follow on the site.
+    followed-niches: async func(cursor: option<string>) -> result<niche-page, error>;
     /// Tells the site how far they watched a video, in seconds. Called while it plays, and at the end.
     report-watched: async func(
         video: string, position: u32, duration: option<u32>

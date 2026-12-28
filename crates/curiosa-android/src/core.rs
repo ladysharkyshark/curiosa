@@ -212,6 +212,13 @@ pub enum Found {
         /// Who. The name isn't known yet, so it is empty.
         person: Person,
     },
+    /// A niche. Its name isn't known yet either.
+    Niche {
+        /// The ID of the site.
+        site: String,
+        /// The niche's ID there.
+        id: String,
+    },
 }
 
 #[cfg(not(feature = "made-up"))]
@@ -327,6 +334,7 @@ impl Core {
         let found = run(async move { core.find(url).await }).await;
         found.ok().flatten().map(|(site, link)| match link {
             Link::Video(id) => Found::Video { site, id },
+            Link::Niche(id) => Found::Niche { site, id },
             Link::Creator(id) => {
                 Found::Creator { person: Person { site, id, name: String::new() } }
             }

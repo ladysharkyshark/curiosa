@@ -2,8 +2,8 @@
 
 An app for Linux that browses, plays and downloads porn from several sites in one place. Early days:
 so far it searches PornHub, xHamster and XVideos together, plays and downloads videos, has a page for shorts
-from PornHub and RedGIFs, and keeps your history, subscriptions and playlists on your computer. It can use your accounts there to show your favourites
-and who you follow. [The roadmap](ROADMAP.md) explains the plan, and
+from PornHub and RedGIFs with niches to follow, and keeps your history, subscriptions and playlists on
+your computer. It can use your accounts there to show your favorites and who you follow. [The roadmap](ROADMAP.md) explains the plan, and
 [the issues](https://github.com/ladysharkyshark/curiosa/issues) are what is left to do.
 
 ## Trying it

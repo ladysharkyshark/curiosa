@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use curiosa_core::types::{self, Stream, VideoItem};
 use curiosa_core::{
     CallError, Core, Download, LibraryError, Playback, Playlist, PlaylistId, SiteCreator,
-    SiteVideo, Source, l10n,
+    SiteNiche, SiteVideo, Source, l10n,
 };
 use curiosa_video::{Event, State, Video, VideoBuilder};
 use iced::widget::{column, container, row, space, text, text_input};
@@ -17,7 +17,7 @@ use crate::card::{self, Names};
 use crate::discussion::Discussion;
 use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, PADDING, downloads, list, words};
+use crate::{Element, PADDING, downloads, list, niches, words};
 
 pub const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 /// Narrower pages have everything below each other.
@@ -56,6 +56,8 @@ pub enum Message {
     ToggleSubtitles,
     /// Opens or closes the list of playlists.
     TogglePlaylists,
+    /// Opens or closes the list to follow niches of the video.
+    ToggleNiches,
     /// Adds the video to a playlist, or takes it out.
     Put(PlaylistId, bool),
     PlaylistName(String),
@@ -102,6 +104,9 @@ pub struct Watch {
     /// Whether it is one of someone's favourites on the site, once that is known.
     liked: Option<bool>,
     playlists: Option<Playlists>,
+    /// The niches of the video, with whether someone follows them.
+    niches: Vec<(SiteNiche, bool)>,
+    niches_open: bool,
     /// What the download of this video does, if there is one.
     download: Option<Download>,
     /// The finished download.
@@ -200,6 +205,8 @@ impl Watch {
             subscribed: false,
             liked: None,
             playlists: None,
+            niches: vec![],
+            niches_open: false,
             download: None,
             file: None,
             discussion: Discussion::default(),
@@ -351,6 +358,20 @@ impl Watch {
             .creator()
             .map(|creator| self.core.library().is_subscribed(&creator.site, &creator.item.id));
         self.subscribed = log_problem(subscribed.transpose()).flatten().unwrap_or(false);
+        self.niches = match &self.details {
+            Details::Ready(video) if !video.niches.is_empty() => {
+                let followed = log_problem(self.core.library().followed_niches());
+                let followed = followed.unwrap_or_default();
+                let niches = video.niches.iter().map(|item| {
+                    let is_it =
+                        |other: &SiteNiche| other.site == self.site && other.item.id == item.id;
+                    let niche = SiteNiche { site: self.site.clone(), item: item.clone() };
+                    (niche, followed.iter().any(is_it))
+                });
+                niches.collect()
+            }
+            _ => vec![],
+        };
         if let Some(playlists) = &mut self.playlists {
             let all = log_problem(self.core.library().playlists()).unwrap_or_default();
             let chosen = log_problem(self.core.library().playlists_with(&self.site, &self.video));
@@ -450,6 +471,7 @@ impl Watch {
         core: &Core,
     ) -> Task<crate::Message> {
         match message {
+            Message::ToggleNiches => self.niches_open = !self.niches_open,
             Message::TogglePlaylists => {
                 self.playlists = match self.playlists {
                     Some(_) => None,
@@ -613,6 +635,7 @@ impl Watch {
             }
             // These don't need a player.
             Message::TogglePlaylists
+            | Message::ToggleNiches
             | Message::Put(..)
             | Message::PlaylistName(_)
             | Message::CreatePlaylist
@@ -732,12 +755,21 @@ impl Watch {
         let more = look::words_button(l10n().short_more())
             .style(look::link)
             .on_press(crate::Message::Shorts(crate::shorts::Message::Open));
-        column![look::heading(title, 22.0), creator, facts, like, playlists]
+        column![look::heading(title, 22.0), creator, facts, self.niches(keeps), like, playlists]
             .push(self.playlists.as_ref().map(playlists_view))
             .push(download)
             .push(copy)
             .push(more)
             .into()
+    }
+
+    fn niches(&self, keeps: bool) -> Option<Element<'_>> {
+        let toggle = crate::Message::Watch(Message::ToggleNiches);
+        if self.niches_open {
+            return Some(niches::choose(&self.niches, keeps, toggle));
+        }
+        let niches = niches::names(&self.niches, &toggle)?;
+        Some(container(niches).padding(padding::vertical(8)).into())
     }
 
     fn heading(&self) -> Element<'_> {
@@ -822,6 +854,7 @@ impl Watch {
             self.playlists.as_ref().map(playlists_view),
             container(facts).padding(padding::top(4)),
             with,
+            self.niches(keeps),
             tags,
             description
         ]

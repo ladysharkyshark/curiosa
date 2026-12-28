@@ -74,6 +74,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
   setting for the longest.
 - Shorts have a history of their own, so that they don't clutter the other one. Only those that someone watched
   to the end are in it.
+- Shorts are mostly from what someone follows. RedGIFs' own recommendations aren't great, and depend on followed
+  niches and creators anyway. A login there is welcome, but nobody needs one.
 - The apps are in American English: "favorites", "color". Their text comes from Fluent files that Linux and
   Android share. Other languages may come later. How they work is in [text.md](text.md).
 
@@ -92,6 +94,11 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - History has one entry per video, and the last time counts.
 - One short fills the height, plays by itself and starts again at its end. Shorts are without sound at first, and
   after that as someone left it, whatever the sound of other videos is.
+- Niches can be followed like creators, with or without a login. Of four shorts from a site with niches, three are
+  from niches and creators that someone follows, and one is the site's own pick: "For You" with a login, and what
+  is trending without one. Someone who follows nothing there gets only the site's pick.
+- Shorts leaves out the ones that someone watched already. New videos in niches don't appear among the new
+  videos of the subscriptions, because there would be far too many.
 - "Comments and more" opens the ordinary page of a short. That doesn't bring it into the ordinary history.
 - A site's share in lists is the logarithm of its number of videos: 5,000 videos beside 4 and 6 million get
   a bit more than half as many places as each of the others. "Less" halves the share, and "More" doubles

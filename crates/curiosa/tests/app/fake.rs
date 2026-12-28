@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use curiosa_core::types::{
     Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
-    Features, Header, HomeSection, Info, Link, Media, NumberSetting, Protocol, Quality, Query,
-    RequestError, Setting, SettingKind, SettingOption, Short, ShortPage, Stream, Video, VideoItem,
-    VideoPage, Watched,
+    Features, Header, HomeSection, Info, Link, Media, Niche, NichePage, NumberSetting, Protocol,
+    Quality, Query, RequestError, Setting, SettingKind, SettingOption, Short, ShortPage,
+    ShortsSource, Stream, Video, VideoItem, VideoPage, Watched,
 };
 use curiosa_core::{
     Answer, CallError, Cookies, Core, Fetch, Library, Request, Response, SettingValue,
@@ -40,6 +40,7 @@ impl Fake {
             site_hosts: vec![format!("{id}.test")],
             media_hosts: vec![],
             login_values: vec![],
+            login_addresses: vec![],
             token_page: None,
             settings: vec![],
             features: Features::RECOMMENDED
@@ -55,7 +56,8 @@ impl Fake {
                 | Features::ACCOUNT
                 | Features::FAVOURITES
                 | Features::SUBSCRIPTIONS
-                | Features::SHORTS,
+                | Features::SHORTS
+                | Features::NICHES,
             sorts: vec![],
             filters: vec![],
         };
@@ -237,6 +239,20 @@ fn item(site: &str, words: &str, number: usize) -> VideoItem {
     }
 }
 
+const NICHES: [&str; 5] =
+    ["Lighthouses", "Tide pools", "Slow trains", "Night markets", "Paper birds"];
+
+fn niche(name: &str) -> Niche {
+    Niche {
+        id: name.to_lowercase(),
+        name: name.into(),
+        description: None,
+        picture: Some(format!("https://alpha.test/{}.png", name.len())),
+        members: Some(name.len() as u64 * 1234),
+        videos: Some(name.len() as u64 * 56),
+    }
+}
+
 /// Answers after a while, as a site does. The second site is slower.
 fn after<T: Send + 'static, E: Send + 'static>(
     site: &str,
@@ -286,12 +302,34 @@ impl Site for Fake {
         self.page(&query.text, cursor)
     }
 
-    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
+    fn niches(&self, words: Option<String>, cursor: Option<String>) -> Answer<'_, NichePage> {
+        assert_eq!(cursor, None);
+        let words = words.unwrap_or_default();
+        add_line(&self.folder.join(ASKED), &format!("niches {words}"));
+        let items = NICHES.iter().filter(|name| name.to_lowercase().contains(words.as_str()));
+        let items = items.map(|name| niche(name)).collect();
+        after(&self.info.id, Ok(NichePage { items, next: None }))
+    }
+
+    fn niche(&self, id: String) -> Answer<'_, Niche> {
+        let name = NICHES.iter().find(|name| name.to_lowercase() == id);
+        let result = name.map(|name| Niche {
+            description: Some(format!("Everything about {id}.")),
+            ..niche(name)
+        });
+        after(&self.info.id, result.ok_or(CallError::Site(Error::NotFound)))
+    }
+
+    fn shorts(&self, source: ShortsSource, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        let words = match source {
+            ShortsSource::Niche(id) => id,
+            _ => "short".into(),
+        };
         // Without it, there would be two of each number, and which one comes first is by chance.
         if self.info.id != "alpha" {
             return after("alpha", Ok(ShortPage { items: vec![], next: None }));
         }
-        let page = self.page("short", cursor);
+        let page = self.page(&words, cursor);
         Box::pin(async move {
             let page = page.await?;
             let items = page.items.into_iter().map(|item| Short {
@@ -307,6 +345,7 @@ impl Site for Fake {
                     }],
                     subtitles: vec![],
                 }),
+                niches: NICHES[..2].iter().map(|name| niche(name)).collect(),
                 item,
             });
             Ok(ShortPage {
@@ -431,6 +470,11 @@ impl Site for Fake {
             }],
             tags: (0..30).map(|number| format!("tag {number}")).collect(),
             related: (100..108).map(|number| item(site, "related", number)).collect(),
+            niches: if id.starts_with("short") {
+                NICHES[..2].iter().map(|name| niche(name)).collect()
+            } else {
+                vec![]
+            },
             media: match number {
                 1 => Err(Error::PremiumRequired),
                 _ => Ok(Media { streams, subtitles: vec![] }),

@@ -1429,6 +1429,7 @@ dependencies = [
  "bytes",
  "cookie-scoop",
  "env_logger",
+ "fastrand",
  "fluent-typed",
  "futures-util",
  "isobmff",

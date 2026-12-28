@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 
 use curiosa_core::types::{Video, VideoPage};
 use curiosa_core::{
-    CallError, FeedState, PageRequest, Playback, ShortDetails, Shorts, SiteVideo, What, words,
+    CallError, FeedState, PageRequest, Playback, ShortDetails, Shorts, SiteVideo, What, l10n, words,
 };
 
 use crate::core::Core;
 use crate::known::{Rows, VideoRow};
 use crate::list::{Note, NoteAction};
+use crate::niches;
 use crate::run::{Listener, Stop, changed_rows, load};
 use crate::watch::{ShortWatch, Watch};
 
@@ -25,7 +26,7 @@ pub struct ShortsView {
     pub same: u32,
     /// The rows after those.
     pub rows: Vec<VideoRow>,
-    /// Which sites failed.
+    /// Which sites failed, and an invitation to follow niches.
     pub notes: Vec<Note>,
     /// What to say after the last one, or if there is none.
     pub end: String,
@@ -107,6 +108,11 @@ impl ShortsList {
             self.0.load(&mut state, request);
         }
         drop(state);
+        self.0.listener.changed();
+    }
+
+    /// Call this after someone followed a niche, because the invitation goes away then.
+    pub fn refresh(&self) {
         self.0.listener.changed();
     }
 
@@ -227,6 +233,11 @@ impl Inner {
             }),
             _ => None,
         });
+        let invitation = niches::invites(core).then(|| Note {
+            words: l10n().follow_niches_for_shorts(),
+            action: Some(NoteAction::FindNiches),
+        });
+        let notes = notes.chain(invitation);
         ShortsView { same, rows, notes: notes.collect(), end: words::feed_end(core, feed) }
     }
 }

@@ -11,6 +11,7 @@ import io.github.ladysharkyshark.curiosa.core.Level
 import io.github.ladysharkyshark.curiosa.core.ListKind
 import io.github.ladysharkyshark.curiosa.core.ListView
 import io.github.ladysharkyshark.curiosa.core.Listener
+import io.github.ladysharkyshark.curiosa.core.NicheRow
 import io.github.ladysharkyshark.curiosa.core.NoteAction
 import io.github.ladysharkyshark.curiosa.core.Problem
 import io.github.ladysharkyshark.curiosa.core.Settings
@@ -68,6 +69,7 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
     private var history: OpenHistory? = null
     private var shortsHistory: OpenHistory? = null
     private var shorts: OpenShorts? = null
+    private var niches: OpenNiches? = null
     private val sites = HashMap<String, OpenSite>()
     private val playlists = HashMap<Long, OpenPlaylist>()
 
@@ -82,6 +84,14 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
     fun shorts(): OpenShorts =
         shorts ?: OpenShorts(app, this, CoroutineScope(scope.coroutineContext + Job())).also { shorts = it }
 
+    fun niches(): OpenNiches =
+        niches ?: OpenNiches(this, CoroutineScope(scope.coroutineContext + Job())).also { niches = it }
+
+    private fun closeNiches() {
+        niches?.close()
+        niches = null
+    }
+
     private fun closeShorts(): Job? = shorts?.close().also { shorts = null }
 
     fun playlist(id: Long): OpenPlaylist =
@@ -94,6 +104,7 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
     /** For a page that was closed. */
     fun close(page: Any) {
         if (page is Page.Shorts) closeShorts()
+        if (page is Page.Niches) closeNiches()
         if (page is Page.Site) sites.remove(page.id)?.close()
         if (page is Page.Playlist) playlists.remove(page.id)?.close()
         lists.remove(page)?.close()
@@ -106,12 +117,21 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
         if (follows) subscriptions.check()
     }
 
+    /** Follows a niche, or stops that. */
+    fun follow(niche: NicheRow) {
+        scope.launch(Dispatchers.IO) {
+            attempt { core.followNiche(niche, !niche.followed) }
+            changed()
+        }
+    }
+
     /** Leaving it closes everything first, so that nothing of it is remembered. */
     fun setIncognito(on: Boolean) {
         scope.launch {
             if (!on) {
                 player.closing()?.join()
                 closeShorts()?.join()
+                closeNiches()
                 previews.stop()
                 val open = lists.values.toList()
                 lists.clear()
@@ -269,7 +289,8 @@ class OpenList(
             is NoteAction.Retry -> retry(action.site)
             NoteAction.ShowAi -> showAi()
             // Opens another page.
-            is NoteAction.LogIn -> {}
+            is NoteAction.LogIn,
+            NoteAction.FindNiches -> {}
         }
     }
 

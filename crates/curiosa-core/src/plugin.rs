@@ -15,7 +15,8 @@ use crate::plugin_settings::{self, SettingValues};
 use crate::stream;
 use crate::types::{
     Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, HomeSection,
-    Info, Link, Media, Method, Query, RequestError, ShortPage, Video, VideoItem, VideoPage,
+    Info, Link, Media, Method, Niche, NichePage, Query, RequestError, ShortPage, ShortsSource,
+    Video, VideoItem, VideoPage,
 };
 
 #[allow(missing_docs, unsafe_code, clippy::undocumented_unsafe_blocks)]
@@ -279,7 +280,7 @@ impl Code {
         hosts: Arc<Hosts>,
         settings: Arc<SettingValues>,
         login: Option<Cookies>,
-        memory: Option<Arc<Mutex<Memory>>>,
+        memory: Arc<Mutex<Memory>>,
         log: Call,
     ) -> Store<State> {
         let state = State {
@@ -316,7 +317,7 @@ impl Code {
     async fn info(&self) -> Result<Info, CallError> {
         let _running = self.clock.run();
         let log = Call::new(self.target.clone());
-        let mut store = self.store(Arc::default(), Arc::default(), None, None, log);
+        let mut store = self.store(Arc::default(), Arc::default(), None, Arc::default(), log);
         let instance = self.component.instantiate_async(&mut store).await?;
         Ok(instance.curiosa_plugin_site().call_get_info(&mut store).await?)
     }
@@ -378,7 +379,7 @@ impl Plugin {
     }
 
     fn store(&self, login: Option<Cookies>, log: Call) -> Store<State> {
-        let memory = login.is_none().then(|| self.memory.clone());
+        let memory = login.as_ref().map_or(&self.memory, |login| &login.memory).clone();
         self.code.store(self.hosts.clone(), self.settings.clone(), login, memory, log)
     }
 
@@ -416,6 +417,7 @@ impl Plugin {
         self.check_items(std::slice::from_mut(&mut video.item));
         self.check_items(&mut video.related);
         video.performers.iter_mut().for_each(|creator| self.check_creator(creator));
+        self.check_niches(&mut video.niches);
         if let Ok(media) = &mut video.media {
             self.check_media(media);
             adaptive::add(&*self.code.fetch, &self.media, &mut media.streams).await;
@@ -428,10 +430,19 @@ impl Plugin {
     }
 
     /// Short videos to swipe through. If one has no streams, ask [`video`](Self::video) for them.
-    pub async fn shorts(&self, cursor: Option<String>) -> Result<ShortPage, CallError> {
-        self.needs(Features::SHORTS)?;
-        let mut page = call!(self, call_shorts, cursor)?;
+    pub async fn shorts(
+        &self,
+        source: ShortsSource,
+        cursor: Option<String>,
+    ) -> Result<ShortPage, CallError> {
+        self.needs(match source {
+            ShortsSource::Everything => Features::SHORTS,
+            ShortsSource::Niche(_) => Features::NICHES,
+            ShortsSource::Creator(_) => Features::CREATOR_SHORTS,
+        })?;
+        let mut page = call!(self, call_shorts, source, cursor)?;
         for short in &mut page.items {
+            self.check_niches(&mut short.niches);
             self.check_items(std::slice::from_mut(&mut short.item));
             if let Some(media) = &mut short.media {
                 self.check_media(media);
@@ -439,6 +450,35 @@ impl Plugin {
             }
             short.media.take_if(|media| media.streams.is_empty());
         }
+        Ok(page)
+    }
+
+    /// Niches that fit the words, or all of them.
+    pub async fn niches(
+        &self,
+        words: Option<String>,
+        cursor: Option<String>,
+    ) -> Result<NichePage, CallError> {
+        self.needs(Features::NICHES)?;
+        let mut page = call!(self, call_niches, words, cursor)?;
+        self.check_niches(&mut page.items);
+        Ok(page)
+    }
+
+    /// Details of a niche.
+    pub async fn niche(&self, id: String) -> Result<Niche, CallError> {
+        self.needs(Features::NICHES)?;
+        let mut niche = call!(self, call_get_niche, id)?;
+        self.check_niches(std::slice::from_mut(&mut niche));
+        Ok(niche)
+    }
+
+    /// The niches that someone follows on the site.
+    pub async fn followed_niches(&self, cursor: Option<String>) -> Result<NichePage, CallError> {
+        self.needs(Features::NICHES)?;
+        self.needs(Features::ACCOUNT)?;
+        let mut page = call!(self, call_followed_niches, cursor)?;
+        self.check_niches(&mut page.items);
         Ok(page)
     }
 
@@ -640,6 +680,10 @@ impl Plugin {
         }
     }
 
+    fn check_niches(&self, niches: &mut [Niche]) {
+        niches.iter_mut().for_each(|niche| self.check(&mut niche.picture));
+    }
+
     fn check_creator(&self, creator: &mut CreatorItem) {
         self.check(&mut creator.avatar);
     }
@@ -654,7 +698,7 @@ pub fn site_address(info: &Info, server: Option<&str>) -> Option<String> {
 
 /// What a plugin keeps between calls. Never on disk.
 #[derive(Default)]
-struct Memory(HashMap<String, (String, Instant)>);
+pub(crate) struct Memory(HashMap<String, (String, Instant)>);
 
 impl Memory {
     const MAX_NAMES: usize = 16;
@@ -682,8 +726,8 @@ impl Memory {
 
 /// What belongs to one call.
 struct State {
-    /// None with someone's login, so that nothing of one account gets into another.
-    memory: Option<Arc<Mutex<Memory>>>,
+    /// Belongs to the login if there is one, so that nothing of one account gets into another.
+    memory: Arc<Mutex<Memory>>,
     fetch: Arc<dyn Fetch>,
     cookies: Cookies,
     /// For the requests without someone's login.
@@ -813,14 +857,12 @@ impl wit::host::Host for State {
     }
 
     fn remember(&mut self, name: String, value: String, seconds: u32) {
-        if let Some(memory) = &self.memory {
-            let mut memory = memory.lock().unwrap_or_else(PoisonError::into_inner);
-            memory.remember(name, value, Duration::from_secs(seconds.into()));
-        }
+        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        memory.remember(name, value, Duration::from_secs(seconds.into()));
     }
 
     fn recall(&mut self, name: String) -> Option<String> {
-        let memory = self.memory.as_ref()?.lock();
+        let memory = self.memory.lock();
         memory.unwrap_or_else(PoisonError::into_inner).recall(&name)
     }
 }

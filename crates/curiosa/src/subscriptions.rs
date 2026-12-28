@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use curiosa_core::{Cursor, HidingList, Library, SiteVideo, Subscription, l10n};
+use curiosa_core::{Core, Cursor, HidingList, Library, SiteNiche, SiteVideo, Subscription, l10n};
 use iced::widget::{button, column, container, row, sensor, space, text};
 use iced::{Center, Fill, padding};
 
 use crate::card::{self, Names};
 use crate::pictures::Pictures;
-use crate::{Element, list, look, watch};
+use crate::{Element, filters, list, look, niches, watch};
 
 const CREATORS: f32 = 236.0;
 /// Narrower pages have the creators below the videos.
@@ -24,6 +24,9 @@ pub enum Message {
 pub struct Subscriptions {
     pub scroll: f32,
     creators: Vec<Subscription>,
+    niches: Vec<SiteNiche>,
+    /// Whether some site has niches to follow.
+    has_niches: bool,
     new: Vec<Arc<SiteVideo>>,
     seen: Vec<Arc<SiteVideo>>,
     next: Option<Cursor>,
@@ -33,7 +36,10 @@ pub struct Subscriptions {
 
 impl Subscriptions {
     /// Reads everything again, at least as many videos as there were.
-    pub fn refresh(&mut self, library: &Library) {
+    pub fn refresh(&mut self, core: &Core) {
+        let library = core.library();
+        self.niches = watch::log_problem(library.followed_niches()).unwrap_or_default();
+        self.has_niches = !core.sites_with_niches().is_empty();
         self.creators = watch::log_problem(library.subscriptions()).unwrap_or_default();
         let count = self.count();
         self.new.clear();
@@ -61,13 +67,14 @@ impl Subscriptions {
         }
     }
 
-    pub fn update(&mut self, message: Message, library: &Library) {
+    pub fn update(&mut self, message: Message, core: &Core) {
+        let library = core.library();
         match message {
             Message::More if self.next.is_some() => self.load(library),
             Message::More => {}
             Message::MarkSeen => {
                 watch::log_problem(library.mark_all_seen(None));
-                self.refresh(library);
+                self.refresh(core);
             }
         }
     }
@@ -76,6 +83,7 @@ impl Subscriptions {
         let title = container(look::heading(l10n().subscriptions(), 30.0)).center_y(look::HEIGHT);
         if self.creators.is_empty() {
             return column![title, text(l10n().no_subscriptions()).style(text::secondary)]
+                .push(self.niches(names, pictures))
                 .spacing(16)
                 .padding(padding::vertical(18))
                 .into();
@@ -140,11 +148,31 @@ impl Subscriptions {
         let creators = column![look::heading(title, 22.0), column(creators)]
             .push(help.style(text::secondary))
             .spacing(10);
+        let creators = column![creators, self.niches(names, pictures)].spacing(28);
         let content: Element<'_> = if two_columns {
             row![videos, creators.width(CREATORS)].spacing(28).into()
         } else {
             column![videos, creators].spacing(28).into()
         };
         column![head, content].spacing(16).padding(padding::vertical(18)).into()
+    }
+
+    /// The niches that someone follows, and where to find more.
+    fn niches<'a>(&'a self, names: &'a Names, pictures: &'a Pictures) -> Option<Element<'a>> {
+        if self.niches.is_empty() && !self.has_niches {
+            return None;
+        }
+        let title = if self.niches.is_empty() {
+            l10n().niches()
+        } else {
+            l10n().niche_count(self.niches.len())
+        };
+        let rows = self.niches.iter().map(|niche| niches::line(niche, names, pictures));
+        let none = self.niches.is_empty().then(|| text(l10n().no_niches_followed()));
+        let find = filters::link(l10n().find_niches(), crate::Message::FindNiches);
+        let niches = column![look::heading(title, 22.0), column(rows)]
+            .push(none.map(|words| words.style(text::secondary)))
+            .push(self.has_niches.then_some(find));
+        Some(niches.spacing(10).into())
     }
 }

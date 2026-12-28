@@ -165,6 +165,7 @@ pub fn video(id: String, html: &str, now: Timestamp) -> Result<Video> {
         tags,
         related,
         favourite: None,
+        niches: vec![],
         media,
     })
 }

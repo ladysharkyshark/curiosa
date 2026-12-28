@@ -109,6 +109,7 @@ pub fn video(id: String, server: &str, page: &Value) -> Result<Video> {
         performers: creators(&page["performers"], Kind::Performer).collect(),
         tags: texts(&page["tags"]).collect(),
         favourite: Some(page["rating"]["vote"] == "like"),
+        niches: vec![],
         // Not worth losing the video for.
         related: rows(server, &page["related"]).unwrap_or_default(),
         media: Ok(Media { streams: vec![stream], subtitles: vec![] }),

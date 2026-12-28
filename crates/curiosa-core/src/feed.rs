@@ -35,6 +35,15 @@ pub enum What {
         /// The creator's name, only to show it.
         name: String,
     },
+    /// The videos of a niche, which is on one site.
+    Niche {
+        /// The site's ID.
+        site: String,
+        /// The niche's ID.
+        id: String,
+        /// The niche's name, only to show it.
+        name: String,
+    },
 }
 
 /// Pages of all sites, mixed into one list that goes on as someone scrolls.
@@ -106,7 +115,7 @@ impl Feed {
     /// An empty list with these sites, by ID.
     pub fn new(what: What, sites: impl IntoIterator<Item = String>, library: Library) -> Self {
         let wanted = |id: &String| match &what {
-            What::Creator { site, .. } => id == site,
+            What::Creator { site, .. } | What::Niche { site, .. } => id == site,
             _ => true,
         };
         let site = |id| FeedSite {

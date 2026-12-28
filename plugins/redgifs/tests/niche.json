@@ -1,0 +1,20 @@
+{
+ "niche": {
+  "id": "sample-niche",
+  "name": "Sample Niche",
+  "gifs": 1234,
+  "subscribers": 5678,
+  "tags": [
+   "Sample Tag 1"
+  ],
+  "preferences": [
+   "gay"
+  ],
+  "thumbnail": "https://userpic.redgifs.com/niche.png",
+  "description": "Sample text",
+  "cover": null,
+  "rules": "",
+  "owner": "samplename",
+  "following": false
+ }
+}

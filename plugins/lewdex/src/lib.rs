@@ -28,6 +28,7 @@ impl Plugin for Lewdex {
             site_hosts: vec![],
             media_hosts: vec![],
             login_values: vec![],
+            login_addresses: vec![],
             token_page: Some("/account".into()),
             settings: Self::Settings::describe(),
             features: Features::RECOMMENDED

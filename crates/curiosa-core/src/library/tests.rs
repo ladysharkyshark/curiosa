@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 
 use super::*;
-use crate::testing::item;
+use crate::testing::{item, niche};
 
 const HOUR: i64 = 3_600_000;
 
@@ -455,12 +455,37 @@ fn two_creators_can_have_the_same_video() {
 }
 
 #[test]
+fn follows_niches() {
+    let (library, _) = library();
+    let names = || -> Vec<String> {
+        let all = library.followed_niches().unwrap();
+        all.into_iter().map(|niche| niche.item.name).collect()
+    };
+    for (site, id) in [("a", "two"), ("a", "One"), ("b", "two")] {
+        library.follow_niche(&niche(site, id)).unwrap();
+    }
+    assert_eq!(names(), ["One", "two", "two"]);
+    assert_eq!(library.follow_from_account(&[niche("a", "two"), niche("a", "new")]).unwrap(), 1);
+    library.unfollow_niche("a", "two").unwrap();
+    assert!(!library.follows_niche("a", "two").unwrap());
+    assert!(library.follows_niche("b", "two").unwrap(), "that is another site");
+    let mut renamed = niche("b", "two");
+    renamed.item.name = "Zwei".into();
+    library.looked_up_niche(&renamed).unwrap();
+    assert_eq!(names(), ["new", "One", "Zwei"]);
+    library.set_incognito(true).unwrap();
+    let refused = library.follow_niche(&niche("a", "secret"));
+    assert!(matches!(refused, Err(LibraryError::Incognito)));
+}
+
+#[test]
 fn import_merges() {
     let (old, time) = library();
     old.open_video(&video("both")).unwrap();
     old.watched_to("a", "both", seconds(50), Some(seconds(55))).unwrap();
     old.open_video(&video("only old")).unwrap();
     old.subscribe(&site_creator("x")).unwrap();
+    old.follow_niche(&niche("a", "n")).unwrap();
     let mine = old.create_playlist("Mine").unwrap();
     old.add_to_playlist(mine, &video("1")).unwrap();
     old.add_to_playlist(mine, &video("2")).unwrap();
@@ -470,7 +495,7 @@ fn import_merges() {
     let (new, new_time) = library();
     // The same into an empty one.
     new_time.store(time.load(Relaxed) + HOUR, Relaxed);
-    let all = Imported { history: 2, subscriptions: 1, playlist_videos: 3 };
+    let all = Imported { history: 2, subscriptions: 1, niches: 1, playlist_videos: 3 };
     assert_eq!(new.import(&export).unwrap(), all);
     assert_eq!(new.export().unwrap(), export);
     assert!(new.seen().unwrap().has(&video("both")));

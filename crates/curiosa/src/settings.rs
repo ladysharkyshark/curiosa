@@ -564,7 +564,7 @@ async fn import(library: Library) -> Option<Told<String>> {
             .map_err(|error| l10n().import_not_read(error.to_string()))?;
         let added =
             library.import(&export).map_err(|error| l10n().import_failed(error.to_string()))?;
-        Ok(l10n().imported(added.history, added.subscriptions, added.playlist_videos))
+        Ok(l10n().imported(added.history, added.subscriptions, added.niches, added.playlist_videos))
     };
     Some(blocking(work).await)
 }

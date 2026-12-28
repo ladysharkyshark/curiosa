@@ -1,9 +1,11 @@
 use std::sync::Mutex;
 
 use super::*;
-use crate::testing::item;
-use crate::types::{Error, Features, Info, Protocol, Quality, Short, Stream, VideoItem};
-use crate::{Library, Site};
+use crate::testing::{item, niche};
+use crate::types::{
+    CreatorItem, Error, Features, Info, Protocol, Quality, Short, ShortsSource, Stream, VideoItem,
+};
+use crate::{Library, Site, SiteCreator};
 
 /// A site with 8 shorts on a page. Those of `quick` have their streams in the list.
 struct Fake {
@@ -30,13 +32,14 @@ impl Site for Arc<Fake> {
         &self.info
     }
 
-    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
+    fn shorts(&self, _: ShortsSource, cursor: Option<String>) -> Answer<'_, ShortPage> {
         Box::pin(async move {
             let page: u32 = cursor.map_or(0, |cursor| cursor.parse().unwrap());
             let short = |number: u32| Short {
                 item: item(&format!("{}{number}", self.info.id)),
                 url: "address".into(),
                 media: self.quick.then(|| media("from the list")),
+                niches: vec![],
             };
             let items = (page * 8..page * 8 + 8).map(short).collect();
             Ok(ShortPage { items, next: Some((page + 1).to_string()) })
@@ -58,6 +61,7 @@ impl Site for Arc<Fake> {
                 tags: vec![],
                 related: vec![],
                 favourite: None,
+                niches: vec![],
                 media: Ok(media("from the video")),
             })
         })
@@ -72,6 +76,7 @@ fn site(id: &str, quick: bool) -> Arc<Fake> {
         site_hosts: vec![],
         media_hosts: vec![],
         login_values: vec![],
+        login_addresses: vec![],
         token_page: None,
         settings: vec![],
         features: Features::SHORTS,
@@ -211,4 +216,110 @@ async fn mixes_the_sites_and_never_moves_what_is_visible() {
     assert_eq!(id(&shorts), "quick0");
     let sites: HashSet<_> = shorts.feed().videos().iter().map(|video| &video.site).collect();
     assert_eq!(sites.len(), 2);
+}
+
+/// A site whose shorts are named after where they are from.
+struct Niches {
+    info: Info,
+    asked: Mutex<Vec<ShortsSource>>,
+}
+
+impl Site for Arc<Niches> {
+    fn info(&self) -> &Info {
+        &self.info
+    }
+
+    fn shorts(&self, source: ShortsSource, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        self.asked.lock().unwrap().push(source.clone());
+        Box::pin(async move {
+            let name = match source {
+                ShortsSource::Everything => "all".to_owned(),
+                ShortsSource::Niche(id) if id == "gone" => return Err(Error::NotFound.into()),
+                ShortsSource::Niche(id) | ShortsSource::Creator(id) => id,
+            };
+            let page: u32 = cursor.map_or(0, |cursor| cursor.parse().unwrap());
+            let short = |number| Short {
+                item: item(&format!("{name} {number}")),
+                url: "address".into(),
+                media: Some(media("from the list")),
+                niches: vec![niche("niches", "one").item],
+            };
+            let items = (page * 6..page * 6 + 6).map(short).collect();
+            Ok(ShortPage { items, next: Some((page + 1).to_string()) })
+        })
+    }
+}
+
+fn with_niches(follows: &[&str]) -> (Arc<Niches>, Core) {
+    let features = Features::SHORTS | Features::NICHES | Features::CREATOR_SHORTS;
+    let info = Info { features, ..site("niches", true).info.clone() };
+    let site = Arc::new(Niches { info, asked: Mutex::default() });
+    let core = Core::with_sites(vec![Arc::new(site.clone())], Library::in_memory().unwrap());
+    for id in follows {
+        core.library().follow_niche(&niche("niches", id)).unwrap();
+    }
+    (site, core)
+}
+
+/// The IDs on a page, and its cursor.
+async fn page(core: &Core, cursor: Option<String>) -> (Vec<String>, Option<String>) {
+    let page = core.shorts_page("niches", cursor).await.unwrap();
+    (page.items.into_iter().map(|item| item.id).collect(), page.next)
+}
+
+#[tokio::test]
+async fn most_are_of_what_someone_follows() {
+    let (_, core) = with_niches(&["one", "two"]);
+    let who = CreatorItem { id: "who".into(), name: "Who".into(), avatar: None, ai: false };
+    core.library().subscribe(&SiteCreator { site: "niches".into(), item: who }).unwrap();
+    let (ids, next) = page(&core, None).await;
+    let of = |name: &str| ids.iter().filter(|id| id.starts_with(name)).count();
+    assert_eq!([of("one"), of("two"), of("who"), of("all")], [6; 4]);
+    for four in ids.chunks(4) {
+        assert!(four[3].starts_with("all"), "{four:?}");
+    }
+    let (second, _) = page(&core, next).await;
+    assert!(second.iter().all(|id| !ids.contains(id)));
+}
+
+#[tokio::test]
+async fn what_someone_follows_takes_turns() {
+    let names = ["1", "2", "3", "4", "5", "6"];
+    let (site, core) = with_niches(&names);
+    let (_, next) = page(&core, None).await;
+    assert_eq!(site.asked.lock().unwrap().len(), 4, "not all at once");
+    page(&core, next).await;
+    let mut asked: Vec<_> = site.asked.lock().unwrap().iter().filter_map(niche_of).collect();
+    asked.sort();
+    assert_eq!(asked, names, "each once");
+}
+
+fn niche_of(source: &ShortsSource) -> Option<String> {
+    if let ShortsSource::Niche(id) = source { Some(id.clone()) } else { None }
+}
+
+#[tokio::test]
+async fn goes_on_without_a_niche_that_is_gone_and_without_what_was_watched() {
+    let (site, core) = with_niches(&["gone", "one"]);
+    let watched = SiteVideo { site: "niches".into(), item: item("one 0") };
+    core.library().watched_short(&watched, None).unwrap();
+    let (ids, next) = page(&core, None).await;
+    assert!(ids.contains(&"one 1".into()) && !ids.contains(&"one 0".into()));
+    page(&core, next).await;
+    let asked = site.asked.lock().unwrap();
+    let gone = asked.iter().filter(|source| niche_of(source).as_deref() == Some("gone"));
+    assert_eq!(gone.count(), 1);
+}
+
+#[tokio::test]
+async fn a_short_says_which_niches_it_is_in() {
+    let (_, core) = with_niches(&[]);
+    let what = What::Niche { site: "niches".into(), id: "two".into(), name: "Two".into() };
+    let mut feed = core.feed(what);
+    let request = feed.more().remove(0);
+    let page = core.page(feed.what(), request).await;
+    feed.loaded("niches", page.map_err(Arc::new), true);
+    assert_eq!(feed.videos()[0].item.id, "two 0");
+    let video = core.short(&feed.videos()[0]).await.unwrap();
+    assert_eq!(video.niches[0].id, "one");
 }

@@ -48,7 +48,7 @@ lock-not-changed = The lock couldn't be changed: { $error }.
 
 backup = Backup
 export = Export
-    .details = Subscriptions, playlists, history, and AI marks in one file, which everyone can read who gets it
+    .details = Subscriptions, niches, playlists, history, and AI marks in one file, which everyone can read who gets it
     .done = Exported.
 # $error (String)
 export-failed = The export failed. { $error }
@@ -58,8 +58,9 @@ import = Import
     .details = Adds to what is here. Nothing is replaced
 # $history (Number)
 # $subscriptions (Number)
+# $niches (Number)
 # $playlists (Number)
-imported = New in the history: { $history }. New subscriptions: { $subscriptions }. New in playlists: { $playlists }.
+imported = New in the history: { $history }. New subscriptions: { $subscriptions }. New niches: { $niches }. New in playlists: { $playlists }.
 # $error (String)
 import-failed = The import failed. { $error }
 # $error (String)

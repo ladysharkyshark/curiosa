@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection, VideoPage};
+use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection, Niche, VideoPage};
 use curiosa_core::{
     CallError, Core, Feed, FeedState, Library, NewOfSubscriptions, PageRequest, Progress,
-    SiteCreator, SiteVideo, What, l10n,
+    SiteCreator, SiteNiche, SiteVideo, What, l10n,
 };
 use iced::widget::{button, column, container, row, sensor, space, text};
 use iced::{Center, Color, Fill, Shrink, Task, Theme, task};
@@ -14,11 +14,11 @@ use iced::{Center, Color, Fill, Shrink, Task, Theme, task};
 use crate::card::{self, Names};
 use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, Message, Place, filters, watch, words};
+use crate::{Element, Message, Place, filters, niches, watch, words};
 
 /// How wide the page has to be for two videos to carry on with.
 const TWO_UNFINISHED: f32 = 720.0;
-const AVATAR: f32 = 132.0;
+pub const AVATAR: f32 = 132.0;
 const RECOMMENDED: What = What::Home(HomeSection::Recommended);
 /// What the start page can show, in the order of its tabs.
 fn sections() -> [(HomeSection, String); 3] {
@@ -44,6 +44,8 @@ pub struct List {
     unfinished: Vec<(Arc<SiteVideo>, Progress)>,
     /// Only on the page of a creator.
     creator: Option<About>,
+    /// Only on the page of a niche, with whether someone follows it.
+    niche: Option<(SiteNiche, bool)>,
 }
 
 /// What is above the videos of a creator.
@@ -72,9 +74,19 @@ impl List {
             loading: HashMap::new(),
             unfinished: vec![],
             creator: None,
+            niche: None,
         };
         list.refresh(core.library());
         let mut task = list.more(core);
+        if let What::Niche { site, id: niche, name } = &what {
+            let details = core.niche(site, niche.clone());
+            let details = Task::perform(details, move |result| {
+                Message::AboutNiche(id, result.map(Box::new).map_err(Arc::new))
+            });
+            list.niche = Some((niches::only_named(site, niche, name), false));
+            list.refresh(core.library());
+            task = Task::batch([task, details]);
+        }
         if let What::Creator { site, id: creator, name } = what {
             let details = core.creator(&site, creator.clone());
             let details = Task::perform(details, move |result| {
@@ -111,6 +123,10 @@ impl List {
             *ai = library.is_ai_creator(&creator.site, &creator.item);
             let now = library.is_subscribed(&creator.site, &creator.item.id);
             *subscribed = watch::log_problem(now).unwrap_or(false);
+        }
+        if let Some((niche, followed)) = &mut self.niche {
+            let now = library.follows_niche(&niche.site, &niche.item.id);
+            *followed = watch::log_problem(now).unwrap_or(false);
         }
     }
 
@@ -189,6 +205,25 @@ impl List {
         Some((site.clone(), item.avatar.clone()?))
     }
 
+    /// Takes what a site says about the niche, and returns its picture's site and address.
+    pub fn about_niche(
+        &mut self,
+        result: Result<Box<Niche>, Arc<CallError>>,
+    ) -> Option<(String, String)> {
+        let (niche, _) = self.niche.as_mut()?;
+        match result {
+            Ok(details) => niche.item = Niche { id: niche.item.id.clone(), ..*details },
+            // If it matters, loading the videos fails too.
+            Err(error) => log::info!("{}", words::error(&niche.site, &error)),
+        }
+        Some((niche.site.clone(), niche.item.picture.clone()?))
+    }
+
+    /// The niche, and whether someone follows it.
+    pub fn niche(&self) -> Option<&(SiteNiche, bool)> {
+        self.niche.as_ref()
+    }
+
     /// The creator, and whether someone follows them.
     pub fn creator(&self) -> Option<(&SiteCreator, bool)> {
         self.creator.as_ref().map(|about| (&about.creator, about.subscribed))
@@ -264,6 +299,10 @@ impl List {
             What::Shorts => None,
             What::Creator { .. } => self.creator.as_ref().map(|about| {
                 about.view(names, pictures, !core.library().incognito(), self.is_loaded())
+            }),
+            What::Niche { .. } => self.niche.as_ref().map(|(niche, followed)| {
+                let keeps = !core.library().incognito();
+                niches::about(niche, *followed, keeps, self.is_loaded(), names, pictures)
             }),
         };
         // Without anything in them, they would still have space around them.

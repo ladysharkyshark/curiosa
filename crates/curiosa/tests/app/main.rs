@@ -58,6 +58,7 @@ fn main() {
     test.filter();
     test.hide_ai();
     test.watch_shorts();
+    test.follow_niches();
     test.look_at_library();
     test.download(folder.path());
     test.change_settings();
@@ -103,6 +104,9 @@ fn check_library(folder: &Path) {
     let shorts = library.shorts_history("", None).unwrap().rows;
     let shorts: Vec<_> = shorts.iter().map(|short| short.video.item.id.as_str()).collect();
     assert_eq!(shorts, ["short-0"]);
+    let niches = library.followed_niches().unwrap();
+    let niches: Vec<_> = niches.iter().map(|niche| niche.item.id.as_str()).collect();
+    assert_eq!(niches, ["lighthouses", "slow trains"]);
     assert_eq!(library.settings().home, HomeSection::Newest);
 }
 
@@ -415,6 +419,35 @@ impl Test {
         self.expect("short in fullscreen", |p| share(p, is_green) > 0.4);
         self.run("wtype", &["-k", "Escape"]);
         self.expect("not in fullscreen any more", |p| share(p, is_green) < 0.4);
+    }
+
+    fn follow_niches(&mut self) {
+        // The invitation beside the short, which has the button to subscribe below it.
+        let invites = |p: &image::RgbImage| is_pink(p.get_pixel(1125, 402).0);
+        self.expect("an invitation to follow niches", invites);
+        self.click(859, 222);
+        let results = |p: &image::RgbImage| {
+            [217, 331].map(|y| is_blue(p.get_pixel(331, y).0) || is_blue(p.get_pixel(360, y).0))
+        };
+        self.expect("all niches", |p| results(p) == [true, true]);
+        self.run("wtype", &["slow", "-k", "Return"]);
+        self.expect("the niches that fit", |p| results(p) == [true, false]);
+        self.click(350, 170);
+        let button = |p: &image::RgbImage| is_pink(p.get_pixel(485, 175).0);
+        self.expect("a niche", |p| button(p) && share(p, is_blue) > 0.2);
+        self.run("wtype", &["s"]);
+        self.expect("the niche is followed", |p| !button(p));
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("the niches that fit again", |p| results(p) == [true, false]);
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("no invitation any more", |p| share(p, is_green) > 0.06 && !invites(p));
+
+        // The names below the title open a list with buttons.
+        self.click(855, 341);
+        std::thread::sleep(Duration::from_millis(500));
+        self.click(1085, 342);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect("a niche of the short is followed", |p| !invites(p));
     }
 
     /// The page in the menu that is at this height.

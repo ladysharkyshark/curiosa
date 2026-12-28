@@ -141,7 +141,7 @@ fn short(entry: &Value) -> Option<Short> {
         ..VideoItem::new(id, text(&entry["videoTitle"])?)
     };
     let media = (!streams.is_empty()).then_some(Media { streams, subtitles: vec![] });
-    Some(Short { url: video::url(id), media, item })
+    Some(Short { url: video::url(id), media, niches: vec![], item })
 }
 
 /// The next few of a section, and where it goes on.
@@ -230,7 +230,7 @@ mod tests {
     fn reads_the_page() {
         let shorts = on_page(PAGE).unwrap();
         assert_eq!(shorts.len(), 2);
-        let Short { item, url, media } = &shorts[0];
+        let Short { item, url, media, .. } = &shorts[0];
         assert_eq!((item.id.as_str(), item.title.as_str()), ("6a00000000001", "Sample & Title 1"));
         assert_eq!((item.duration, item.height), (Some(61), Some(1080)));
         assert_eq!(item.creator.as_ref().unwrap().id, "model/sample-model-1");

@@ -15,6 +15,7 @@ workspace = true
 base64 = "0.23"
 broadcast-core = { version = "0.1.2", default-features = false }
 bytes = "1.12.2"
+fastrand = "2"
 fluent-typed = "0.10.1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 isobmff = { version = "0.2.3", default-features = false }

@@ -91,6 +91,9 @@ Android will call the same core, so it is shaped for that from the start:
   one and then of the next, never two at once, and nothing ahead on a site that failed. Streams that came with the
   list are only kept in memory, for 10 minutes. A plugin can keep a short text there too, such as a token
   (`remember` and `recall`).
+- For a site with the features `niches` or `creator-shorts`, `shorts/mix.rs` puts together what someone follows there
+  and what the site picks. It asks for at most three followed ones per page, in turns. `NicheList` in `niches.rs`
+  is for finding niches, and `library/niches.rs` keeps the followed ones.
 - A site with the feature `ai-videos` has a list of them, which `checks.rs` reads once a day, because the
   site's other lists don't say which ones they are. At most 10 pages, with 10 seconds between them.
 

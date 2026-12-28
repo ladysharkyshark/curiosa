@@ -1,6 +1,7 @@
 //! For the tests.
 
-use crate::types::VideoItem;
+use crate::SiteNiche;
+use crate::types::{Niche, VideoItem};
 
 /// A video of which only the ID is known.
 pub fn item(id: &str) -> VideoItem {
@@ -19,4 +20,17 @@ pub fn item(id: &str) -> VideoItem {
         watched: None,
         ai: false,
     }
+}
+
+/// A niche whose name is its ID.
+pub fn niche(site: &str, id: &str) -> SiteNiche {
+    let item = Niche {
+        id: id.into(),
+        name: id.into(),
+        description: None,
+        picture: None,
+        members: None,
+        videos: None,
+    };
+    SiteNiche { site: site.into(), item }
 }

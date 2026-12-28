@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use curiosa_core::types::{
     Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
-    Features, Header, HomeSection, Info, Link, Media, NumberSetting, Protocol, Quality, Query,
-    RequestError, Setting, SettingKind, SettingOption, Short, ShortPage, Sort, Stream, Video,
-    VideoItem, VideoPage,
+    Features, Header, HomeSection, Info, Link, Media, Niche, NichePage, NumberSetting, Protocol,
+    Quality, Query, RequestError, Setting, SettingKind, SettingOption, Short, ShortPage,
+    ShortsSource, Sort, Stream, Video, VideoItem, VideoPage,
 };
 use curiosa_core::{Answer, CallError, Cookies, Response, SettingValue, SettingValues, Site};
 use url::Url;
@@ -87,6 +87,7 @@ impl MadeUp {
             site_hosts: vec![format!("{id}.test")],
             media_hosts: vec![],
             login_values: vec![],
+            login_addresses: vec![],
             token_page: own.then(|| "/tokens".into()),
             settings: if own { settings() } else { vec![] },
             features: Features::RECOMMENDED
@@ -102,6 +103,7 @@ impl MadeUp {
                     "alpha" => {
                         Features::MIN_HEIGHT
                             | Features::SHORTS
+                            | Features::NICHES
                             | Features::ACCOUNT
                             | Features::REPORT_WATCHED
                             | Features::SUBSCRIPTIONS
@@ -158,7 +160,7 @@ pub fn item(site: &str, words: &str, number: usize) -> VideoItem {
         preview: (site == "alpha").then(|| "asset:///videos/h264-480/index.m3u8".into()),
         animation: None,
         watched: None,
-        duration: Some(if words == "short" { SHORT_LENGTH } else { LENGTH }),
+        duration: Some(if words.starts_with("short") { SHORT_LENGTH } else { LENGTH }),
         height: Some(1080),
         views: Some(1234 * (number as u64 + 1)),
         rating: Some(94),
@@ -186,6 +188,20 @@ impl Drop for Slow {
     fn drop(&mut self) {
         STOPPED.fetch_add(1, Ordering::SeqCst);
         log::info!("made-up: a call was stopped");
+    }
+}
+
+const NICHES: [&str; 5] =
+    ["Lighthouses", "Tide pools", "Slow trains", "Night markets", "Paper birds"];
+
+fn niche(name: &str) -> Niche {
+    Niche {
+        id: name.to_lowercase().replace(' ', "_"),
+        name: name.into(),
+        description: None,
+        picture: Some(format!("https://alpha.test/{}", name.len())),
+        members: Some(name.len() as u64 * 1234),
+        videos: Some(name.len() as u64 * 56),
     }
 }
 
@@ -230,6 +246,7 @@ impl Site for MadeUp {
         let link = path.and_then(|path| match path.split_once('/')? {
             ("video", id) => Some(Link::Video(id.into())),
             ("creator", id) => Some(Link::Creator(id.into())),
+            ("niche", id) => Some(Link::Niche(id.into())),
             _ => None,
         });
         Box::pin(async { Ok(link) })
@@ -273,7 +290,7 @@ impl Site for MadeUp {
             // Here it works.
             _ if words == "adaptive" => vec![stream("av1-1080", Quality::Adaptive)],
             // Can only be downloaded.
-            _ if words == "short" => vec![stream("short", Quality::Height(854))],
+            _ if words.starts_with("short") => vec![stream("short", Quality::Height(854))],
             _ if words == "slow" => vec![stream("slow", Quality::Height(480))],
             // And here none does.
             2 => [
@@ -298,8 +315,13 @@ impl Site for MadeUp {
             performers: vec![ann(site), creator(site, "bea", "Bea")],
             tags: ["window", "morning", "slow", "one more tag"].map(Into::into).into(),
             related: (100..108).map(|number| item(site, "related", number)).collect(),
+            niches: if site == "alpha" {
+                NICHES[..2].iter().map(|name| niche(name)).collect()
+            } else {
+                vec![]
+            },
             media: match number {
-                1 if words != "short" => Err(Error::PremiumRequired),
+                1 if !words.starts_with("short") => Err(Error::PremiumRequired),
                 _ => Ok(Media { streams, subtitles: vec![] }),
             },
         }))
@@ -330,18 +352,35 @@ impl Site for MadeUp {
     }
 
     /// Alpha has the streams in the list, and Beta has to be asked for each video.
-    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
-        let page = self.page("short", cursor);
+    fn shorts(&self, source: ShortsSource, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        let words = match source {
+            ShortsSource::Everything => "short".into(),
+            ShortsSource::Niche(id) | ShortsSource::Creator(id) => format!("short {id}"),
+        };
+        let page = self.page(&words, cursor);
         Box::pin(async move {
             let page = page.await?;
             let mut items = vec![];
             for item in page.items {
                 let video = self.video(item.id.clone()).await?;
                 let media = video.media.ok().filter(|_| self.id() == "alpha");
-                items.push(Short { item, url: video.url, media });
+                items.push(Short { item, url: video.url, media, niches: video.niches });
             }
             Ok(ShortPage { items, next: page.next })
         })
+    }
+
+    fn niches(&self, words: Option<String>, _: Option<String>) -> Answer<'_, NichePage> {
+        let words = words.unwrap_or_default();
+        let items = NICHES.iter().filter(|name| name.to_lowercase().contains(words.as_str()));
+        self.after(Ok(NichePage { items: items.map(|name| niche(name)).collect(), next: None }))
+    }
+
+    fn niche(&self, id: String) -> Answer<'_, Niche> {
+        let niche = NICHES.iter().map(|name| niche(name)).find(|niche| niche.id == id);
+        let description = Some("What belongs in it, in a sentence.".into());
+        let niche = niche.map(|niche| Niche { description, ..niche });
+        self.after(niche.ok_or(CallError::Site(Error::NotFound)))
     }
 
     fn favourites(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {

@@ -19,6 +19,7 @@ mod log_file;
 mod made_up;
 #[cfg(feature = "made-up")]
 mod made_up_repo;
+mod niches;
 mod playlists;
 mod plugins;
 mod run;
@@ -39,10 +40,11 @@ pub use crate::labels::{
     Labels, automatic_now, downloads_running, labels, quality_name, speed_name,
 };
 pub use crate::list::{
-    CreatorView, HomeTab, ListKind, ListView, LoginHint, Note, NoteAction, SiteButton, Unfinished,
-    VideoList,
+    CreatorView, HomeTab, ListKind, ListView, LoginHint, NicheView, Note, NoteAction, SiteButton,
+    Unfinished, VideoList,
 };
 pub use crate::log_file::{Level, log_line, log_text, start_log};
+pub use crate::niches::{NicheRow, NicheSearch, NichesView};
 pub use crate::playlists::{PlaylistChoice, PlaylistLine, PlaylistPage, PlaylistRow, PlaylistView};
 pub use crate::plugins::{
     InstallQuestion, OfferRow, PluginPlace, PluginRow, PluginUpdate, PluginWords, Plugins,

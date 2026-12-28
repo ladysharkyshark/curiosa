@@ -78,6 +78,11 @@ copied = { $count ->
     [one] You follow 1 more creator here now.
    *[other] You follow { $count } more creators here now.
 }
+# $count (Number)
+copied-niches = { $count ->
+    [one] You follow 1 more niche here now.
+   *[other] You follow { $count } more niches here now.
+}
 copied-nobody = Nobody new could be copied.
 # $site (String)
 # $lists (String) - Such as "channels and pornstars".

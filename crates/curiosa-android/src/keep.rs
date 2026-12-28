@@ -28,7 +28,7 @@ impl Core {
         let added = self.core.library().import(&file);
         let added = added
             .map_err(|error| Problem::Library { words: l10n().import_failed(error.to_string()) })?;
-        Ok(l10n().imported(added.history, added.subscriptions, added.playlist_videos))
+        Ok(l10n().imported(added.history, added.subscriptions, added.niches, added.playlist_videos))
     }
 
     /// Deletes what an export has, and says so.

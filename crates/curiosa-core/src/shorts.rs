@@ -1,10 +1,12 @@
 //! Short videos, one after the other.
 
+mod mix;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::types::{Media, ShortPage, Video, VideoPage};
+use crate::types::{Media, Niche, ShortPage, Video, VideoPage};
 use crate::{Answer, CallError, Core, Feed, FeedState, PageRequest, SiteVideo, What, stream};
 
 /// How long the streams that came with a list are used. Their addresses expire, and then the site is
@@ -27,6 +29,7 @@ struct Kept {
     id: String,
     url: String,
     media: Media,
+    niches: Vec<Niche>,
     at: Instant,
 }
 
@@ -38,7 +41,8 @@ impl ShortStreams {
             if let Some(media) = short.media {
                 all.retain(|kept| kept.site != site || kept.id != short.item.id);
                 let (site, id) = (site.to_owned(), short.item.id.clone());
-                all.push_back(Kept { site, id, url: short.url, media, at: Instant::now() });
+                let (url, niches) = (short.url, short.niches);
+                all.push_back(Kept { site, id, url, media, niches, at: Instant::now() });
             }
             short.item
         });
@@ -54,7 +58,7 @@ impl ShortStreams {
         all.retain(|kept| kept.at.elapsed() < FRESH);
         let same = |kept: &Kept| kept.site == video.site && kept.id == video.item.id;
         let index = all.iter().position(same)?;
-        let Kept { url, media, .. } = all.remove(index)?;
+        let Kept { url, media, niches, .. } = all.remove(index)?;
         Some(Video {
             item: video.item.clone(),
             url,
@@ -63,6 +67,7 @@ impl ShortStreams {
             tags: vec![],
             related: vec![],
             favourite: None,
+            niches,
             media: Ok(media),
         })
     }
@@ -75,8 +80,18 @@ impl Core {
         site: &str,
         cursor: Option<String>,
     ) -> Answer<'static, VideoPage> {
+        let core = self.clone();
+        let page = self.call(site, |site| mix::page(core, site, cursor));
+        self.take_shorts(site, page)
+    }
+
+    /// Keeps the streams of a page, and returns the rest.
+    pub(crate) fn take_shorts(
+        &self,
+        site: &str,
+        page: Answer<'static, ShortPage>,
+    ) -> Answer<'static, VideoPage> {
         let (core, id) = (self.clone(), site.to_owned());
-        let page = self.call(site, |site| async move { site.shorts(cursor).await });
         Box::pin(async move {
             let page = core.0.short_streams.take(&id, page.await?);
             crate::core::log_problem(core.library().found_ai(&id, &page.items).map(drop));

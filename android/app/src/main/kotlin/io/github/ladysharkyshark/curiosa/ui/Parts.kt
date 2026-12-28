@@ -278,6 +278,7 @@ fun NoteView(note: Note, modifier: Modifier = Modifier, onAction: (NoteAction) -
             is NoteAction.Retry -> labels.tryAgain
             NoteAction.ShowAi -> labels.showHidden
             is NoteAction.LogIn -> labels.logIn
+            NoteAction.FindNiches -> labels.findNiches
             null -> null
         }
     Notice(note.words, modifier, button) { note.action?.let(onAction) }
@@ -442,7 +443,14 @@ fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     // Half open, its end would be behind Android's buttons.
     val values = setOf(SheetValue.Hidden, SheetValue.Expanded)
     ModalBottomSheet(onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, values)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp), content = content)
+        // A quiet button usually has the color of the sheet, and would look like plain words.
+        val colors = MaterialTheme.colorScheme
+        MaterialTheme(colors.copy(secondaryContainer = colors.background)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                content = content,
+            )
+        }
     }
 }
 

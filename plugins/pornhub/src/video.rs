@@ -169,6 +169,7 @@ pub fn video(
         // Its own is the same text for every video.
         description: None,
         favourite: None,
+        niches: vec![],
         performers: performers
             .into_iter()
             .filter_map(|link| creator(link, first(link, "img")))

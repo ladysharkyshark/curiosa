@@ -11,6 +11,7 @@ use tokio::task::JoinSet;
 
 use crate::core::{Core, Problem};
 use crate::known::{Known, Person, Rows, VideoRow};
+use crate::niches::{NicheRow, NicheRows};
 use crate::run::{Listener, changed_rows, enter, log_problem};
 
 /// Everything that is new on the page since the last time.
@@ -26,6 +27,12 @@ pub struct SubscriptionsView {
     pub creators: Vec<Followed>,
     /// Such as `3 creators`.
     pub creators_title: String,
+    /// The niches that someone follows, by name.
+    pub niches: Vec<NicheRow>,
+    /// Such as `3 niches`.
+    pub niches_title: String,
+    /// Whether some site has niches to follow.
+    pub has_niches: bool,
     /// How many videos are new, also those that are not in the rows yet.
     pub new: u32,
     /// The same in words.
@@ -225,12 +232,19 @@ impl Inner {
             new: *new,
         });
         let new = state.creators.iter().map(|creator| creator.new).sum();
+        let niches = log_problem(library.followed_niches()).unwrap_or_default();
+        let niche_rows = NicheRows::new(&self.core);
+        let niches = niches.iter().map(|niche| niche_rows.row(&niche.site, &niche.item));
+        let niches: Vec<_> = niches.collect();
         SubscriptionsView {
             same,
             rows,
             waits: state.next.is_some(),
             creators: creators.collect(),
             creators_title: l10n().creators(state.creators.len()),
+            niches_title: l10n().niche_count(niches.len()),
+            niches,
+            has_niches: !self.core.sites_with_niches().is_empty(),
             new,
             new_title: if new == 0 { l10n().nothing_new() } else { l10n().new_videos(new) },
             hidden: words::hidden_ai(hidden as usize),

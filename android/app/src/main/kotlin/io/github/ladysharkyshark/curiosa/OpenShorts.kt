@@ -2,6 +2,7 @@ package io.github.ladysharkyshark.curiosa
 
 import android.content.Context
 import io.github.ladysharkyshark.curiosa.core.Level
+import io.github.ladysharkyshark.curiosa.core.NicheRow
 import io.github.ladysharkyshark.curiosa.core.ShortsList
 import io.github.ladysharkyshark.curiosa.core.ShortsView
 import io.github.ladysharkyshark.curiosa.core.VideoRow
@@ -95,6 +96,9 @@ class OpenShorts(
         list.reload()
         play()
     }
+
+    /** Follows a niche of the visible one, or stops that. */
+    fun follow(video: OpenVideo, niche: NicheRow) = video.follow(niche) { list.refresh() }
 
     /** Asks a site again whose list failed. */
     fun retry(site: String) = list.retry(site)

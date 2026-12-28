@@ -5,6 +5,7 @@ mod answers;
 mod downloads;
 mod history;
 mod logins;
+mod niches;
 mod playlists;
 mod plugins;
 mod refusals;
@@ -53,6 +54,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version10.sql"),
     include_str!("version11.sql"),
     include_str!("version12.sql"),
+    include_str!("version13.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.

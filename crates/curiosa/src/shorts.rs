@@ -13,7 +13,7 @@ use iced::{Center, Color, Fill, Task, task};
 use crate::card::{self, Names};
 use crate::pictures::Pictures;
 use crate::watch::{Sound, Watch};
-use crate::{Element, PADDING, filters, look, words};
+use crate::{Element, PADDING, filters, look, niches, words};
 
 /// How wide the names and buttons beside a short are.
 const ABOUT: f32 = 310.0;
@@ -46,6 +46,8 @@ pub struct Page {
     /// The one that a site is asked for.
     loading: Option<(Arc<SiteVideo>, task::Handle)>,
     wheel: Wheel,
+    /// Whether to invite someone to follow niches, because they follow none.
+    invites: bool,
     /// Since when another page is above this one.
     stopped: Option<Instant>,
 }
@@ -62,7 +64,16 @@ impl Page {
             pages: HashMap::new(),
             loading: None,
             wheel: Wheel::default(),
+            invites: niches::invites(core),
             stopped: None,
+        }
+    }
+
+    /// Asks the library again.
+    pub fn refresh(&mut self, core: &Core) {
+        self.invites = niches::invites(core);
+        if let Some(watch) = &mut self.watch {
+            watch.refresh(core);
         }
     }
 
@@ -253,7 +264,11 @@ impl Page {
             .height(tall)
             .style(|_| container::background(Color::BLACK));
         let short = column![player, peek].spacing(GAP).width(wide);
-        let about = column(failed).push(watch.about_short()).spacing(18).width(ABOUT);
+        let about = column(failed)
+            .push(self.invites.then(niches::invitation))
+            .push(watch.about_short())
+            .spacing(18)
+            .width(ABOUT);
         let about = container(about).height(tall).align_y(Center).clip(true);
         let content = row![space::horizontal(), short, about, space::horizontal()];
         mouse_area(content.spacing(PADDING))

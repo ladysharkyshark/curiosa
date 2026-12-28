@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use curiosa_core::types::{
     Block, ChosenFilter, CreatorItem, Error, Features, HomeSection, Link, Query, RequestError,
-    SettingKind, Sort, VideoItem, VideoPage,
+    SettingKind, ShortsSource, Sort, VideoItem, VideoPage,
 };
 use curiosa_core::{
     CallError, Cookie, Cookies, Engine, Fetch, Plugin, Request, Response, Runtime, SettingValue,
@@ -131,6 +131,8 @@ struct Site {
     saved: Arc<Saved>,
     video: (String, String),
     creator: (String, String),
+    /// Only for sites that have niches.
+    niche: (String, String),
 }
 
 impl Site {
@@ -176,7 +178,7 @@ impl Site {
             List::WatchHistory => self.with_login("1").watch_history(cursor).await,
             List::AiVideos => self.plugin.ai_videos(cursor).await,
             List::Shorts => {
-                let page = self.plugin.shorts(cursor).await?;
+                let page = self.plugin.shorts(ShortsSource::Everything, cursor).await?;
                 assert!(page.items.iter().all(|short| short.url.starts_with("https://")));
                 let items = page.items.into_iter().map(|short| short.item).collect();
                 Ok(VideoPage { items, next: page.next })
@@ -212,6 +214,10 @@ impl Site {
         if self.has(Features::SUBSCRIPTIONS) {
             results.push(("subscriptions", plugin.subscriptions(None).await.map(drop)));
         }
+        if self.has(Features::NICHES | Features::ACCOUNT) {
+            let niches = plugin.followed_niches(None).await;
+            results.push(("followed_niches", niches.map(drop)));
+        }
         if self.has(Features::NEW_VIDEOS) {
             results.push(("new_videos", plugin.new_videos(None).await.map(drop)));
         }
@@ -239,6 +245,16 @@ impl Site {
         }
         if self.has(Features::CREATORS) {
             results.push(("creator", plugin.creator(creator.clone()).await.map(drop)));
+        }
+        if self.has(Features::NICHES) {
+            let source = ShortsSource::Niche(self.niche.0.clone());
+            results.push(("shorts", plugin.shorts(source, None).await.map(drop)));
+            results.push(("niches", plugin.niches(None, None).await.map(drop)));
+            results.push(("niche", plugin.niche(self.niche.0.clone()).await.map(drop)));
+        }
+        if self.has(Features::CREATOR_SHORTS) {
+            let source = ShortsSource::Creator(creator.clone());
+            results.push(("shorts", plugin.shorts(source, None).await.map(drop)));
         }
         if self.has(Features::COMMENTS) {
             results.push(("comments", plugin.comments(video.clone(), None).await.map(drop)));
@@ -295,7 +311,8 @@ async fn load(runtime: &Runtime, folder: PathBuf) -> Site {
     let server = server.map(|s| (s.id.clone(), SettingValue::Server(text(&site["server"]))));
     let plugin = plugin.with_settings(&server.into_iter().collect());
     let (video, creator) = (pair(&site["video"]), pair(&site["creator"]));
-    let mut site = Site { folder: name, plugin, saved, video, creator };
+    let niche = pair(&site["niche"]);
+    let mut site = Site { folder: name, plugin, saved, video, creator, niche };
     if site.has(Features::NEEDS_ACCOUNT) {
         site.plugin = site.with_login("1");
     }
@@ -455,6 +472,42 @@ async fn shows_a_creator_and_comments() {
             assert_eq!(ids.len(), comments.len(), "a comment is there twice");
             let known = |parent: &String| ids.contains(parent);
             assert!(comments.iter().filter_map(|c| c.parent.as_ref()).all(known));
+        }
+    }
+}
+
+#[tokio::test]
+async fn shows_niches() {
+    for site in sites().await.iter().filter(|site| site.has(Features::NICHES)) {
+        let (id, url) = &site.niche;
+        let link = site.plugin.parse_url(url).await.unwrap();
+        assert!(matches!(link, Some(Link::Niche(link)) if link == *id));
+        let niche = site.plugin.niche(id.clone()).await.unwrap();
+        assert_eq!(niche.id, *id);
+        check_text(&niche.name);
+        assert!(niche.picture.is_some() && niche.members.is_some());
+
+        let first = site.plugin.niches(None, None).await.unwrap();
+        let searched = site.plugin.niches(Some("a & b".into()), None).await.unwrap();
+        let query = site.requests().pop().unwrap();
+        assert!(query.query_pairs().any(|(_, value)| value == "a & b"), "{query}");
+        for niche in first.items.iter().chain(&searched.items) {
+            check_text(&niche.name);
+            let _ = site.plugin.niche(niche.id.clone()).await;
+            assert!(!site.requests().is_empty(), "refuses the niche {}", niche.id);
+        }
+        assert!(!first.items.is_empty());
+
+        let mut sources = vec![ShortsSource::Niche(id.clone())];
+        if site.has(Features::CREATOR_SHORTS) {
+            sources.push(ShortsSource::Creator(site.creator.0.clone()));
+        }
+        for source in sources {
+            let page = site.plugin.shorts(source, None).await.unwrap();
+            assert!(!page.items.is_empty());
+            page.items.iter().for_each(|short| check_item(&short.item));
+            let niches = page.items.iter().flat_map(|short| &short.niches);
+            niches.for_each(|niche| check_text(&niche.name));
         }
     }
 }

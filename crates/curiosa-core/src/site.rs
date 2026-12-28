@@ -5,7 +5,8 @@ use crate::plugin::site_address;
 use crate::plugin_settings::SettingValues;
 use crate::types::{
     Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, HomeSection,
-    Info, Link, Query, RequestError, ShortPage, Video, VideoItem, VideoPage,
+    Info, Link, Niche, NichePage, Query, RequestError, ShortPage, ShortsSource, Video, VideoItem,
+    VideoPage,
 };
 use crate::{CallError, Cookies, Plugin, Response};
 
@@ -28,6 +29,15 @@ pub struct SiteCreator {
     pub site: String,
     /// Who.
     pub item: CreatorItem,
+}
+
+/// A niche, and the site that it is on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SiteNiche {
+    /// The ID of the site.
+    pub site: String,
+    /// Which one.
+    pub item: Niche,
 }
 
 /// What a site can do. Every [`Plugin`] is one, and the tests of the apps have their own.
@@ -131,7 +141,22 @@ pub trait Site: Send + Sync {
     }
 
     /// Short videos to swipe through. If one has no streams, [`video`](Self::video) has them.
-    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
+    fn shorts(&self, source: ShortsSource, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        unsupported((source, cursor))
+    }
+
+    /// Niches that fit the words, or all of them.
+    fn niches(&self, words: Option<String>, cursor: Option<String>) -> Answer<'_, NichePage> {
+        unsupported((words, cursor))
+    }
+
+    /// Details of a niche.
+    fn niche(&self, id: String) -> Answer<'_, Niche> {
+        unsupported(id)
+    }
+
+    /// The niches that someone follows on the site.
+    fn followed_niches(&self, cursor: Option<String>) -> Answer<'_, NichePage> {
         unsupported(cursor)
     }
 
@@ -259,8 +284,20 @@ impl Site for Plugin {
         Box::pin(self.library_size())
     }
 
-    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
-        Box::pin(self.shorts(cursor))
+    fn shorts(&self, source: ShortsSource, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        Box::pin(self.shorts(source, cursor))
+    }
+
+    fn niches(&self, words: Option<String>, cursor: Option<String>) -> Answer<'_, NichePage> {
+        Box::pin(self.niches(words, cursor))
+    }
+
+    fn niche(&self, id: String) -> Answer<'_, Niche> {
+        Box::pin(self.niche(id))
+    }
+
+    fn followed_niches(&self, cursor: Option<String>) -> Answer<'_, NichePage> {
+        Box::pin(self.followed_niches(cursor))
     }
 
     fn report_watched(

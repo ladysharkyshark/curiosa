@@ -20,6 +20,7 @@
 //!             site_hosts: vec!["www.example.com".into()],
 //!             media_hosts: vec!["*.examplecdn.com".into()],
 //!             login_values: vec![],
+//!             login_addresses: vec![],
 //!             token_page: None,
 //!             settings: Self::Settings::describe(),
 //!             features: Features::empty(),
@@ -43,6 +44,7 @@
 //!             url,
 //!             description: None,
 //!             favourite: None,
+//!             niches: vec![],
 //!             performers: vec![],
 //!             tags: vec![],
 //!             related: vec![],
@@ -242,7 +244,32 @@ pub trait Plugin {
     ///
     /// Someone goes from one to the next quickly. So if the list has the streams, put them into
     /// [`Short::media`], or else the app has to call [`video`](Self::video) for each of them.
-    fn shorts(cursor: Option<String>) -> impl Future<Output = Result<ShortPage>> {
+    ///
+    /// Only gets a source other than [`ShortsSource::Everything`] if [`Info::features`] has
+    /// [`Features::NICHES`] or [`Features::CREATOR_SHORTS`]. The app mixes some of those lists, so shorter
+    /// pages are better there, such as 40 videos.
+    fn shorts(
+        source: ShortsSource,
+        cursor: Option<String>,
+    ) -> impl Future<Output = Result<ShortPage>> {
+        unsupported((source, cursor))
+    }
+
+    /// Niches that fit the words, or all of them, those with the most members first.
+    fn niches(
+        words: Option<String>,
+        cursor: Option<String>,
+    ) -> impl Future<Output = Result<NichePage>> {
+        unsupported((words, cursor))
+    }
+
+    /// Details of a niche.
+    fn niche(id: String) -> impl Future<Output = Result<Niche>> {
+        unsupported(id)
+    }
+
+    /// The niches that they follow on the site.
+    fn followed_niches(cursor: Option<String>) -> impl Future<Output = Result<NichePage>> {
         unsupported(cursor)
     }
 
@@ -414,9 +441,24 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
         P::library_size().await
     }
 
-    async fn shorts(cursor: Option<String>) -> Result<ShortPage> {
+    async fn shorts(source: ShortsSource, cursor: Option<String>) -> Result<ShortPage> {
         start::<P>();
-        P::shorts(cursor).await
+        P::shorts(source, cursor).await
+    }
+
+    async fn niches(words: Option<String>, cursor: Option<String>) -> Result<NichePage> {
+        start::<P>();
+        P::niches(words, cursor).await
+    }
+
+    async fn get_niche(id: String) -> Result<Niche> {
+        start::<P>();
+        P::niche(id).await
+    }
+
+    async fn followed_niches(cursor: Option<String>) -> Result<NichePage> {
+        start::<P>();
+        P::followed_niches(cursor).await
     }
 
     async fn report_watched(video: String, position: u32, duration: Option<u32>) -> Result<()> {
@@ -438,8 +480,8 @@ pub fn now() -> Timestamp {
 /// Keeps a value for later calls, such as a token that every visitor gets. At most for so many seconds,
 /// and never longer than the app runs. It can be gone earlier.
 ///
-/// There is space for 16 names of up to 32 bytes, with values of up to 8000 bytes. It does nothing while
-/// someone is logged in, so that nothing of one account gets into another.
+/// There is space for 16 names of up to 32 bytes, with values of up to 8000 bytes. Calls with
+/// someone's login have values of their own, which are gone once they log out.
 pub fn remember(name: &str, value: &str, seconds: u32) {
     host::remember(name, value, seconds);
 }

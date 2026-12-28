@@ -52,6 +52,7 @@ impl Plugin for XVideos {
             // Which of its servers has a video changes.
             media_hosts: vec!["*.xvideos-cdn.com".into()],
             login_values: vec![],
+            login_addresses: vec![],
             token_page: None,
             settings: Self::Settings::describe(),
             features: Features::POPULAR

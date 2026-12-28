@@ -14,6 +14,7 @@ mod list;
 mod lock;
 mod look;
 mod menu;
+mod niches;
 mod pictures;
 mod playlists;
 mod plugins;
@@ -30,10 +31,10 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use curiosa_core::types::{CommentPage, Creator, HomeSection, Link, Video, VideoPage};
+use curiosa_core::types::{CommentPage, Creator, HomeSection, Link, Niche, Video, VideoPage};
 use curiosa_core::{
-    CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, Look, Search, SiteCreator, SiteVideo,
-    What, l10n,
+    CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, Look, Search, SiteCreator, SiteNiche,
+    SiteVideo, What, l10n,
 };
 use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
@@ -144,6 +145,8 @@ enum Page {
     /// With the ID of the video.
     Watch(Box<Watch>, String),
     Subscriptions(Box<Subscriptions>),
+    /// Where someone finds niches.
+    Niches(Box<niches::Page>),
     Playlists(Box<Playlists>),
     History(Box<History>),
     Downloads(Box<Downloads>),
@@ -158,6 +161,7 @@ impl Page {
             Self::List(page) => &mut page.scroll,
             Self::Watch(page, _) => &mut page.scroll,
             Self::Subscriptions(page) => &mut page.scroll,
+            Self::Niches(page) => &mut page.scroll,
             Self::Playlists(page) => &mut page.scroll,
             Self::History(page) => &mut page.scroll,
             Self::Downloads(page) => &mut page.scroll,
@@ -170,7 +174,7 @@ impl Page {
     fn place(&self) -> Option<Place> {
         match self {
             Self::List(list) => matches!(list.what(), What::Home(_)).then_some(Place::Home),
-            Self::Watch(..) => None,
+            Self::Watch(..) | Self::Niches(_) => None,
             Self::Subscriptions(_) => Some(Place::Subscriptions),
             Self::Playlists(_) => Some(Place::Playlists),
             Self::History(_) => Some(Place::History),
@@ -191,7 +195,8 @@ impl Page {
 
     /// Whether the field for searching is always above it.
     fn has_search(&self) -> bool {
-        matches!(self, Self::List(list) if !matches!(list.what(), What::Creator { .. }))
+        matches!(self, Self::List(list)
+            if !matches!(list.what(), What::Creator { .. } | What::Niche { .. }))
     }
 }
 
@@ -214,6 +219,11 @@ enum Message {
     Search(String),
     /// The site, ID and name of a creator.
     Creator(String, String, String),
+    /// The site, ID and name of a niche.
+    Niche(String, String, String),
+    /// Opens the page to find niches.
+    FindNiches,
+    Niches(niches::Message),
     /// The site that knows the address that was typed, and what is there.
     Found(Option<(String, Link)>),
     Go(Place),
@@ -249,6 +259,10 @@ enum Message {
     LogIn(String),
     /// What a site says about a creator.
     About(u64, Result<Box<Creator>, Arc<CallError>>),
+    /// What a site says about a niche.
+    AboutNiche(u64, Result<Box<Niche>, Arc<CallError>>),
+    /// Follows a niche, or stops that.
+    FollowNiche(SiteNiche, bool),
     /// Follows a creator, or stops that.
     Subscribe(SiteCreator, bool),
     Open(Arc<SiteVideo>),
@@ -627,15 +641,12 @@ impl App {
         match self.pages.last_mut() {
             Some(Page::List(list)) => list.refresh(library),
             Some(Page::Watch(watch, _)) => watch.refresh(&self.core),
-            Some(Page::Subscriptions(page)) => page.refresh(library),
+            Some(Page::Subscriptions(page)) => page.refresh(&self.core),
+            Some(Page::Niches(page)) => page.refresh(library),
             Some(Page::Playlists(page)) => page.refresh(library),
             Some(Page::History(page)) => page.refresh(library),
             Some(Page::Downloads(page)) => page.refresh(&self.core),
-            Some(Page::Shorts(page, _)) => {
-                if let Some(watch) = &mut page.watch {
-                    watch.refresh(&self.core);
-                }
-            }
+            Some(Page::Shorts(page, _)) => page.refresh(&self.core),
             Some(Page::Settings(_)) | None => {}
         }
     }
@@ -680,6 +691,27 @@ impl App {
             Message::Search(words) => return self.search(words),
             Message::Creator(site, id, name) => {
                 return self.list(What::Creator { site, id, name });
+            }
+            Message::Niche(site, id, name) => return self.list(What::Niche { site, id, name }),
+            Message::Found(Some((site, Link::Niche(id)))) => {
+                return self.list(What::Niche { site, name: id.clone(), id });
+            }
+            Message::FindNiches => {
+                let core = self.core.clone();
+                let (page, load) = niches::Page::new(self.id(), &core);
+                let page = self.push(Page::Niches(Box::new(page)));
+                let load = load.map(Message::Niches);
+                return Task::batch([page.chain(operation::focus(niches::SEARCH)), load]);
+            }
+            Message::Niches(message) => {
+                let core = self.core.clone();
+                let mut pages = self.pages.iter_mut();
+                let page = pages.find_map(|page| match page {
+                    Page::Niches(page) if message.is_for(page.id) => Some(page),
+                    _ => None,
+                });
+                let load = page.map_or_else(Task::none, |page| page.update(message, &core));
+                return load.map(Message::Niches);
             }
             Message::Found(Some((site, Link::Video(video)))) => {
                 return self.open(self.named(site), video, None);
@@ -766,6 +798,19 @@ impl App {
                     let avatar = list.about(result, core.library());
                     return avatar.map_or_else(Task::none, |(site, url)| self.avatar(&site, url));
                 }
+            }
+            Message::AboutNiche(id, result) => {
+                let picture = self.list_with(id).and_then(|list| list.about_niche(result));
+                return picture.map_or_else(Task::none, |(site, url)| self.avatar(&site, url));
+            }
+            Message::FollowNiche(niche, follow) => {
+                let library = self.core.library();
+                watch::log_problem(if follow {
+                    library.follow_niche(&niche)
+                } else {
+                    library.unfollow_niche(&niche.site, &niche.item.id)
+                });
+                self.refresh();
             }
             Message::Subscribe(creator, follow) => {
                 let library = self.core.library();
@@ -859,7 +904,7 @@ impl App {
             Message::Watch(message) => return self.watch(message),
             Message::Subscriptions(message) => {
                 if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
-                    page.update(message, self.core.library());
+                    page.update(message, &self.core);
                     self.read_library();
                 }
             }
@@ -1217,6 +1262,11 @@ impl App {
             Key::Character("n") => return self.next(),
             Key::Character("r") if !self.fullscreen => return self.reload_list(),
             Key::Character("s") => {
+                if let Some(Page::List(list)) = self.pages.last()
+                    && let Some((niche, followed)) = list.niche().cloned()
+                {
+                    return self.update(Message::FollowNiche(niche, !followed));
+                }
                 let creator = match self.pages.last() {
                     Some(Page::List(list)) => {
                         list.creator().map(|(creator, subscribed)| (creator.clone(), subscribed))
@@ -1372,6 +1422,9 @@ impl App {
                     watch.view(size.width, size.height, names, pictures)
                 }
                 Some(Page::Subscriptions(page)) => page.view(width, names, pictures),
+                Some(Page::Niches(page)) => {
+                    page.view(width, !self.core.library().incognito(), &self.core, names, pictures)
+                }
                 Some(Page::Playlists(page)) => {
                     let keeps = !self.core.library().incognito();
                     let mut favourites = self.core.feed(What::Favourites);

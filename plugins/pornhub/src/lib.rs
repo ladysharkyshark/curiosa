@@ -35,6 +35,7 @@ impl Plugin for PornHub {
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],
+            login_addresses: vec![],
             token_page: None,
             settings: Self::Settings::describe(),
             features: Features::RECOMMENDED
@@ -181,7 +182,7 @@ impl Plugin for PornHub {
         account::new_videos(page_number(cursor)?).await
     }
 
-    async fn shorts(cursor: Option<String>) -> Result<ShortPage> {
+    async fn shorts(_: ShortsSource, cursor: Option<String>) -> Result<ShortPage> {
         shorties::shorts(cursor, Self::settings().longest_shorties).await
     }
 

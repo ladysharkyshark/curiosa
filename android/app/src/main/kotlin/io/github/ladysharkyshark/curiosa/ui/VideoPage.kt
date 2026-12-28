@@ -47,6 +47,7 @@ import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.CommentRow
 import io.github.ladysharkyshark.curiosa.core.CommentsView
+import io.github.ladysharkyshark.curiosa.core.NicheRow
 import io.github.ladysharkyshark.curiosa.core.Person
 import io.github.ladysharkyshark.curiosa.core.PlaylistChoice
 import io.github.ladysharkyshark.curiosa.core.WatchView
@@ -181,7 +182,10 @@ private fun About(curiosa: Curiosa, video: OpenVideo, page: WatchView, onOpen: (
             )
         }
         if (page.people.isNotEmpty()) {
-            Chips(page.people, Person::name, isPink = true) { onOpen(it.page()) }
+            Chips(page.people, Person::name, { true }) { onOpen(it.page()) }
+        }
+        if (page.niches.isNotEmpty()) {
+            Chips(page.niches, NicheRow::name, { it.followed }) { onOpen(it.page()) }
         }
         Row(Modifier.padding(horizontal = 4.dp)) {
             LinkButton(if (page.ai) labels.notAi else labels.markAi) { video.mark(!page.ai) }
@@ -309,7 +313,7 @@ private fun PlaylistChoices(video: OpenVideo, onClose: () -> Unit) {
 }
 
 @Composable
-private fun <T> Chips(things: List<T>, name: (T) -> String, isPink: Boolean = false, onClick: (T) -> Unit) {
+private fun <T> Chips(things: List<T>, name: (T) -> String, isPink: (T) -> Boolean = { false }, onClick: (T) -> Unit) {
     FlowRow(
         Modifier.padding(horizontal = EDGE, vertical = 4.dp),
         Arrangement.spacedBy(8.dp),
@@ -322,7 +326,7 @@ private fun <T> Chips(things: List<T>, name: (T) -> String, isPink: Boolean = fa
                     .clickable { onClick(thing) }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 color =
-                    if (isPink) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    if (isPink(thing)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleSmall,
             )
         }

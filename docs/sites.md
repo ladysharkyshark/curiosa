@@ -21,7 +21,7 @@ These tools keep to that, and print nothing private:
 
 | Tool | For |
 |---|---|
-| `--example check` | Every function of the plugins. With `--shorts`, only what the page with shorts needs |
+| `--example check` | Every function of the plugins. With `--shorts`, only what the page with shorts and the niches need |
 | `--example login` | Everything that needs a login. The pause and the number of loads can be set |
 | `--example ai` | The daily look at the lists of AI videos, and what a search hides then |
 | `--example outline` | How a page is built, for writing plugins. Only tags, classes and keys |
@@ -244,6 +244,28 @@ Looked at on 2026-12-28, without a login. The plugin worked then on the site its
 - The HD files are H.264 with up to 1080 x 1920. The plugin has the SD file only if there is no other.
 - Most videos have no title. The plugin uses the description, the tags or the name of the creator.
 - No page with terms could be read, so it isn't known what they say about apps.
+
+### Niches
+
+- There are about 1,900. `niches/search` lists them with `order=subscribers`, and takes words with `query`. A
+  niche is at `niches/ID`, and its videos at `niches/ID/gifs`, where `order=hot` changes from day to day. From 35 to
+  95% of the videos in a niche are tall.
+- A list names the niches of its videos in a part of its own, `niches`. Videos in a niche are in about 5. Of the ones
+  that are trending, more than half are in none.
+- IDs of niches are case-sensitive. Names can have spaces around them.
+
+### Login
+
+Written from what the website's script does. It wasn't tried with a real account yet.
+
+- The website logs in with Kinde at `auth2.redgifs.com`. A cookie there keeps the login, for the path
+  `/oauth2/token` only, so the app has to ask Android's web view for the cookies of exactly that address. That is what
+  `login-addresses` is for.
+- The plugin asks that address for a token, as the website does. Its `client_id` is in the website's
+  script, and the same for everyone. If every login fails with 400, look there whether it changed.
+- The API takes the `id_token` as the bearer token. Without it, `feeds/for-you`, `niches/following` and
+  `/v1/me/follows` answer 401.
+- Each use of the cookie replaces it. So the browser that it was copied from may be logged out.
 
 ## Lewdex
 

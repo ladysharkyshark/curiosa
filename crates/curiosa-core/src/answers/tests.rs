@@ -110,6 +110,7 @@ fn core_in(library: Library) -> (Core, Arc<Counting>) {
         site_hosts: vec![],
         media_hosts: vec![],
         login_values: vec![],
+        login_addresses: vec![],
         token_page: None,
         settings: vec![],
         features: Features::RECOMMENDED

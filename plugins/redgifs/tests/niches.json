@@ -1,0 +1,33 @@
+{
+ "page": 1,
+ "pages": 2,
+ "total": 100,
+ "niches": [
+  {
+   "id": "sample-niche",
+   "name": "Sample Niche",
+   "gifs": 1234,
+   "subscribers": 5678,
+   "tags": [
+    "Sample Tag 1"
+   ],
+   "preferences": [
+    "gay"
+   ],
+   "thumbnail": "https://userpic.redgifs.com/niche.png"
+  },
+  {
+   "id": "another-niche",
+   "name": "Another niche",
+   "gifs": 1234,
+   "subscribers": 5678,
+   "tags": [
+    "Sample Tag 1"
+   ],
+   "preferences": [
+    "gay"
+   ],
+   "thumbnail": "https://userpic.redgifs.com/niche.png"
+  }
+ ]
+}

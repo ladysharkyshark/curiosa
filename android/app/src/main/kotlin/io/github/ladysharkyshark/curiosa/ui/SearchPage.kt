@@ -79,6 +79,7 @@ fun SearchPage(
                 when (val found = curiosa.core.find(words)) {
                     is Found.Video -> curiosa.player.open(found.site, found.id)
                     is Found.Creator -> onOpen(found.person.page())
+                    is Found.Niche -> onOpen(Page.Niche(found.site, found.id, found.id))
                     null -> isUnknown = true
                 }
             }
@@ -107,6 +108,7 @@ fun SearchField(
     words: String,
     hint: String,
     modifier: Modifier = Modifier,
+    takesFocus: Boolean = true,
     onChange: (String) -> Unit = {},
     onSearch: ((String) -> Unit)? = null,
 ) {
@@ -114,7 +116,7 @@ fun SearchField(
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val changed by rememberUpdatedState(onChange)
-    if (onSearch != null && words.isEmpty()) LaunchedEffect(Unit) { focus.requestFocus() }
+    if (onSearch != null && takesFocus && words.isEmpty()) LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(field) { snapshotFlow { field.text.toString() }.drop(1).collect { changed(it) } }
     Row(modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         InterceptPlatformTextInput(

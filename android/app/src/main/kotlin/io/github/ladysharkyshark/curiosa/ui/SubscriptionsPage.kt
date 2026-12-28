@@ -54,14 +54,22 @@ fun SubscriptionsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> 
         TabTitle(labels.subscriptions) {
             if (now.view.new > 0u) LinkButton(labels.markAllSeen, onClick = curiosa.subscriptions::markAllSeen)
         }
-        if (now.view.creators.isEmpty()) {
+        if (now.view.creators.isEmpty() && now.view.niches.isEmpty() && !now.view.hasNiches) {
             Muted(labels.noSubscriptions, Modifier.padding(EDGE))
             return@Column
         }
-        val pager = rememberPagerState { 2 }
+        // Without a site that has niches, there is no need to know the word.
+        val tabs = buildList {
+            add(labels.videos)
+            add(now.view.creatorsTitle)
+            if (now.view.hasNiches || now.view.niches.isNotEmpty()) {
+                add(if (now.view.niches.isEmpty()) labels.niches else now.view.nichesTitle)
+            }
+        }
+        val pager = rememberPagerState { tabs.size }
         val scope = rememberCoroutineScope()
         PrimaryTabRow(pager.currentPage, containerColor = MaterialTheme.colorScheme.background, divider = {}) {
-            listOf(labels.videos, now.view.creatorsTitle).forEachIndexed { place, words ->
+            tabs.forEachIndexed { place, words ->
                 Tab(
                     selected = place == pager.currentPage,
                     onClick = { scope.launch { pager.animateScrollToPage(place) } },
@@ -71,7 +79,11 @@ fun SubscriptionsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> 
             }
         }
         HorizontalPager(pager, Modifier.weight(1f)) { place ->
-            if (place == 0) NewVideos(curiosa, now, below) else Creators(now.view.creators, below, onOpen)
+            when (place) {
+                0 -> NewVideos(curiosa, now, below)
+                1 -> Creators(now.view.creators, below, onOpen)
+                else -> FollowedNiches(curiosa, now.view.niches, below, onOpen)
+            }
         }
     }
 }
@@ -119,6 +131,10 @@ private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
 @Composable
 private fun Creators(creators: List<Followed>, below: PaddingValues, onOpen: (Page) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = below) {
+        if (creators.isEmpty()) {
+            item("none") { Muted(labels.noSubscriptions, Modifier.padding(EDGE)) }
+            return@LazyColumn
+        }
         items(creators, { "${it.person.site} ${it.person.id}" }) { creator ->
             Row(
                 Modifier.fillMaxWidth()

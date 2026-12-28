@@ -13,6 +13,47 @@
    "file": "token.json"
   },
   {
+   "url": "https://auth2.redgifs.com/oauth2/token",
+   "file": "login.json",
+   "login": true
+  },
+  {
+   "url": "https://api.redgifs.com/v2/niches/following",
+   "file": "following-niches.json",
+   "login": true
+  },
+  {
+   "url": "https://api.redgifs.com/v1/me/follows",
+   "file": "follows.json",
+   "login": true
+  },
+  {
+   "url": "https://api.redgifs.com/v1/me",
+   "file": "me.json",
+   "login": true
+  },
+  {
+   "url": "https://api.redgifs.com/v2/feeds/for-you?",
+   "file": "for-you.json",
+   "login": true
+  },
+  {
+   "url": "https://api.redgifs.com/v2/niches/search?",
+   "file": "niches.json"
+  },
+  {
+   "url": "https://api.redgifs.com/v2/niches/sample-niche/gifs?",
+   "file": "niche-videos.json"
+  },
+  {
+   "url": "https://api.redgifs.com/v2/niches/sample-niche",
+   "file": "niche.json"
+  },
+  {
+   "url": "https://auth2.redgifs.com/oauth2/token",
+   "status": 400
+  },
+  {
    "url": "https://api.redgifs.com/v2/gifs/search?type=g&order=trending&count=100&page=2",
    "file": "search-2.json"
   },
@@ -32,5 +73,9 @@
    "url": "https://api.redgifs.com/v2/gifs/samplevideoone",
    "file": "video.json"
   }
- ]
+ ],
+ "niche": {
+  "id": "sample-niche",
+  "url": "https://www.redgifs.com/niches/sample-niche"
+ }
 }

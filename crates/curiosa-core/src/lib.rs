@@ -41,6 +41,7 @@ mod http;
 mod l10n;
 mod library;
 mod masked;
+mod niches;
 mod playback;
 mod plugin;
 mod plugin_log;
@@ -75,6 +76,7 @@ pub use library::{
     Subscription, Watched,
 };
 pub use masked::masked_url;
+pub use niches::NicheList;
 pub use playback::{Playback, Source};
 pub use plugin::{CallError, LoadError, Plugin, Runtime};
 pub use plugin_settings::{PluginSetting, SettingError, SettingValue, SettingValues};
@@ -88,7 +90,7 @@ pub use repo::{
 };
 pub use search::{Criterion, Search};
 pub use shorts::{ShortDetails, Shorts};
-pub use site::{Answer, Site, SiteCreator, SiteVideo};
+pub use site::{Answer, Site, SiteCreator, SiteNiche, SiteVideo};
 pub use stream::{QualityChoice, best_stream, quality_menu};
 
 /// The data that plugins return.

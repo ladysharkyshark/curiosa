@@ -116,10 +116,13 @@ async fn keeps_what_a_plugin_remembers_but_not_from_a_login() {
     let logged_in = plugin.logged_in(Cookies::default());
     title(&logged_in, "remember").await;
     assert_eq!(title(&plugin, "recall").await, "");
+    assert_eq!(title(&logged_in, "recall").await, "a value", "the login has its own");
+    let other = plugin.logged_in(Cookies::default());
+    assert_eq!(title(&other, "recall").await, "");
     title(&plugin, "remember").await;
     assert_eq!(title(&plugin, "recall").await, "a value");
     assert_eq!(title(&plugin.with_settings(&Default::default()), "recall").await, "a value");
-    assert_eq!(title(&logged_in, "recall").await, "");
+    assert_eq!(title(&other, "recall").await, "");
     title(&plugin, "remember too much").await;
     assert_eq!(title(&plugin, "recall").await, "", "the old value is gone too");
     title(&plugin, "remember briefly").await;

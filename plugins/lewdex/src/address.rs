@@ -130,14 +130,14 @@ mod tests {
     fn video(url: &str) -> Option<String> {
         match parse(SERVER, url)? {
             Link::Video(id) => Some(id),
-            Link::Creator(_) => None,
+            _ => None,
         }
     }
 
     fn creator(url: &str) -> Option<String> {
         match parse(SERVER, url)? {
             Link::Creator(id) => Some(id),
-            Link::Video(_) => None,
+            _ => None,
         }
     }
 

@@ -62,6 +62,7 @@ impl Plugin for Test {
             site_hosts: hosts("www.example.com", parts[2]),
             media_hosts: hosts("*.examplecdn.com", parts[3]),
             login_values: vec!["user".into()],
+            login_addresses: vec![],
             token_page: has_server.then(|| "/tokens".into()),
             settings,
             features: Features::SEARCH

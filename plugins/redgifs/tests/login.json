@@ -1,0 +1,7 @@
+{
+ "id_token": "SAMPLE.LOGIN.SAMPLE",
+ "access_token": "SAMPLE",
+ "refresh_token": "SAMPLE",
+ "token_type": "bearer",
+ "expires_in": 3600
+}

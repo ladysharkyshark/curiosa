@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection};
+use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection, Niche};
 use curiosa_core::{
     CallError, Feed, FeedState, Login, PageRequest, SettingValues, Share, SiteCreator, What, l10n,
     words,
@@ -12,6 +12,7 @@ use curiosa_core::{
 
 use crate::core::{Core, Problem};
 use crate::known::{Known, Person, Rows, VideoRow};
+use crate::niches::{self, NicheRow, NicheRows};
 use crate::run::{Listener, Stop, changed_rows, load, log_problem};
 use crate::search::SearchFor;
 use crate::subscriptions::is_followed;
@@ -37,6 +38,15 @@ pub enum ListKind {
         /// Who.
         person: Person,
     },
+    /// The videos of a niche.
+    Niche {
+        /// The ID of the site.
+        site: String,
+        /// The niche's ID there.
+        id: String,
+        /// What it is called.
+        name: String,
+    },
 }
 
 /// Everything that is new in a list since the last time.
@@ -58,6 +68,8 @@ pub struct ListView {
     pub loaded: bool,
     /// Whose videos they are.
     pub creator: Option<CreatorView>,
+    /// The niche that they are from.
+    pub niche: Option<NicheView>,
     /// What to show instead of recommendations, if no site has any.
     pub hint: Option<LoginHint>,
     /// What someone can carry on with. Only above recommendations.
@@ -83,6 +95,8 @@ pub enum NoteAction {
     },
     /// Call [`VideoList::show_ai`].
     ShowAi,
+    /// Open the page to find niches.
+    FindNiches,
     /// Open the page of the site.
     LogIn {
         /// The ID of the site.
@@ -155,6 +169,15 @@ pub struct CreatorView {
     pub can_subscribe: bool,
 }
 
+/// What is above the videos of a niche.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct NicheView {
+    /// Its name and picture, and whether someone follows it.
+    pub row: NicheRow,
+    /// What the site says about it.
+    pub description: Option<String>,
+}
+
 /// A list on a page. Closing it stops everything that it still loads.
 #[derive(uniffi::Object)]
 pub struct VideoList(Arc<Inner>);
@@ -177,6 +200,8 @@ struct ListState {
     /// What Kotlin has.
     sent: Vec<VideoRow>,
     creator: Option<About>,
+    /// The site and the niche, and what loads the rest about it.
+    niche: Option<(String, Niche, Option<Stop>)>,
     /// What the answers of the sites depended on when it started.
     basis: Basis,
 }
@@ -241,8 +266,15 @@ impl Core {
             ListKind::Creator { person: Person { site, id, name } } => {
                 (What::Creator { site, id, name }, None)
             }
+            ListKind::Niche { site, id, name } => (What::Niche { site, id, name }, None),
         };
         let feed = new_feed(&core, &what, site.as_ref());
+        let niche = match &what {
+            What::Niche { site, id, name } => {
+                Some((site.clone(), niches::only_named(id.clone(), name.clone()), None))
+            }
+            _ => None,
+        };
         let creator = match what {
             What::Creator { site, id, name } => {
                 let item = CreatorItem { id, name, avatar: None, ai: false };
@@ -256,6 +288,7 @@ impl Core {
             loading: HashMap::new(),
             sent: vec![],
             creator,
+            niche,
             basis: Basis::of(&core),
         };
         let list = Arc::new(Inner {
@@ -266,6 +299,7 @@ impl Core {
             state: Mutex::new(state),
         });
         list.load_creator();
+        list.load_niche();
         list.more();
         Arc::new(VideoList(list))
     }
@@ -354,6 +388,7 @@ impl VideoList {
             state.start_again(new_feed(&self.0.core, &what, self.0.site.as_ref()));
         }
         self.0.load_creator();
+        self.0.load_niche();
         self.more();
     }
 
@@ -455,10 +490,35 @@ impl Inner {
         }
     }
 
+    fn load_niche(self: &Arc<Self>) {
+        let niche =
+            self.state().niche.as_ref().map(|(site, niche, _)| (site.clone(), niche.id.clone()));
+        let Some((site, id)) = niche else { return };
+        let (core, name) = (self.core.clone(), site.clone());
+        let call = async move { core.niche(&site, id).await };
+        let list = Arc::downgrade(self);
+        let stop = load(call, move |result: Result<Niche, CallError>| {
+            let Some(list) = list.upgrade() else { return };
+            match result {
+                Ok(details) => {
+                    if let Some((_, niche, _)) = &mut list.state().niche {
+                        *niche = Niche { id: niche.id.clone(), ..details };
+                    }
+                }
+                // If it matters, loading the videos fails too.
+                Err(error) => log::info!("{}", words::error(&name, &error)),
+            }
+            list.listener.changed();
+        });
+        if let Some((_, _, loading)) = &mut self.state().niche {
+            *loading = Some(stop);
+        }
+    }
+
     fn read(&self) -> ListView {
         let maker = Rows::new(&self.core);
         let mut state = self.state();
-        let ListState { feed, sent, creator, .. } = &mut *state;
+        let ListState { feed, sent, creator, niche, .. } = &mut *state;
         let rows = feed.videos().iter().map(|video| {
             self.known.add(video);
             maker.row(video)
@@ -487,6 +547,10 @@ impl Inner {
             waits: feed.waits(),
             loaded: !feed.sites().any(|(_, state)| matches!(state, FeedState::Loading)),
             creator: creator.as_ref().map(|about| self.creator(about)),
+            niche: niche.as_ref().map(|(site, niche, _)| NicheView {
+                row: NicheRows::new(&self.core).row(site, niche),
+                description: niche.description.clone(),
+            }),
             hint: self.only_with_login(feed).then(|| self.login_hint(feed)),
             unfinished: if *feed.what() == RECOMMENDED { self.unfinished(&maker) } else { vec![] },
         }

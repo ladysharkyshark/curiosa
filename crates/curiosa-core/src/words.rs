@@ -13,11 +13,11 @@ pub use plugins::{
     repo_name, waiting_update,
 };
 
-use crate::types::{self, Comment, Timestamp, VideoItem};
+use crate::types::{self, Comment, Niche, Timestamp, VideoItem};
 use crate::{
     AddressError, Blocked, CallError, Copied, Core, Criterion, Download, DownloadState, Feed,
-    FeedState, IndexError, LoadError, Look, PluginError, Progress, RepoError, SettingError, What,
-    l10n,
+    FeedState, IndexError, LoadError, Look, NicheList, PluginError, Progress, RepoError,
+    SettingError, What, l10n,
 };
 
 /// Says that a site has no recommendations without a login.
@@ -85,6 +85,25 @@ pub fn feed_end(core: &Core, feed: &Feed) -> String {
     } else if !feed.videos().is_empty() {
         l10n().that_is_everything()
     } else if feed.hidden() == 0 && any(|state| matches!(state, FeedState::End)) {
+        l10n().nothing_found()
+    } else {
+        String::new()
+    }
+}
+
+/// The same for a list of niches.
+pub fn niches_end(core: &Core, list: &NicheList) -> String {
+    let loading = list.sites().filter(|(_, state)| matches!(state, FeedState::Loading));
+    let loading: Vec<_> = loading.map(|(site, _)| core.site_name(site)).collect();
+    if list.sites().next().is_none() {
+        l10n().no_site_has_niches()
+    } else if !loading.is_empty() {
+        l10n().loading_sites(and(&loading))
+    } else if list.sites().any(|(_, state)| matches!(state, FeedState::More)) {
+        l10n().loading()
+    } else if !list.niches().is_empty() {
+        l10n().that_is_everything()
+    } else if list.sites().any(|(_, state)| matches!(state, FeedState::End)) {
         l10n().nothing_found()
     } else {
         String::new()
@@ -226,6 +245,9 @@ pub fn setting_error(error: &SettingError) -> String {
 pub fn copied(site: &str, copied: &Copied) -> String {
     let nobody = copied.new == 0 && (!copied.missing.is_empty() || copied.stopped.is_some());
     let mut words = vec![if nobody { l10n().copied_nobody() } else { l10n().copied(copied.new) }];
+    if copied.new_niches > 0 {
+        words.push(l10n().copied_niches(copied.new_niches));
+    }
     if !copied.missing.is_empty() {
         words.push(l10n().copied_without(and(&copied.missing), site));
     }
@@ -411,6 +433,16 @@ pub fn about_creator(site: &str, videos: Option<u32>, subscribers: Option<u64>) 
         Some(l10n().on_site(site)),
         videos.map(|videos| l10n().creator_videos(videos)),
         subscribers.map(|number| l10n().creator_subscribers(number, count(number))),
+    ];
+    facts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// The same for a niche.
+pub fn about_niche(site: &str, niche: &Niche) -> String {
+    let facts = [
+        Some(l10n().on_site(site)),
+        niche.members.map(|members| l10n().niche_members(members, count(members))),
+        niche.videos.map(|videos| l10n().niche_videos(videos, count(videos))),
     ];
     facts.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }

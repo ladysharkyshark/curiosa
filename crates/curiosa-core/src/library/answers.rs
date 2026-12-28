@@ -25,6 +25,10 @@ pub enum Question {
     CreatorVideos(String),
     /// The ID of the video.
     Comments(String),
+    /// By ID.
+    Niche(String),
+    /// What someone searched for, or nothing for all of them.
+    Niches(Option<String>),
     /// How many videos the site has.
     Size,
 }
@@ -38,7 +42,7 @@ impl Question {
             Self::Search(_) | Self::CreatorVideos(_) => 60 * MINUTE,
             // These are few requests, and people expect to see what they or others just did.
             Self::Favourites | Self::Comments(_) => 10 * MINUTE,
-            Self::Creator(_) | Self::Size => 24 * 60 * MINUTE,
+            Self::Creator(_) | Self::Niche(_) | Self::Niches(_) | Self::Size => 24 * 60 * MINUTE,
         }
     }
 }

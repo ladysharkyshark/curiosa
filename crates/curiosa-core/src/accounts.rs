@@ -10,7 +10,7 @@ use crate::library::{Login, Secret};
 use crate::types::{Account, CreatorPage, Error, Features, VideoPage};
 use crate::{
     Answer, CHROME_USER_AGENT, CallError, Cookie, Cookies, Core, Engine, Library, LibraryError,
-    Site, SiteCreator, USER_AGENT,
+    Site, SiteCreator, SiteNiche, USER_AGENT,
 };
 
 /// How many pages of subscriptions to copy, in case that a site never stops.
@@ -23,6 +23,8 @@ const PAUSE: Duration = Duration::from_secs(2);
 pub struct Copied {
     /// How many creators are new.
     pub new: u32,
+    /// How many niches are new.
+    pub new_niches: u32,
     /// The lists that the plugin can't read, in the plural, such as `channels`.
     pub missing: Vec<String>,
     /// Why it ended before all pages were there, if it did.
@@ -167,7 +169,7 @@ impl Core {
 
     /// The addresses whose cookies [`log_in`](Self::log_in) needs, the site itself first.
     pub fn login_addresses(&self, site: &str) -> Vec<String> {
-        self.site(site).map(|site| Hosts::of(&*site).addresses()).unwrap_or_default()
+        self.site(site).map(|site| addresses(&*site)).unwrap_or_default()
     }
 
     /// The name of the browser that the core looks like at a site, for players that load the videos of a
@@ -196,7 +198,7 @@ impl Core {
         let (core, id, browser) = (self.clone(), site.to_owned(), browser.clone());
         Box::pin(async move {
             let site = core.site(&id).ok_or(CallError::NoPlugin)?;
-            let addresses = Hosts::of(&*site).addresses();
+            let addresses = addresses(&*site);
             let mut problem = LoginError::NotLoggedIn;
             for profile in browser.profiles() {
                 let error = match browser.cookies(profile, &addresses).await {
@@ -244,7 +246,7 @@ impl Core {
         self.call_logged_in(site, |site| async move { site.watch_history(cursor).await })
     }
 
-    /// Follows everyone in the library that someone follows on a site. This can take a while, and only
+    /// Follows every creator and niche in the library that someone follows on a site. This can take a while, and only
     /// fails if nothing at all can be copied.
     pub fn copy_subscriptions(&self, site: &str) -> Answer<'static, Copied, LoginError> {
         let (core, site) = (self.clone(), site.to_owned());
@@ -272,8 +274,40 @@ impl Core {
                 }
                 cursor = page.next;
             }
+            if copied.stopped.is_none() {
+                core.copy_niches(&site, &mut copied).await?;
+            }
             Ok(copied)
         })
+    }
+
+    async fn copy_niches(&self, site: &str, copied: &mut Copied) -> Result<(), LibraryError> {
+        let has = |site: Arc<dyn Site>| site.info().features.contains(Features::NICHES);
+        if !self.site(site).is_some_and(has) {
+            return Ok(());
+        }
+        let mut cursor = None;
+        for _ in 0..MAX_PAGES {
+            tokio::time::sleep(PAUSE).await;
+            let asked = cursor.clone();
+            let ask = |site: Arc<dyn Site>| async move { site.followed_niches(asked).await };
+            let page = match self.call_logged_in(site, ask).await {
+                Ok(page) => page,
+                // Its niches can be there without a list of the ones that someone follows.
+                Err(CallError::Site(Error::Unsupported)) => break,
+                Err(error) => {
+                    copied.stopped = Some(error);
+                    break;
+                }
+            };
+            let niches = page.items.into_iter().map(|item| SiteNiche { site: site.into(), item });
+            copied.new_niches += self.library().follow_from_account(&niches.collect::<Vec<_>>())?;
+            if page.next.is_none() || page.next == cursor {
+                break;
+            }
+            cursor = page.next;
+        }
+        Ok(())
     }
 
     /// The site with someone's login, unless there is none or the library is incognito.
@@ -337,4 +371,11 @@ impl Core {
             }
         }
     }
+}
+
+/// Where a browser is asked for cookies.
+fn addresses(site: &dyn Site) -> Vec<String> {
+    let mut addresses = Hosts::of(site).addresses();
+    addresses.extend(site.info().login_addresses.iter().cloned());
+    addresses
 }

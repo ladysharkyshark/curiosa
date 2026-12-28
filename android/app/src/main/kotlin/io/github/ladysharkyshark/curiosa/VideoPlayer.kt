@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.github.ladysharkyshark.curiosa.core.CommentsView
 import io.github.ladysharkyshark.curiosa.core.Level
+import io.github.ladysharkyshark.curiosa.core.NicheRow
 import io.github.ladysharkyshark.curiosa.core.Play
 import io.github.ladysharkyshark.curiosa.core.PlaylistChoice
 import io.github.ladysharkyshark.curiosa.core.PlayError
@@ -344,6 +345,12 @@ class OpenVideo(
     fun subscribe(follow: Boolean) = act {
         attempt { subscribe(follow) }
         curiosa.subscribed(follow)
+    }
+
+    fun follow(niche: NicheRow, onDone: () -> Unit = {}) = act {
+        attempt { followNiche(niche, !niche.followed) }
+        curiosa.changed()
+        onDone()
     }
 
     fun like(like: Boolean) = act { like(like) }

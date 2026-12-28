@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::{SITE, is_id, is_name};
 
-fn text(value: &Value) -> Option<String> {
+pub fn text(value: &Value) -> Option<String> {
     let words: Vec<_> = value.as_str()?.split_whitespace().collect();
     (!words.is_empty()).then(|| words.join(" "))
 }
@@ -91,7 +91,12 @@ pub fn videos(page: &Value) -> Result<Vec<VideoItem>> {
 pub fn shorts(page: &Value) -> Result<Vec<Short>> {
     read(page, |gif| {
         let item = row(gif).filter(|_| !is_horizontal(gif))?;
-        Some(Short { url: url(&item.id), media: media(gif).ok(), item })
+        Some(Short {
+            url: url(&item.id),
+            media: media(gif).ok(),
+            niches: niches_of(gif, page),
+            item,
+        })
     })
 }
 
@@ -122,10 +127,51 @@ pub fn video(id: String, page: &Value) -> Result<Video> {
         performers: vec![],
         tags,
         favourite: None,
+        niches: niches_of(gif, page),
         related: vec![],
         media: media(gif),
         item,
     })
+}
+
+/// The niches of a video. It only has their IDs, and the rest is beside the videos of a page.
+fn niches_of(gif: &Value, page: &Value) -> Vec<Niche> {
+    let ids = gif["niches"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let known = page["niches"].as_array().map(Vec::as_slice).unwrap_or_default();
+    ids.filter_map(|id| known.iter().find(|niche| niche["id"] == id).and_then(niche)).collect()
+}
+
+fn niche(niche: &Value) -> Option<Niche> {
+    let id = niche["id"].as_str().filter(|id| is_name(id))?;
+    Some(Niche {
+        name: text(&niche["name"])?,
+        id: id.into(),
+        description: text(&niche["description"]),
+        picture: text(&niche["thumbnail"]),
+        members: niche["subscribers"].as_u64(),
+        videos: niche["gifs"].as_u64(),
+    })
+}
+
+pub fn niches(page: &Value) -> Result<Vec<Niche>> {
+    let niches = page["niches"].as_array().or_changed("no list of niches")?;
+    let rows: Vec<_> = niches.iter().filter_map(niche).collect();
+    if rows.is_empty() && !niches.is_empty() {
+        return Err(Error::SiteChanged(format!("no niche in {}", json_shape(page))));
+    }
+    Ok(rows)
+}
+
+pub fn niche_page(id: String, page: &Value) -> Result<Niche> {
+    let about = page.get("niche").unwrap_or(page);
+    // The site can know it by another ID now.
+    Ok(Niche { id, ..niche(about).or_changed("can't read the niche")? })
+}
+
+/// The names of the creators that someone follows.
+pub fn followed(names: &Value) -> Result<Vec<CreatorItem>> {
+    let names = names.as_array().or_changed("no list of names")?;
+    Ok(names.iter().filter_map(creator).collect())
 }
 
 /// `page` is a list of their videos, which also has who made them.

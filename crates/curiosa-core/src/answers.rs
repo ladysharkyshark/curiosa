@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 
 use crate::core::log_problem;
 use crate::library::{Asked, Permit, Question};
-use crate::types::{CommentPage, Creator, VideoItem, VideoPage};
+use crate::types::{CommentPage, Creator, Niche, NichePage, VideoItem, VideoPage};
 use crate::{Answer, Core, LibraryError, What};
 
 /// An answer that can be kept.
@@ -49,6 +49,18 @@ impl Keep for CommentPage {
 }
 
 impl Keep for Creator {
+    fn to_keep(&self, _: Option<&str>) -> Option<Self> {
+        Some(self.clone())
+    }
+}
+
+impl Keep for NichePage {
+    fn to_keep(&self, _: Option<&str>) -> Option<Self> {
+        (!self.items.is_empty()).then(|| self.clone())
+    }
+}
+
+impl Keep for Niche {
     fn to_keep(&self, _: Option<&str>) -> Option<Self> {
         Some(self.clone())
     }
@@ -133,6 +145,9 @@ impl Core {
             What::Favourites => library.ask_again(None, &Question::Favourites),
             // These are never kept.
             What::Shorts => Ok(()),
+            What::Niche { site, id, .. } => {
+                library.ask_again(Some(site), &Question::Niche(id.clone()))
+            }
             What::Creator { site, id, .. } => library
                 .ask_again(Some(site), &Question::Creator(id.clone()))
                 .and_then(|()| library.ask_again(Some(site), &Question::CreatorVideos(id.clone()))),

@@ -259,6 +259,50 @@ class AppTest {
         screenshot("history-of-shorts")
     }
 
+    /** Follows niches from a short, and from the page to find them. */
+    @Test
+    fun niches() {
+        press("Shorts")
+        find(By.res("playing short"), 30)
+        find(By.textStartsWith("Follow some niches."))
+        screenshot("invitation-to-niches")
+        // Only Alpha has them, and it isn't always the first one.
+        if (!device.wait(Until.hasObject(By.text("Lighthouses")), 3_000)) {
+            val (width, height) = device.displayWidth to device.displayHeight
+            device.swipe(width / 3, height * 2 / 3, width / 3, height / 4, 15)
+        }
+        press("Lighthouses")
+        find(By.text("Niches of this short"))
+        // The first one in the list.
+        press("Follow")
+        find(By.text("Following"))
+        screenshot("niches-of-a-short")
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.text("Niches of this short")), 5_000))
+
+        press("Subscriptions")
+        press("1 niche")
+        find(By.text("Following"))
+        // The tab still slides in, and the button would be missed.
+        Thread.sleep(1_000)
+        press("Find niches")
+        find(By.text("Paper birds"))
+        screenshot("find-niches")
+        find(By.desc("Search niches")).click()
+        device.executeShellCommand("input text slow")
+        device.pressEnter()
+        assertTrue(device.wait(Until.gone(By.text("Paper birds")), 5_000))
+        press("Slow trains")
+        find(By.text("What belongs in it, in a sentence."))
+        press("Follow")
+        find(By.text("Following"))
+        screenshot("niche")
+        device.pressBack()
+        device.pressBack()
+        press("2 niches")
+        screenshot("followed-niches")
+    }
+
     /** Follows a creator, and puts one video into a playlist and into the downloads. */
     @Test
     fun keeping() {

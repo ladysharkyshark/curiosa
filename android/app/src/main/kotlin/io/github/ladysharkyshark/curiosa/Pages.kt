@@ -4,6 +4,7 @@ import android.os.Parcelable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.toMutableStateList
 import io.github.ladysharkyshark.curiosa.core.ListKind
+import io.github.ladysharkyshark.curiosa.core.NicheRow
 import io.github.ladysharkyshark.curiosa.core.Person
 import io.github.ladysharkyshark.curiosa.core.SearchFor
 import kotlinx.parcelize.Parcelize
@@ -47,6 +48,11 @@ sealed interface Page : Parcelable {
         val site: String? = null,
     ) : Page
 
+    /** Where someone finds niches. */
+    @Parcelize data object Niches : Page
+
+    @Parcelize data class Niche(val site: String, val id: String, val name: String) : Page
+
     @Parcelize data class Creator(val site: String, val id: String, val name: String) : Page
 }
 
@@ -59,6 +65,10 @@ fun Page.Search.search() =
 fun Page.Search.kind() = ListKind.Search(search())
 
 fun Page.Creator.kind() = ListKind.Creator(Person(site, id, name))
+
+fun Page.Niche.kind() = ListKind.Niche(site, id, name)
+
+fun NicheRow.page() = Page.Niche(site, id, name)
 
 fun Person.page() = Page.Creator(site, id, name)
 

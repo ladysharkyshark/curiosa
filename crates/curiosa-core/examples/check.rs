@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use curiosa_core::types::{
-    CommentPage, Features, HomeSection, Protocol, Query, RequestError, ShortPage, Sort, Stream,
-    VideoPage,
+    CommentPage, Features, HomeSection, Niche, NichePage, Protocol, Query, RequestError, ShortPage,
+    ShortsSource, Sort, Stream, VideoPage,
 };
 use curiosa_core::{Browser, Core, Fetch, Library, Request, Response, Setup, Site};
 use futures_util::StreamExt;
@@ -146,9 +146,15 @@ async fn check_shorts(site: &dyn Site) {
         let items = short.items.iter().map(|short| short.item.clone()).collect();
         format!("{streams} with streams, {}", page(&VideoPage { items, next }))
     };
-    let Some(first) = step("shorts", site.shorts(None), describe).await else { return };
+    let Some(first) = step("shorts", site.shorts(ShortsSource::Everything, None), describe).await
+    else {
+        return;
+    };
     if let Some(next) = first.next {
-        let Some(second) = step("shorts, page 2", site.shorts(Some(next)), describe).await else {
+        let Some(second) =
+            step("shorts, page 2", site.shorts(ShortsSource::Everything, Some(next)), describe)
+                .await
+        else {
             return;
         };
         let is_old = |id: &str| first.items.iter().any(|old| old.item.id == id);
@@ -178,11 +184,54 @@ async fn check_shorts(site: &dyn Site) {
     }
 }
 
+/// The niches, a search for one, its page, and two pages of its videos.
+async fn check_niches(site: &dyn Site) {
+    let describe = |page: &NichePage| {
+        let count = |has: fn(&Niche) -> bool| page.items.iter().filter(|item| has(item)).count();
+        format!(
+            "{} niches, {} pictures, {} members, {} videos, more: {}",
+            page.items.len(),
+            count(|niche| niche.picture.is_some()),
+            count(|niche| niche.members.is_some()),
+            count(|niche| niche.videos.is_some()),
+            page.next.is_some(),
+        )
+    };
+    let Some(all) = step("niches", site.niches(None, None), describe).await else { return };
+    let Some(first) = all.items.first() else { return };
+    let word = first.name.split_whitespace().next().map(str::to_lowercase);
+    if step("niches, search", site.niches(word, None), describe).await.is_none() {
+        return;
+    }
+    let describe = |niche: &Niche| {
+        format!("same name: {}, text: {}", niche.name == first.name, niche.description.is_some())
+    };
+    if step("niche", site.niche(first.id.clone()), describe).await.is_none() {
+        return;
+    }
+    let describe = |shorts: &ShortPage| {
+        let named = shorts.items.iter().filter(|short| !short.niches.is_empty()).count();
+        format!(
+            "{} shorts, {named} name niches, more: {}",
+            shorts.items.len(),
+            shorts.next.is_some()
+        )
+    };
+    let source = || ShortsSource::Niche(first.id.clone());
+    let shorts = step("niche, shorts", site.shorts(source(), None), describe).await;
+    if let Some(next) = shorts.and_then(|page| page.next) {
+        step("niche, shorts, page 2", site.shorts(source(), Some(next)), describe).await;
+    }
+}
+
 async fn check(site: Arc<dyn Site>, text: &str) {
     println!("{}", site.info().name);
     if text == "--shorts" {
         if site.info().features.contains(Features::SHORTS) {
             check_shorts(&*site).await;
+        }
+        if site.info().features.contains(Features::NICHES) {
+            check_niches(&*site).await;
         }
         return;
     }
