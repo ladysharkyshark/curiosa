@@ -5,11 +5,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -42,12 +42,59 @@ class AppTest {
         context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 
-    private fun find(what: BySelector, seconds: Int = 15): UiObject2 {
-        val found = device.wait(Until.findObject(what), seconds * 1000L)
-        if (found == null) screenshot("problem-${test.methodName}")
-        assertNotNull("there is no $what", found)
-        return found
+    /**
+     * Slow emulators can ask whether to close Android's own System UI, which covers every app until someone answers.
+     * The same question about Curiosa stays open, because the test should fail then.
+     */
+    private fun keepSystemUi(): Boolean {
+        if (!device.hasObject(By.text("System UI isn't responding"))) return false
+        device.findObject(By.res("android:id/aerr_wait"))?.click()
+        return true
     }
+
+    private fun find(what: BySelector, seconds: Int = 15): UiObject2 {
+        val wait = { device.wait(Until.findObject(what), seconds * 1000L) }
+        val found = wait() ?: if (keepSystemUi()) wait() else null
+        if (found != null) return found
+        screenshot("problem-${test.methodName}")
+        throw AssertionError("there is no $what")
+    }
+
+    /** Android's question about a permission. It ignores touches while it opens, for longer on slow computers. */
+    private fun allow() {
+        val button = By.res("com.android.permissioncontroller:id/permission_allow_button")
+        find(button)
+        for (step in 1..10) {
+            try {
+                device.findObject(button)?.click()
+            } catch (_: StaleObjectException) {
+                // It closed in between.
+            }
+            if (device.wait(Until.gone(button), 2_000)) return
+        }
+        screenshot("problem-${test.methodName}")
+        throw AssertionError("Android's question is still open")
+    }
+
+    /** The controls of the video hide after 3 seconds, so they can be gone before the press. */
+    private fun pressControl(words: String, result: BySelector) {
+        for (step in 1..10) {
+            try {
+                val button = device.wait(Until.findObject(By.desc(words)), 1_000)
+                if (button == null) {
+                    pressIcon("Video")
+                    continue
+                }
+                button.click()
+            } catch (_: StaleObjectException) {
+                // They hid in between.
+            }
+            if (device.wait(Until.hasObject(result), 2_000)) return
+        }
+        find(result)
+    }
+
+    private fun openMenu() = pressControl("Quality, speed, and subtitles", By.text("Speed"))
 
     private fun press(words: String) = find(By.text(words)).click()
 
@@ -158,16 +205,13 @@ class AppTest {
         device.click(100, find(By.desc("Close")).visibleCenter.y)
         find(By.text("Related"))
         find(By.desc("Video"))
-        if (!device.hasObject(By.desc("Fullscreen"))) pressIcon("Video")
-        pressIcon("Quality, speed, and subtitles")
+        openMenu()
         // The site's automatic stream doesn't work, so it plays another one.
         find(By.text("Automatic"))
         screenshot("menu")
         device.pressBack()
         device.wait(Until.gone(By.text("Automatic")), 5_000)
-        if (!device.hasObject(By.desc("Fullscreen"))) pressIcon("Video")
-        pressIcon("Fullscreen")
-        find(By.desc("Leave fullscreen"))
+        pressControl("Fullscreen", By.desc("Leave fullscreen"))
         screenshot("fullscreen")
         device.pressBack()
         find(By.text("Related"))
@@ -198,7 +242,7 @@ class AppTest {
         device.wait(Until.gone(By.text("Evening")), 5_000)
         press("Download")
         // Android's question about notifications.
-        find(By.res("com.android.permissioncontroller:id/permission_allow_button")).click()
+        allow()
         find(By.text("Downloaded"), 60)
         screenshot("kept")
         device.pressBack()
@@ -240,8 +284,7 @@ class AppTest {
         search("https://alpha.test/video/adaptive-5")
         find(By.text("Related"))
         find(By.desc("Video"))
-        if (!device.hasObject(By.desc("Fullscreen"))) pressIcon("Video")
-        pressIcon("Quality, speed, and subtitles")
+        openMenu()
         find(By.text("Automatic, 1080p"))
         screenshot("automatic")
     }
@@ -251,12 +294,12 @@ class AppTest {
     fun downloadsGoOnOutsideOfTheApp() {
         search("https://alpha.test/video/slow-3")
         press("Download")
-        find(By.res("com.android.permissioncontroller:id/permission_allow_button")).click()
+        allow()
         device.wait(Until.hasObject(By.textStartsWith("Downloading")), 5_000)
         device.pressHome()
         Thread.sleep(3_000)
         val jobs = device.executeShellCommand("dumpsys jobscheduler $APP")
-        assertTrue("there is no job", "DownloadJob" in jobs)
+        assertTrue("there is no job", "$APP/io.github.ladysharkyshark.curiosa.DownloadJob" in jobs)
         device.openNotification()
         find(By.text("Downloading 1 video"))
         screenshot("notification")
@@ -276,7 +319,7 @@ class AppTest {
     fun aDownloadGoesOnAfterTheAppWasEnded() {
         search("https://alpha.test/video/slow-4")
         press("Download")
-        find(By.res("com.android.permissioncontroller:id/permission_allow_button")).click()
+        allow()
         find(By.textStartsWith("Downloading"))
         Thread.sleep(2_000)
         device.executeShellCommand("am force-stop $APP")
@@ -401,8 +444,7 @@ class AppTest {
         find(By.desc("Server")).click()
         type("192.168.7.7")
         // Android's question about the home network.
-        val allow = By.res("com.android.permissioncontroller:id/permission_allow_button")
-        find(allow).click()
+        allow()
         press("Loud")
         find(By.desc("Token")).click()
         type("wrong")
