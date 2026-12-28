@@ -1,3 +1,5 @@
+@file:OptIn(UnstableApi::class)
+
 package io.github.ladysharkyshark.curiosa
 
 import android.content.Context
@@ -12,9 +14,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -48,11 +51,18 @@ private fun joined(): String {
     return "data:application/vnd.apple.mpegurl;base64,$encoded"
 }
 
+/** Without those of the emulator, which fail at H.264 when it has no GPU. Phones don't have them. */
+private val decoders = MediaCodecSelector { type, secure, tunneling ->
+    MediaCodecSelector.DEFAULT.getDecoderInfos(type, secure, tunneling).filterNot {
+        it.name.startsWith("c2.goldfish")
+    }
+}
+
 /** Plays it once without sound. [show] gets the player, and null afterwards. */
-@OptIn(UnstableApi::class)
 suspend fun playVideo(context: Context, video: TestVideo, show: (Player?) -> Unit): String =
     withContext(Dispatchers.Main) {
-        val player = ExoPlayer.Builder(context).build()
+        val renderers = DefaultRenderersFactory(context).setMediaCodecSelector(decoders)
+        val player = ExoPlayer.Builder(context, renderers).build()
         val end = CompletableDeferred<String?>()
         val start = SystemClock.elapsedRealtime()
         var firstPicture: Long? = null

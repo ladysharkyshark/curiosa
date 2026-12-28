@@ -71,6 +71,16 @@ This is the biggest risk, so it is tried first ([#17](https://github.com/ladysha
 - Since Android 17, libraries that an app loads from its files have to be read-only. That is about
   `System.load`, and nothing we read says that it affects wasmtime.
 
+The first app ran in the emulator of Android 17, on one of GitHub's computers (x86-64, 2026-12-28). A phone can
+be different, above all with signals, so these are no decisions yet:
+
+- Every way of wasmtime works there, and no broken plugin crashed the app: not with a panic, an endless
+  loop or too much memory. Compiling is allowed.
+- The first start took one to two seconds for each plugin. With the results kept on disk, it took 20 to 60 ms.
+- Reading PornHub's search page took 91 ms with the interpreter, and 4 to 18 ms compiled. Without signals, it
+  wasn't clearly slower.
+- The web view gave all three cookies of a made-up login, with `HttpOnly`, path and end.
+
 ## Video
 
 - Media3's ExoPlayer plays what the core picks, with the phone's decoder. GStreamer isn't needed.
