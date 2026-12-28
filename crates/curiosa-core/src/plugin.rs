@@ -14,9 +14,9 @@ use crate::plugin_log::{self, Call};
 use crate::plugin_settings::{self, SettingValues};
 use crate::stream;
 use crate::types::{
-    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, HomeSection,
-    Info, Link, Media, Method, Niche, NichePage, Query, RequestError, ShortPage, ShortsSource,
-    Video, VideoItem, VideoPage,
+    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, FollowTarget, Header,
+    HomeSection, Info, Link, Media, Method, Niche, NichePage, Query, RequestError, ShortPage,
+    ShortsSource, Video, VideoItem, VideoPage,
 };
 
 #[allow(missing_docs, unsafe_code, clippy::undocumented_unsafe_blocks)]
@@ -582,10 +582,30 @@ impl Plugin {
         call!(self, call_report_watched, video, position, duration)
     }
 
-    /// Adds a video to someone's favourites on the site, or removes it.
-    pub async fn set_favourite(&self, video: String, favourite: bool) -> Result<(), CallError> {
-        self.needs(Features::SET_FAVOURITE)?;
-        call!(self, call_set_favourite, video, favourite)
+    /// Tells the site that someone watches a video. The ticket is the `view_ticket` of the [`Video`].
+    pub async fn report_view(
+        &self,
+        video: String,
+        ticket: Option<String>,
+    ) -> Result<(), CallError> {
+        self.needs(Features::REPORT_VIEW)?;
+        call!(self, call_report_view, video, ticket)
+    }
+
+    /// Likes a video on the site, or takes that back.
+    pub async fn set_liked(&self, video: String, liked: bool) -> Result<(), CallError> {
+        self.needs(Features::SET_LIKED)?;
+        call!(self, call_set_liked, video, liked)
+    }
+
+    /// Follows a creator or niche on the site, or stops that.
+    pub async fn set_subscribed(
+        &self,
+        target: FollowTarget,
+        subscribed: bool,
+    ) -> Result<(), CallError> {
+        self.needs(Features::SET_SUBSCRIBED)?;
+        call!(self, call_set_subscribed, target, subscribed)
     }
 
     /// Downloads a thumbnail or avatar.

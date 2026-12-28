@@ -1,6 +1,6 @@
 //! What an app's player gets, and what the library remembers about it.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::types::Stream;
 use crate::{Core, Library, LibraryError, SiteVideo, best_stream};
@@ -9,6 +9,9 @@ use crate::{Core, Library, LibraryError, SiteVideo, best_stream};
 const SAVE: Duration = Duration::from_secs(5);
 /// How long an app says that the video carried on where it was.
 const CARRIED: Duration = Duration::from_secs(8);
+
+/// How long a video plays before it counts as a view for its site. PornHub waits as long.
+pub(crate) const VIEW: Duration = Duration::from_secs(10);
 
 /// Something that can be played.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +39,10 @@ pub struct Playback {
     saved: Duration,
     watched: bool,
     carried: Option<Duration>,
+    /// How long it has played, until it counted as a view.
+    played: Duration,
+    /// When it was where, while it plays.
+    last: Option<(Instant, Duration)>,
     /// If it is watched as a short.
     short: Option<SiteVideo>,
 }
@@ -54,6 +61,8 @@ impl Playback {
             saved: Duration::ZERO,
             watched: false,
             carried: None,
+            played: Duration::ZERO,
+            last: None,
             short: None,
         }
     }
@@ -129,6 +138,9 @@ impl Playback {
         if !self.worked {
             return false;
         }
+        if self.counts_as_view(position, stopped, Instant::now()) {
+            self.core.viewed(&self.site, &self.video);
+        }
         self.position = position;
         self.length = length;
         self.carried = self.carried.filter(|carried| position < *carried + CARRIED);
@@ -144,6 +156,19 @@ impl Playback {
         save
     }
 
+    /// Whether it has just played for long enough. Pauses, loading and skipping don't count.
+    fn counts_as_view(&mut self, position: Duration, stopped: bool, now: Instant) -> bool {
+        if self.played >= VIEW {
+            return false;
+        }
+        if let Some((since, before)) = self.last {
+            // Faster playback isn't more time.
+            self.played += position.saturating_sub(before).min(now.duration_since(since));
+        }
+        self.last = (!stopped).then_some((now, position));
+        self.played >= VIEW
+    }
+
     /// Call this when a short is at its end or starts again, because it can be so short that
     /// [`at`](Self::at) misses the end. Returns whether the library remembered that.
     pub fn ended(&mut self) -> bool {
@@ -156,7 +181,7 @@ impl Playback {
 
     /// Goes to another place in the video, but not behind its end. Returns where the player should go.
     pub fn seek(&mut self, position: Duration) -> Duration {
-        self.carried = None;
+        (self.carried, self.last) = (None, None);
         self.position = position.min(self.length.unwrap_or(Duration::MAX));
         self.position
     }
@@ -166,7 +191,7 @@ impl Playback {
         if self.worked && self.short.is_none() {
             self.save(true);
         }
-        (self.source, self.worked) = (None, false);
+        (self.source, self.worked, self.last) = (None, false, None);
     }
 
     /// Also tells the site, if someone wants that.
@@ -321,6 +346,22 @@ mod tests {
         assert_eq!(playback.carried(), None);
         playback.at(seconds(560), LENGTH, false);
         assert!(playback.is_watched());
+    }
+
+    #[test]
+    fn counts_as_a_view_after_playing_for_a_while() {
+        let core = core();
+        let (mut playback, start) = (Playback::new(&core, "a", "v"), Instant::now());
+        let mut at = |position, stopped, now| {
+            playback.counts_as_view(seconds(position), stopped, start + seconds(now))
+        };
+        assert!(!at(0, false, 0) && !at(6, false, 6));
+        // It pauses, someone skips forward, and it is played at double speed.
+        assert!(!at(6, true, 7) && !at(6, true, 60));
+        assert!(!at(6, false, 61) && !at(300, false, 62));
+        assert!(!at(302, false, 63));
+        assert!(at(306, false, 65));
+        assert!(!at(400, false, 200), "once is enough");
     }
 
     #[test]

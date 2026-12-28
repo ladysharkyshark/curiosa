@@ -260,17 +260,24 @@ impl Core {
     /// incognito.
     pub fn sends_watched(&self, site: &str) -> bool {
         let on = self.library().settings().send_watched.iter().any(|on| on == site);
-        on && self.can_send(site, Features::REPORT_WATCHED)
+        on && self.can_send(site, Features::REPORT_WATCHED | Features::REPORT_VIEW)
     }
 
     /// The same for what someone likes.
-    pub fn sends_favourites(&self, site: &str) -> bool {
-        let on = self.library().settings().send_favourites.iter().any(|on| on == site);
-        on && self.can_send(site, Features::SET_FAVOURITE)
+    pub fn sends_likes(&self, site: &str) -> bool {
+        let on = self.library().settings().send_likes.iter().any(|on| on == site);
+        on && self.can_send(site, Features::SET_LIKED)
     }
 
-    fn can_send(&self, site: &str, feature: Features) -> bool {
-        let has = |site: Arc<dyn Site>| site.info().features.contains(feature);
+    /// The same for whom someone follows.
+    pub fn sends_subscriptions(&self, site: &str) -> bool {
+        let on = self.library().settings().send_subscriptions.iter().any(|on| on == site);
+        on && self.can_send(site, Features::SET_SUBSCRIBED)
+    }
+
+    /// Whether the site has one of these features, and someone's login.
+    fn can_send(&self, site: &str, features: Features) -> bool {
+        let has = |site: Arc<dyn Site>| site.info().features.intersects(features);
         // Incognito, nobody is logged in.
         self.site(site).is_some_and(has) && self.is_logged_in(site)
     }

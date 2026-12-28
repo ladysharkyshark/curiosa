@@ -31,7 +31,7 @@ work on them.
 | HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |
 | Plugin repos | Git repos with an index and signed `.wasm` files, read over HTTPS. See [docs/plugin-repos.md](docs/plugin-repos.md) |
 | First sites | PornHub and xHamster, then Lewdex, a library of someone's own videos on their own server, and XVideos |
-| Accounts | Optional, by importing cookies from a browser or with a token. View-only, unless someone lets a site know what they watch and like |
+| Accounts | Optional, by importing cookies from a browser or with a token. They can let a site know what they watch and like, and whom they follow |
 | Checks such as Cloudflare's | You pass them in your own browser, and the core reuses its clearance cookie. No web view in the Linux app, no automatic solving |
 | Telemetry | None of ours. Reporting views to a site is off by default |
 | Licence | Apache-2.0 |
@@ -293,7 +293,13 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
 - Instead of cookies, a site can use a token that someone makes there and pastes into the app. A plugin
   asks for that with `token-page`, the address where tokens are made. The plugin doesn't see the token.
 - Every site has a page in the settings, with the plugin's settings, the login and the plugin's version.
-- If a plugin can report what was watched or liked, that page has a switch for each. Both are off at first.
+- If a plugin can report what is watched, what is liked or who is followed, that page has a switch for each. All
+  are off at first, and nothing is sent while incognito. `sends.rs` does it, one after another.
+  - `report-watched` gets the position every 15 seconds, for sites that remember it, such as Lewdex.
+    `report-view` is called once, after 10 seconds of playing, for sites that count views, such as PornHub.
+  - Reporting a view can need something from the page of the video, such as a signed address. The plugin returns
+    it as `view-ticket` with the video, and gets it back. The core only keeps it in memory.
+  - A plugin finds out first how it is on the site, because the same button can like a video and take that back.
 - When a site replaces a cookie of the login, the library keeps the new one. The library isn't
   encrypted, and the export leaves logins out.
 - The client looks like Firefox or Chromium, whichever the login came from, and like Firefox without one.

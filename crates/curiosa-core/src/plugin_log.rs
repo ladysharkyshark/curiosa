@@ -60,6 +60,8 @@ impl Call {
         let method = match method {
             Method::Get => "GET",
             Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Delete => "DELETE",
         };
         let login = if anonymous { " without login" } else { "" };
         let url = masked_url(url);

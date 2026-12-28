@@ -43,7 +43,8 @@
 //!             item: VideoItem::new(id, title),
 //!             url,
 //!             description: None,
-//!             favourite: None,
+//!             liked: None,
+//!             view_ticket: None,
 //!             niches: vec![],
 //!             performers: vec![],
 //!             tags: vec![],
@@ -283,9 +284,25 @@ pub trait Plugin {
         unsupported((video, position, duration))
     }
 
-    /// Adds a video to their favourites on the site, or removes it, if they turned that on.
-    fn set_favourite(video: String, favourite: bool) -> impl Future<Output = Result<()>> {
-        unsupported((video, favourite))
+    /// Tells the site that they watch a video, so that it counts as a view. The app calls it once each time
+    /// that someone opens a video, after 10 seconds of playing, if they turned that on.
+    ///
+    /// `ticket` is the [`Video::view_ticket`] or [`Short::view_ticket`] that this plugin returned, such as an
+    /// address that the site made for this visit. The app forgets it when it closes, and then it is `None`.
+    fn report_view(video: String, ticket: Option<String>) -> impl Future<Output = Result<()>> {
+        unsupported((video, ticket))
+    }
+
+    /// Likes a video, as the button on the site does, or takes that back, if they turned that on. If
+    /// pressing the button again would do the opposite, find out first how it is.
+    fn set_liked(video: String, liked: bool) -> impl Future<Output = Result<()>> {
+        unsupported((video, liked))
+    }
+
+    /// Follows a creator or niche on the site, or stops that, if they turned that on. Does nothing if it is like
+    /// that already.
+    fn set_subscribed(target: FollowTarget, subscribed: bool) -> impl Future<Output = Result<()>> {
+        unsupported((target, subscribed))
     }
 }
 
@@ -466,9 +483,19 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
         P::report_watched(video, position, duration).await
     }
 
-    async fn set_favourite(video: String, favourite: bool) -> Result<()> {
+    async fn report_view(video: String, ticket: Option<String>) -> Result<()> {
         start::<P>();
-        P::set_favourite(video, favourite).await
+        P::report_view(video, ticket).await
+    }
+
+    async fn set_liked(video: String, liked: bool) -> Result<()> {
+        start::<P>();
+        P::set_liked(video, liked).await
+    }
+
+    async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()> {
+        start::<P>();
+        P::set_subscribed(target, subscribed).await
     }
 }
 
@@ -514,6 +541,11 @@ impl Request {
     pub fn without_login(mut self) -> Self {
         self.anonymous = true;
         self
+    }
+
+    /// A request that sends nothing but its address, as scripts of sites do for a like, for example.
+    pub fn post(url: impl Into<String>) -> Self {
+        Self { method: Method::Post, ..Self::get(url) }
     }
 
     /// A request that sends JSON.

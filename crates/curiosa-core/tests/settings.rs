@@ -14,10 +14,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::repo::plugin;
-use curiosa_core::types::{Error, Header, HomeSection, Query, RequestError, VideoItem};
+use curiosa_core::types::{
+    CreatorItem, Error, Header, HomeSection, Query, RequestError, VideoItem,
+};
 use curiosa_core::{
     CallError, Core, Fetch, Library, LoginError, PageRequest, Request, Response, Runtime, Search,
-    SettingError, SettingValue, What,
+    SettingError, SettingValue, SiteCreator, What,
 };
 
 const HOME: &str = "https://192.0.2.1:8443";
@@ -246,28 +248,45 @@ async fn sends_only_what_someone_turned_on() {
         tokio::time::sleep(Duration::from_millis(300)).await;
         net.asked().into_iter().map(|(url, _)| url).collect::<Vec<_>>()
     };
+    let ann = CreatorItem { id: "ann".into(), name: "Ann".into(), avatar: None, ai: false };
+    let ann = SiteCreator { site: "server".into(), item: ann };
+    let follow = async |follow| core.subscribe(&ann, follow).unwrap().await.unwrap();
     assert!(watch(10, true).await.is_empty());
-    assert!(core.set_favourite("server", "1", true).await.is_err());
+    assert!(core.set_liked("server", "1", true).await.is_err());
+    follow(true).await;
+    assert!(net.asked().is_empty());
 
     let on = |settings: &mut curiosa_core::Settings| {
         settings.send_watched = vec!["server".into()];
-        settings.send_favourites = vec!["server".into()];
+        settings.send_likes = vec!["server".into()];
+        settings.send_subscriptions = vec!["server".into()];
     };
     core.library().change_settings(on).unwrap();
     assert_eq!(watch(20, false).await, [format!("{HOME}/a?watched-1=20/600")]);
     // Too soon, but the end always counts.
     assert!(watch(25, false).await.is_empty());
     assert_eq!(watch(26, true).await, [format!("{HOME}/a?watched-1=26/600")]);
-    core.set_favourite("server", "1", false).await.unwrap();
-    let login = Some("Bearer s3cret".into());
-    assert_eq!(net.asked(), [(format!("{HOME}/a?like-1=false"), login)]);
+    core.set_liked("server", "1", false).await.unwrap();
+    let login = Some("Bearer s3cret".to_owned());
+    assert_eq!(net.asked(), [(format!("{HOME}/a?like-1=false"), login.clone())]);
+    follow(false).await;
+    assert_eq!(net.asked(), [(format!("{HOME}/a?follow-ann=false"), login.clone())]);
+    follow(true).await;
+    assert_eq!(net.asked(), [(format!("{HOME}/a?follow-ann=true"), login)]);
+    // Only what is still true when it is sent.
+    let late = core.subscribe(&ann, false).unwrap();
+    core.library().subscribe(&ann).unwrap();
+    late.await.unwrap();
+    assert!(net.asked().is_empty());
 
     core.library().change_settings(|settings| settings.history_paused = true).unwrap();
     assert!(watch(30, true).await.is_empty());
     core.library().change_settings(|settings| settings.history_paused = false).unwrap();
     core.library().set_incognito(true).unwrap();
     assert!(watch(40, true).await.is_empty());
-    assert!(core.set_favourite("server", "1", true).await.is_err());
+    assert!(core.set_liked("server", "1", true).await.is_err());
+    follow(false).await;
+    assert!(net.asked().is_empty());
     core.library().set_incognito(false).unwrap();
     core.library().log_out("server").unwrap();
     assert!(watch(50, true).await.is_empty() && net.asked().is_empty());

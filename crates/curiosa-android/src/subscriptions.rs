@@ -3,8 +3,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use curiosa_core::{
-    CHECK, CHECK_NOW, Checked, Cursor, HidingList, LibraryError, Look, NewVideo, SiteCreator,
-    Subscription, l10n, words,
+    CHECK, CHECK_NOW, Checked, Cursor, HidingList, Look, NewVideo, Subscription, l10n, words,
 };
 use futures_util::StreamExt;
 use tokio::task::JoinSet;
@@ -251,19 +250,6 @@ impl Inner {
             notes: state.problem.iter().cloned().chain(words::breaks(&self.core)).collect(),
             finds: state.finds,
         }
-    }
-}
-
-/// Follows a creator, or stops that.
-pub fn follow(
-    core: &curiosa_core::Core,
-    creator: &SiteCreator,
-    follow: bool,
-) -> Result<(), LibraryError> {
-    if follow {
-        core.library().subscribe(creator)
-    } else {
-        core.library().unsubscribe(&creator.site, &creator.item.id)
     }
 }
 

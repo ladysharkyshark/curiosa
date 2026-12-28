@@ -53,9 +53,10 @@ interface types {
         needs-account,
         /// Pictures and streams on the site's own hosts need the login too.
         media-login,
-        /// Someone can let the app tell the site what they watch, and which videos they like. Both are
-        /// off until they turn them on.
-        report-watched, set-favourite,
+        /// Someone can let the app tell the site what they watch, which videos they like, and whom they
+        /// follow. All of it is off until they turn it on. For what they watch, a site has `report-watched`
+        /// if it wants to know where they are, `report-view` if it only counts views, or both.
+        report-watched, report-view, set-liked, set-subscribed,
         /// The site has a list of videos that were made with AI, which `ai-videos` reads.
         ai-videos,
         /// `library-size` works.
@@ -189,6 +190,9 @@ interface types {
         /// asks `get-video` for them.
         media: option<media>,
         niches: list<niche>,
+        /// As in `video`.
+        liked: option<bool>,
+        view-ticket: option<string>,
     }
     /// A subject with videos of many creators that someone can follow, such as a niche on RedGIFs. What a
     /// list doesn't say can be missing.
@@ -221,8 +225,11 @@ interface types {
         performers: list<creator-item>,
         tags: list<string>,
         related: list<video-item>,
-        /// Whether it is one of their favourites on the site, if the site says so.
-        favourite: option<bool>,
+        /// Whether they like it on the site, if the site says so.
+        liked: option<bool>,
+        /// What `report-view` needs from this page, such as an address that the site made for this visit.
+        /// The app only keeps it in memory.
+        view-ticket: option<string>,
         niches: list<niche>,
         /// Separate, so that a premium video still has a page.
         media: result<media, error>,
@@ -271,6 +278,14 @@ interface types {
         likes: option<s32>,
     }
 
+    /// Whom or what someone follows on a site.
+    variant follow-target {
+        /// The ID of a creator.
+        creator(string),
+        /// The ID of a niche, for sites that sort their videos into some.
+        niche(string),
+    }
+
     variant link { video(string), creator(string), niche(string) }
 
     variant error {
@@ -303,7 +318,7 @@ interface types {
 /// The only way out. The core sends it, as a browser would.
 interface http {
     use types.{header, request-error};
-    enum method { get, post }
+    enum method { get, post, put, delete }
     record request {
         method: method,
         url: string,
@@ -358,7 +373,7 @@ interface host {
 interface site {
     use types.{
         info, home-section, query, video-page, short-page, video, creator, creator-page,
-        comment-page, niche, niche-page, shorts-source, link, account, error
+        comment-page, niche, niche-page, shorts-source, link, account, follow-target, error
     };
     /// Has to work without network.
     get-info: func() -> info;
@@ -411,8 +426,15 @@ interface site {
     report-watched: async func(
         video: string, position: u32, duration: option<u32>
     ) -> result<_, error>;
-    /// Adds a video to their favourites on the site, or removes it.
-    set-favourite: async func(video: string, favourite: bool) -> result<_, error>;
+    /// Tells the site that they watch a video, so that it counts as a view. Called once each time that
+    /// someone opens a video, after it played for 10 seconds without the pauses. The ticket is the
+    /// `view-ticket` that came with the video, if the app still has it.
+    report-view: async func(video: string, ticket: option<string>) -> result<_, error>;
+    /// Likes a video, as the button on the site does, or takes that back. Does nothing if it is like that
+    /// already.
+    set-liked: async func(video: string, liked: bool) -> result<_, error>;
+    /// Follows a creator or niche on the site, or stops that. Does nothing if it is like that already.
+    set-subscribed: async func(target: follow-target, subscribed: bool) -> result<_, error>;
 }
 
 world plugin {

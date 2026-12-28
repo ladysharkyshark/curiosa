@@ -4,9 +4,9 @@ use std::sync::Arc;
 use crate::plugin::site_address;
 use crate::plugin_settings::SettingValues;
 use crate::types::{
-    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, HomeSection,
-    Info, Link, Niche, NichePage, Query, RequestError, ShortPage, ShortsSource, Video, VideoItem,
-    VideoPage,
+    Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, FollowTarget, Header,
+    HomeSection, Info, Link, Niche, NichePage, Query, RequestError, ShortPage, ShortsSource, Video,
+    VideoItem, VideoPage,
 };
 use crate::{CallError, Cookies, Plugin, Response};
 
@@ -170,9 +170,20 @@ pub trait Site: Send + Sync {
         unsupported((video, position, duration))
     }
 
-    /// Adds a video to someone's favourites on the site, or removes it.
-    fn set_favourite(&self, video: String, favourite: bool) -> Answer<'_, ()> {
-        unsupported((video, favourite))
+    /// Tells the site that someone watches a video, so that it counts as a view. The ticket is the
+    /// `view_ticket` of the [`Video`], if there still is one.
+    fn report_view(&self, video: String, ticket: Option<String>) -> Answer<'_, ()> {
+        unsupported((video, ticket))
+    }
+
+    /// Likes a video on the site, or takes that back.
+    fn set_liked(&self, video: String, liked: bool) -> Answer<'_, ()> {
+        unsupported((video, liked))
+    }
+
+    /// Follows a creator or niche on the site, or stops that.
+    fn set_subscribed(&self, target: FollowTarget, subscribed: bool) -> Answer<'_, ()> {
+        unsupported((target, subscribed))
     }
 
     /// Downloads a thumbnail or avatar.
@@ -309,8 +320,16 @@ impl Site for Plugin {
         Box::pin(self.report_watched(video, position, duration))
     }
 
-    fn set_favourite(&self, video: String, favourite: bool) -> Answer<'_, ()> {
-        Box::pin(self.set_favourite(video, favourite))
+    fn report_view(&self, video: String, ticket: Option<String>) -> Answer<'_, ()> {
+        Box::pin(self.report_view(video, ticket))
+    }
+
+    fn set_liked(&self, video: String, liked: bool) -> Answer<'_, ()> {
+        Box::pin(self.set_liked(video, liked))
+    }
+
+    fn set_subscribed(&self, target: FollowTarget, subscribed: bool) -> Answer<'_, ()> {
+        Box::pin(self.set_subscribed(target, subscribed))
     }
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {

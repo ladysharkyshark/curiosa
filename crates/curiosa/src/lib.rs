@@ -265,6 +265,8 @@ enum Message {
     FollowNiche(SiteNiche, bool),
     /// Follows a creator, or stops that.
     Subscribe(SiteCreator, bool),
+    /// Whether the site took that.
+    ToldSubscription(String, Result<(), Arc<CallError>>),
     Open(Arc<SiteVideo>),
     /// Opens the ordinary page of a short.
     OpenShort(Arc<SiteVideo>),
@@ -813,15 +815,24 @@ impl App {
                 self.refresh();
             }
             Message::Subscribe(creator, follow) => {
-                let library = self.core.library();
-                watch::log_problem(if follow {
-                    library.subscribe(&creator)
-                } else {
-                    library.unsubscribe(&creator.site, &creator.item.id)
-                });
+                let told = match self.core.subscribe(&creator, follow) {
+                    Ok(answer) => Task::perform(answer, move |result| {
+                        Message::ToldSubscription(creator.site.clone(), result.map_err(Arc::new))
+                    }),
+                    Err(error) => {
+                        log::warn!("{error}");
+                        Task::none()
+                    }
+                };
                 self.refresh();
                 // Only what appears after the first check is new.
-                return if follow { self.check(CHECK) } else { Task::none() };
+                let check = if follow { self.check(CHECK) } else { Task::none() };
+                return Task::batch([told, check]);
+            }
+            Message::ToldSubscription(_, Ok(())) => {}
+            Message::ToldSubscription(site, Err(error)) => {
+                let name = self.core.site_name(&site);
+                self.notices = vec![words::not_told_subscription(&name, &error)];
             }
             Message::Hidden => {}
             Message::Enter(card) => {

@@ -64,6 +64,14 @@ pub fn load<T: Send + 'static, E: From<CallError> + Send + 'static>(
     Stop(task.abort_handle())
 }
 
+/// Runs a call to its end, also if nobody waits for it any more, and gives its result to `done`.
+pub fn finish<T: Send + 'static>(
+    call: impl Future<Output = T> + Send + 'static,
+    done: impl FnOnce(T) + Send + 'static,
+) {
+    drop(spawn(async move { done(call.await) }));
+}
+
 /// The page goes on without the library.
 pub fn log_problem<T, E: std::fmt::Display>(result: Result<T, E>) -> Option<T> {
     result.inspect_err(|error| log::warn!("{error}")).ok()

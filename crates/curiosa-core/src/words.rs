@@ -227,6 +227,11 @@ pub fn error(site: &str, error: &CallError) -> String {
     }
 }
 
+/// Says that a site doesn't know about a change to the subscriptions.
+pub fn not_told_subscription(site: &str, error: &CallError) -> String {
+    l10n().not_told_subscription(site, self::error(site, error))
+}
+
 /// Says why a plugin doesn't take a value for a setting.
 pub fn setting_error(error: &SettingError) -> String {
     match error {

@@ -59,6 +59,8 @@ class OpenSite(private val curiosa: Curiosa, site: String, private val scope: Co
         curiosa.changed()
     }
 
+    fun sendSubscriptions(on: Boolean) = act { sendSubscriptions(on) }
+
     fun copySubscriptions() = act { copySubscriptions() }
 
     fun logIn(cookies: List<SiteCookies>) = act { logIn(cookies) }

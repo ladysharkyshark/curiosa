@@ -199,6 +199,8 @@ struct ListState {
     loading: HashMap<String, Stop>,
     /// What Kotlin has.
     sent: Vec<VideoRow>,
+    /// If the site doesn't know about a new subscription.
+    told: Option<String>,
     creator: Option<About>,
     /// The site and the niche, and what loads the rest about it.
     niche: Option<(String, Niche, Option<Stop>)>,
@@ -287,6 +289,7 @@ impl Core {
             at_top: true,
             loading: HashMap::new(),
             sent: vec![],
+            told: None,
             creator,
             niche,
             basis: Basis::of(&core),
@@ -408,7 +411,16 @@ impl VideoList {
     pub fn subscribe(&self, follow: bool) -> Result<(), Problem> {
         let creator = self.0.state().creator.as_ref().map(|about| about.creator.clone());
         if let Some(creator) = creator {
-            crate::subscriptions::follow(&self.0.core, &creator, follow)?;
+            let answer = self.0.core.subscribe(&creator, follow)?;
+            self.0.state().told = None;
+            let list = Arc::downgrade(&self.0);
+            // It goes on if someone closes the page.
+            crate::run::finish(answer, move |result: Result<(), CallError>| {
+                let (Some(list), Err(error)) = (list.upgrade(), result) else { return };
+                let site = list.core.site_name(&creator.site);
+                list.state().told = Some(words::not_told_subscription(&site, &error));
+                list.listener.changed();
+            });
         }
         self.0.listener.changed();
         Ok(())
@@ -518,7 +530,7 @@ impl Inner {
     fn read(&self) -> ListView {
         let maker = Rows::new(&self.core);
         let mut state = self.state();
-        let ListState { feed, sent, creator, niche, .. } = &mut *state;
+        let ListState { feed, sent, creator, niche, told, .. } = &mut *state;
         let rows = feed.videos().iter().map(|video| {
             self.known.add(video);
             maker.row(video)
@@ -532,6 +544,7 @@ impl Inner {
             });
             above.splice(0..0, missing.map(|words| Note { words, action: None }));
         }
+        above.extend(told.clone().map(|words| Note { words, action: None }));
         let hidden = if feed.hides_creator() {
             Some(l10n().hidden_ai_creator())
         } else {

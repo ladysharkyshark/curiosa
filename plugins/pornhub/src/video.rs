@@ -2,8 +2,8 @@ use curiosa_plugin::*;
 use scraper::{ElementRef, Html};
 use serde_json::Value;
 
-use crate::SITE;
 use crate::list::{self, all, first};
+use crate::{SITE, send};
 
 /// The player's settings, which are JSON in a script.
 pub fn settings(page: &str) -> Result<Value> {
@@ -137,6 +137,7 @@ pub fn video(
         Err(Error::SiteChanged("no streams".into()))
     };
 
+    let liked = send::liked(page);
     let page = Html::parse_document(page);
     let root = page.root_element();
     let exact = exact(root);
@@ -168,7 +169,8 @@ pub fn video(
         url,
         // Its own is the same text for every video.
         description: None,
-        favourite: None,
+        liked,
+        view_ticket: send::view_ticket(settings),
         niches: vec![],
         performers: performers
             .into_iter()

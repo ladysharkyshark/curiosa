@@ -26,7 +26,7 @@ const MAX_REDIRECTS: usize = 5;
 /// A request from a plugin. Its address was already checked.
 #[derive(Clone, Debug)]
 pub struct Request {
-    /// GET or POST.
+    /// GET, POST, PUT or DELETE.
     pub method: Method,
     /// Always HTTPS.
     pub url: Url,
@@ -351,6 +351,8 @@ impl Browser {
         let method = match request.method {
             Method::Get => wreq::Method::GET,
             Method::Post => wreq::Method::POST,
+            Method::Put => wreq::Method::PUT,
+            Method::Delete => wreq::Method::DELETE,
         };
         let client = match request.cookies.engine {
             Engine::Chromium => &self.chromium,

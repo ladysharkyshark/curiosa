@@ -273,7 +273,7 @@ impl Watch {
             Err(error) => log::info!("{}: no streams: {error:?}", self.site),
         }
         self.item = Some(details.item.clone());
-        self.liked = details.favourite;
+        self.liked = core.is_liked(&self.site, &details);
         self.details = Details::Ready(details);
         self.refresh(core);
         self.start(sound, core)
@@ -519,7 +519,7 @@ impl Watch {
             Message::Like(like) => {
                 // As if it was done, because waiting for the site would look broken.
                 self.liked = Some(like);
-                let (id, answer) = (self.id, core.set_favourite(&self.site, &self.video, like));
+                let (id, answer) = (self.id, core.set_liked(&self.site, &self.video, like));
                 return Task::perform(answer, move |result| {
                     crate::Message::Liked(id, like, result.map_err(Arc::new))
                 });
@@ -734,7 +734,7 @@ impl Watch {
         let length = length.map(|seconds| words::time(Duration::from_secs(seconds.into())));
         let facts = [l10n().on_site(&*self.site_name)].into_iter().chain(length);
         let facts = text(facts.collect::<Vec<_>>().join(", ")).style(text::secondary);
-        let like = self.core.sends_favourites(&self.site).then_some(self.liked).flatten();
+        let like = self.core.sends_likes(&self.site).then_some(self.liked).flatten();
         let like = like.map(|liked| {
             let (icon, words) =
                 if liked { (Icon::Liked, l10n().liked()) } else { (Icon::Like, l10n().like()) };
@@ -799,7 +799,7 @@ impl Watch {
             self.creator().map(|creator| list::subscribe(&creator, self.subscribed, keeps));
         let playlists = look::action(Icon::Add, l10n().add_to_playlist())
             .on_press_maybe(keeps.then_some(watch(Message::TogglePlaylists)));
-        let like = self.core.sends_favourites(&self.site).then_some(self.liked).flatten();
+        let like = self.core.sends_likes(&self.site).then_some(self.liked).flatten();
         let like = like.map(|liked| {
             let (icon, words) =
                 if liked { (Icon::Liked, l10n().liked()) } else { (Icon::Like, l10n().like()) };

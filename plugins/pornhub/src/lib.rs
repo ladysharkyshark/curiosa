@@ -4,6 +4,7 @@ mod account;
 mod comment;
 mod creator;
 mod list;
+mod send;
 mod shorties;
 mod video;
 
@@ -31,7 +32,7 @@ impl Plugin for PornHub {
         Info {
             id: "pornhub".into(),
             name: "PornHub".into(),
-            version: 4,
+            version: 5,
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],
@@ -51,6 +52,9 @@ impl Plugin for PornHub {
                 | Features::FAVOURITES
                 | Features::SUBSCRIPTIONS
                 | Features::NEW_VIDEOS
+                | Features::REPORT_VIEW
+                | Features::SET_LIKED
+                | Features::SET_SUBSCRIBED
                 | Features::LIBRARY_SIZE
                 | Features::SHORTS,
             sorts: vec![
@@ -184,6 +188,19 @@ impl Plugin for PornHub {
 
     async fn shorts(_: ShortsSource, cursor: Option<String>) -> Result<ShortPage> {
         shorties::shorts(cursor, Self::settings().longest_shorties).await
+    }
+
+    async fn report_view(video: String, ticket: Option<String>) -> Result<()> {
+        send::view(video, ticket).await
+    }
+
+    async fn set_liked(video: String, liked: bool) -> Result<()> {
+        send::like(video, liked).await
+    }
+
+    async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()> {
+        let FollowTarget::Creator(creator) = target else { return Err(Error::Unsupported) };
+        send::subscribe(creator, subscribed).await
     }
 
     async fn comments(video: String, _: Option<String>) -> Result<CommentPage> {

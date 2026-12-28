@@ -30,6 +30,8 @@ struct Kept {
     url: String,
     media: Media,
     niches: Vec<Niche>,
+    liked: Option<bool>,
+    view_ticket: Option<String>,
     at: Instant,
 }
 
@@ -41,8 +43,16 @@ impl ShortStreams {
             if let Some(media) = short.media {
                 all.retain(|kept| kept.site != site || kept.id != short.item.id);
                 let (site, id) = (site.to_owned(), short.item.id.clone());
-                let (url, niches) = (short.url, short.niches);
-                all.push_back(Kept { site, id, url, media, niches, at: Instant::now() });
+                all.push_back(Kept {
+                    site,
+                    id,
+                    url: short.url,
+                    media,
+                    niches: short.niches,
+                    liked: short.liked,
+                    view_ticket: short.view_ticket,
+                    at: Instant::now(),
+                });
             }
             short.item
         });
@@ -58,7 +68,7 @@ impl ShortStreams {
         all.retain(|kept| kept.at.elapsed() < FRESH);
         let same = |kept: &Kept| kept.site == video.site && kept.id == video.item.id;
         let index = all.iter().position(same)?;
-        let Kept { url, media, niches, .. } = all.remove(index)?;
+        let Kept { url, media, niches, liked, view_ticket, .. } = all.remove(index)?;
         Some(Video {
             item: video.item.clone(),
             url,
@@ -66,7 +76,8 @@ impl ShortStreams {
             performers: vec![],
             tags: vec![],
             related: vec![],
-            favourite: None,
+            liked,
+            view_ticket,
             niches,
             media: Ok(media),
         })
@@ -113,6 +124,7 @@ impl Core {
         if let Ok(media) = &mut found.media {
             stream::avoid(&mut media.streams, &self.0.slow_codecs);
         }
+        self.0.sends.opened(&video.site, &mut found);
         Box::pin(async { Ok(found) })
     }
 }

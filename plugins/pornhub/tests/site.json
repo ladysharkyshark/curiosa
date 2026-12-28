@@ -54,6 +54,26 @@
   },
   {
    "url": "https://www.pornhub.com/view_video.php?viewkey=",
+   "login": true,
+   "file": "my-video.html"
+  },
+  {
+   "url": "https://www.pornhub.com/api/v1/video/rate?token=SAMPLE.",
+   "login": true,
+   "post": "\"value\":1"
+  },
+  {
+   "url": "https://www.pornhub.com/svvt/add?stype=svv&svalue=943432182&",
+   "login": true
+  },
+  {
+   "url": "https://www.pornhub.com/user/subscribe_add_json?id=1234567890&token=SAMPLE.",
+   "login": true,
+   "post": "",
+   "file": "subscribed.json"
+  },
+  {
+   "url": "https://www.pornhub.com/view_video.php?viewkey=",
    "file": "video.html"
   },
   {
@@ -83,6 +103,11 @@
   {
    "url": "https://www.pornhub.com/model/sample-model-1/videos?",
    "file": "model-videos.html"
+  },
+  {
+   "url": "https://www.pornhub.com/model/sample-model-1",
+   "login": true,
+   "file": "my-model.html"
   },
   {
    "url": "https://www.pornhub.com/model/sample-model-1",

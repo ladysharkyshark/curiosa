@@ -335,7 +335,15 @@ impl Watch {
     /// Follows its uploader, or stops that. See [`VideoList::subscribe`](crate::VideoList::subscribe).
     pub fn subscribe(&self, follow: bool) -> Result<(), Problem> {
         if let Some(creator) = self.0.creator(&self.0.state()) {
-            crate::subscriptions::follow(&self.0.core, &creator, follow)?;
+            let answer = self.0.core.subscribe(&creator, follow)?;
+            let watch = Arc::downgrade(&self.0);
+            // It goes on if someone closes the page.
+            crate::run::finish(answer, move |result: Result<(), CallError>| {
+                let (Some(watch), Err(error)) = (watch.upgrade(), result) else { return };
+                let site = watch.core.site_name(&watch.site);
+                watch.state().told = Some(words::not_told_subscription(&site, &error));
+                watch.listener.changed();
+            });
         }
         self.0.listener.changed();
         Ok(())
@@ -348,7 +356,7 @@ impl Watch {
         Ok(())
     }
 
-    /// Adds it to someone's favorites on the site, or takes it out.
+    /// Likes it on the site, or takes that back.
     pub fn like(&self, like: bool) {
         {
             let mut state = self.0.state();
@@ -356,7 +364,7 @@ impl Watch {
             (state.liked, state.told) = (Some(like), None);
         }
         let watch = Arc::downgrade(&self.0);
-        let answer = self.0.core.set_favourite(&self.0.site, &self.0.video, like);
+        let answer = self.0.core.set_liked(&self.0.site, &self.0.video, like);
         let stop = load(answer, move |result: Result<(), CallError>| {
             let (Some(watch), Err(error)) = (watch.upgrade(), result) else { return };
             {
@@ -621,7 +629,7 @@ impl Inner {
                     Err(error) => log::info!("{}: no streams: {error:?}", self.site),
                 }
                 state.item = Some(details.item.clone());
-                state.liked = details.favourite;
+                state.liked = self.core.is_liked(&self.site, &details);
                 state.details = Details::Ready(details);
             }
             Err(error) => {
@@ -710,7 +718,7 @@ impl Inner {
             creator_ai: creator.is_some_and(|who| library.is_ai_creator(&self.site, who)),
             state: self.play_state(&state),
             qualities: file.into_iter().chain(qualities).collect(),
-            liked: state.liked.filter(|_| self.core.sends_favourites(&self.site)),
+            liked: state.liked.filter(|_| self.core.sends_likes(&self.site)),
             can_keep: video.is_some() && !library.incognito(),
             told: state.told.clone(),
         }

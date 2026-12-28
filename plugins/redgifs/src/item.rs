@@ -95,6 +95,8 @@ pub fn shorts(page: &Value) -> Result<Vec<Short>> {
             url: url(&item.id),
             media: media(gif).ok(),
             niches: niches_of(gif, page),
+            liked: None,
+            view_ticket: None,
             item,
         })
     })
@@ -126,7 +128,8 @@ pub fn video(id: String, page: &Value) -> Result<Video> {
         description: None,
         performers: vec![],
         tags,
-        favourite: None,
+        liked: None,
+        view_ticket: None,
         niches: niches_of(gif, page),
         related: vec![],
         media: media(gif),

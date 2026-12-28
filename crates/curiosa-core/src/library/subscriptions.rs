@@ -12,7 +12,7 @@ use crate::{SiteCreator, SiteVideo};
 const OLD: i64 = 0;
 const NEW: i64 = 1;
 
-/// A creator that someone follows. The site doesn't know about it.
+/// A creator that someone follows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Subscription {
     /// Who.
@@ -35,7 +35,8 @@ pub struct NewVideo {
 }
 
 impl Library {
-    /// Follows a creator. Only videos that appear after the first check count as new.
+    /// Follows a creator. Only videos that appear after the first check count as new. The site isn't told,
+    /// see [`Core::subscribe`](crate::Core::subscribe).
     pub fn subscribe(&self, creator: &SiteCreator) -> Result<()> {
         self.write(|change, now| add(change, creator, now).map(drop))
     }

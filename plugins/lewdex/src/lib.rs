@@ -23,7 +23,7 @@ impl Plugin for Lewdex {
         Info {
             id: "lewdex".into(),
             name: "Lewdex".into(),
-            version: 3,
+            version: 4,
             // Only the server from the settings.
             site_hosts: vec![],
             media_hosts: vec![],
@@ -44,7 +44,7 @@ impl Plugin for Lewdex {
                 | Features::NEEDS_ACCOUNT
                 | Features::MEDIA_LOGIN
                 | Features::REPORT_WATCHED
-                | Features::SET_FAVOURITE
+                | Features::SET_LIKED
                 | Features::LIBRARY_SIZE,
             sorts: vec![Sort::Relevance, Sort::Newest, Sort::Longest],
             filters: vec![],
@@ -123,8 +123,8 @@ impl Plugin for Lewdex {
         post("watch", &video, json!({ "position": position, "duration": duration })).await
     }
 
-    async fn set_favourite(video: String, favourite: bool) -> Result<()> {
-        post("rating", &video, json!({ "vote": if favourite { "like" } else { "none" } })).await
+    async fn set_liked(video: String, liked: bool) -> Result<()> {
+        post("rating", &video, json!({ "vote": if liked { "like" } else { "none" } })).await
     }
 }
 

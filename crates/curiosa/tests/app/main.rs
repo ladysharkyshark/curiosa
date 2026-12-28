@@ -742,10 +742,13 @@ impl Test {
         // After copying the subscriptions and logging out.
         self.press(10);
         self.expect("tells the site", |_| true);
-        assert!(core().sends_watched("gamma") && !core().sends_favourites("gamma"));
+        assert!(core().sends_watched("gamma") && !core().sends_likes("gamma"));
         self.press(11);
         self.expect("tells the site about likes too", |_| true);
-        assert!(core().sends_favourites("gamma"));
+        assert!(core().sends_likes("gamma") && !core().sends_subscriptions("gamma"));
+        self.press(12);
+        self.expect("tells the site about subscriptions too", |_| true);
+        assert!(core().sends_subscriptions("gamma"));
         self.run("wtype", &["-k", "Escape"]);
         std::thread::sleep(Duration::from_millis(300));
     }
@@ -765,6 +768,16 @@ impl Test {
             let told = fake::told(folder);
             told.contains("likes a-2: true") && told.contains("watched a-2")
         });
+        for follows in [true, false] {
+            self.run("wtype", &["s"]);
+            self.wait_until("the site knows who is followed", || {
+                let told = fake::told(folder);
+                told.lines().any(|line| {
+                    line.starts_with("follows FollowTarget::Creator(")
+                        && line.ends_with(&format!(": {follows}"))
+                })
+            });
+        }
     }
 
     fn lock(&mut self) {

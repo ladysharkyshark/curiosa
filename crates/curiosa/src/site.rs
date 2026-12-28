@@ -29,6 +29,7 @@ pub enum Message {
     SendWatched(String, bool),
     /// Whether to tell the site what someone likes.
     SendLikes(String, bool),
+    SendSubscriptions(String, bool),
 }
 
 /// What someone is typing. This is not part of a page, so it stays when they look something up.
@@ -80,7 +81,13 @@ impl Options {
             }
             Message::SendLikes(site, on) => {
                 watch::log_problem(core.library().change_settings(|settings| {
-                    toggle(&mut settings.send_favourites, &site, on);
+                    toggle(&mut settings.send_likes, &site, on);
+                }));
+                false
+            }
+            Message::SendSubscriptions(site, on) => {
+                watch::log_problem(core.library().change_settings(|settings| {
+                    toggle(&mut settings.send_subscriptions, &site, on);
                 }));
                 false
             }
@@ -238,31 +245,43 @@ pub fn view<'a>(
                     on: &[String],
                     change: fn(String, bool) -> _| {
             let site = id.to_owned();
-            (logged_in && features.contains(feature)).then(|| {
+            (logged_in && features.intersects(feature)).then(|| {
                 let on = on.contains(&site);
                 let change = move |on| message(change(site.clone(), on));
                 setting(title, details, switch(on, true, change))
             })
         };
         let watched = send(
-            Features::REPORT_WATCHED,
+            Features::REPORT_WATCHED | Features::REPORT_VIEW,
             l10n().tell_watched(&name),
-            l10n().tell_watched_details(),
+            if features.contains(Features::REPORT_WATCHED) {
+                l10n().tell_watched_details()
+            } else {
+                l10n().tell_views_details()
+            },
             &on.send_watched,
             Message::SendWatched,
         );
         let likes = send(
-            Features::SET_FAVOURITE,
+            Features::SET_LIKED,
             l10n().send_likes(&name),
-            l10n().send_likes_details(),
-            &on.send_favourites,
+            l10n().send_likes_details(&name),
+            &on.send_likes,
             Message::SendLikes,
+        );
+        let subscriptions = send(
+            Features::SET_SUBSCRIBED,
+            l10n().send_subscriptions(&name),
+            l10n().send_subscriptions_details(),
+            &on.send_subscriptions,
+            Message::SendSubscriptions,
         );
         column![
             look::heading(l10n().account(), 22.0),
             accounts.view(core, site.info()),
             watched,
-            likes
+            likes,
+            subscriptions
         ]
         .spacing(8)
     });

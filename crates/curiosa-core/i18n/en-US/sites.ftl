@@ -156,7 +156,15 @@ share-more = More
 # $name (String)
 tell-watched = Tell { $name } what I watch
 tell-watched-details = It then knows where you stopped. Nothing is sent while you're incognito
+tell-views-details = A video counts as a view after 10 seconds of playing. Nothing is sent while you're incognito
 # $name (String)
 send-likes = Send my likes to { $name }
-send-likes-details = They are also saved in your account there. Nothing is sent while you're incognito
+# $name (String)
+send-likes-details = Videos then have a like button, and { $name } knows what you like. Nothing is sent while you're incognito
+# $name (String)
+send-subscriptions = Send my subscriptions to { $name }
+# $site (String)
+# $error (String)
+not-told-subscription = Your account at { $site } didn't change. { $error }
+send-subscriptions-details = When you subscribe or unsubscribe here, your account there does too. Nothing is sent while you're incognito
 save-logs-out = Another server logs you out.

@@ -246,6 +246,10 @@ impl Core {
             }
             let result = library.looked_up(&site.info().id, &id, video.as_ref());
             log_problem(result);
+            if let Ok(video) = &mut video {
+                core.0.sends.forget_like(&site.info().id, &video.item.id);
+                core.0.sends.opened(&site.info().id, video);
+            }
             video
         })
     }

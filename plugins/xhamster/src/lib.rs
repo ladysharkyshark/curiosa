@@ -5,6 +5,7 @@ mod comment;
 mod creator;
 mod list;
 mod scramble;
+mod send;
 mod video;
 
 use std::collections::HashSet;
@@ -24,7 +25,7 @@ impl Plugin for XHamster {
         Info {
             id: "xhamster".into(),
             name: "xHamster".into(),
-            version: 4,
+            version: 5,
             site_hosts: vec!["xhamster.com".into()],
             // MP4 files redirect to the last one.
             media_hosts: ["*.xhcdn.com", "*.xhmediacdn.com", "*.ahcdn.com"].map(Into::into).into(),
@@ -46,6 +47,8 @@ impl Plugin for XHamster {
                 | Features::FAVOURITES
                 | Features::SUBSCRIPTIONS
                 | Features::WATCH_HISTORY
+                | Features::SET_LIKED
+                | Features::SET_SUBSCRIBED
                 | Features::AI_VIDEOS
                 | Features::LIBRARY_SIZE,
             sorts: vec![
@@ -153,6 +156,15 @@ impl Plugin for XHamster {
             pages.push((section, Ok((items, more))));
         }
         mix(number, pages)
+    }
+
+    async fn set_liked(video: String, liked: bool) -> Result<()> {
+        send::like(video, liked).await
+    }
+
+    async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()> {
+        let FollowTarget::Creator(creator) = target else { return Err(Error::Unsupported) };
+        send::subscribe(creator, subscribed).await
     }
 
     async fn video(id: String) -> Result<Video> {

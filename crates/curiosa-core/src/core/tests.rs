@@ -46,6 +46,26 @@ impl Site for Arc<LoggedIn> {
         Box::pin(async { Ok(Account { name: "Ann".into(), premium: false }) })
     }
 
+    fn video(&self, id: String) -> Answer<'_, Video> {
+        Box::pin(async move {
+            let ticket = Some(format!("ticket {id}"));
+            let video = self.0.video(id).await?;
+            Ok(Video { liked: Some(false), view_ticket: ticket, ..video })
+        })
+    }
+
+    fn report_view(&self, video: String, ticket: Option<String>) -> Answer<'_, ()> {
+        Box::pin(async move {
+            let what = format!("view {video}, {ticket:?}");
+            self.0.asked.lock().unwrap().push((what, Instant::now()));
+            Ok(())
+        })
+    }
+
+    fn set_liked(&self, _: String, _: bool) -> Answer<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Two videos on a page.
     fn watch_history(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
         Box::pin(async move {
@@ -111,7 +131,8 @@ impl Site for Fake {
                 item,
                 url: String::new(),
                 description: None,
-                favourite: None,
+                liked: None,
+                view_ticket: None,
                 niches: vec![],
                 performers: vec![],
                 tags: vec![],
@@ -606,4 +627,37 @@ async fn asks_once_how_many_videos_a_site_has() {
         core.page(&what, request()).await.unwrap();
         assert_eq!((library.size("fake"), site.0.asked().len()), (None, asked));
     }
+}
+
+#[tokio::test]
+async fn reports_a_view_with_the_ticket_of_the_video() {
+    let (core, site) = logged_in(Features::REPORT_VIEW).await;
+    let view = async || {
+        core.viewed("fake", "1");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        site.0.asked()
+    };
+    let video = core.video("fake", "1".into()).await.unwrap();
+    assert_eq!(video.view_ticket, None, "the apps don't need it");
+    assert!(view().await.is_empty(), "nobody turned it on");
+    let on = |settings: &mut crate::Settings| settings.send_watched = vec!["fake".into()];
+    core.library().change_settings(on).unwrap();
+    assert_eq!(view().await, [r#"view 1, Some("ticket 1")"#]);
+    assert_eq!(view().await, ["view 1, None"], "each is for one visit");
+    core.library().change_settings(|settings| settings.history_paused = true).unwrap();
+    assert!(view().await.is_empty());
+}
+
+#[tokio::test]
+async fn remembers_a_like_until_the_site_says_more() {
+    let (core, _) = logged_in(Features::SET_LIKED).await;
+    let on = |settings: &mut crate::Settings| settings.send_likes = vec!["fake".into()];
+    core.library().change_settings(on).unwrap();
+    let before = core.video("fake", "1".into()).await.unwrap();
+    assert_eq!(core.is_liked("fake", &before), Some(false));
+    core.set_liked("fake", "1", true).await.unwrap();
+    // Such as when someone goes back to a short that was loaded before.
+    assert_eq!(core.is_liked("fake", &before), Some(true));
+    let now = core.video("fake", "1".into()).await.unwrap();
+    assert_eq!(core.is_liked("fake", &now), Some(false));
 }

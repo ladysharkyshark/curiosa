@@ -36,6 +36,8 @@ impl Site for Arc<Fake> {
         Box::pin(async move {
             let page: u32 = cursor.map_or(0, |cursor| cursor.parse().unwrap());
             let short = |number: u32| Short {
+                liked: Some(number == 1),
+                view_ticket: Some(format!("ticket {number}")),
                 item: item(&format!("{}{number}", self.info.id)),
                 url: "address".into(),
                 media: self.quick.then(|| media("from the list")),
@@ -60,7 +62,8 @@ impl Site for Arc<Fake> {
                 performers: vec![],
                 tags: vec![],
                 related: vec![],
-                favourite: None,
+                liked: None,
+                view_ticket: None,
                 niches: vec![],
                 media: Ok(media("from the video")),
             })
@@ -243,6 +246,8 @@ impl Site for Arc<Niches> {
                 url: "address".into(),
                 media: Some(media("from the list")),
                 niches: vec![niche("niches", "one").item],
+                liked: None,
+                view_ticket: None,
             };
             let items = (page * 6..page * 6 + 6).map(short).collect();
             Ok(ShortPage { items, next: Some((page + 1).to_string()) })

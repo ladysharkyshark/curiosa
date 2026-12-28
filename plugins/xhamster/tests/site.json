@@ -64,6 +64,32 @@
    "after": ";</script>"
   },
   {
+   "url": "https://xhamster.com/api/front/rating/rate",
+   "login": true,
+   "post": "\"entityId\":81284466",
+   "file": "rated.json"
+  },
+  {
+   "url": "https://xhamster.com/api/front/subscribe/entity",
+   "login": true,
+   "post": "\"entityID\":123456",
+   "file": "rated.json"
+  },
+  {
+   "url": "https://xhamster.com/videos/sample-video-title",
+   "login": true,
+   "file": "own-video.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/creators/sample-creator-1",
+   "login": true,
+   "file": "own-creator.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
    "url": "https://xhamster.com/api/front/comment-threads/roots?",
    "file": "roots.json"
   },

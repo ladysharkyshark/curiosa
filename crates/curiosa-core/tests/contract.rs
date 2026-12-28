@@ -3,7 +3,7 @@
 //! A plugin's `tests/site.json` names a video and a creator that the saved pages have, and says which
 //! file answers which addresses: the first one whose `url` is the start of the address. Everything
 //! else is a 404. Those with `"login": true` only answer someone who is logged in. A page can have a
-//! `status`, and then it needs no file.
+//! `status`, and then it needs no file. One with `post` only answers a POST that has this in its body.
 //!
 //! For a plugin whose server is in its settings, `server` is the address that someone entered.
 
@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use curiosa_core::types::{
-    Block, ChosenFilter, CreatorItem, Error, Features, HomeSection, Link, Query, RequestError,
-    SettingKind, ShortsSource, Sort, VideoItem, VideoPage,
+    Block, ChosenFilter, CreatorItem, Error, Features, FollowTarget, HomeSection, Link, Method,
+    Query, RequestError, SettingKind, ShortsSource, Sort, VideoItem, VideoPage,
 };
 use curiosa_core::{
     CallError, Cookie, Cookies, Engine, Fetch, Plugin, Request, Response, Runtime, SettingValue,
@@ -55,6 +55,8 @@ struct Page {
     url: String,
     /// Only for someone who is logged in.
     login: bool,
+    /// Only for a POST with this in it.
+    post: Option<String>,
     status: u16,
     body: String,
 }
@@ -76,7 +78,12 @@ impl Fetch for Saved {
         let logged_in = token.as_deref() == Some("Bearer 1")
             || request.cookies.header(&request.url).contains("test-login=1");
         let mut pages = self.pages.iter().filter(|page| logged_in || !page.login);
-        let page = pages.find(|page| request.url.as_str().starts_with(&page.url));
+        let sent = String::from_utf8_lossy(&request.body).into_owned();
+        let is_post = request.method == Method::Post;
+        let page = pages.find(|page| {
+            let fits = page.post.as_ref().is_none_or(|post| is_post && sent.contains(post));
+            fits && request.url.as_str().starts_with(&page.url)
+        });
         let before = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(request.url);
@@ -294,6 +301,7 @@ async fn load(runtime: &Runtime, folder: PathBuf) -> Site {
     let page = |page: &Value| Page {
         url: text(&page["url"]),
         login: page["login"] == true,
+        post: page["post"].as_str().map(Into::into),
         status: page["status"].as_u64().map_or(200, |status| status.try_into().unwrap()),
         body: page["file"].as_str().map_or(String::new(), |file| {
             text(&page["before"]) + &read(file) + &text(&page["after"])
@@ -563,15 +571,34 @@ async fn tells_the_site_what_someone_does() {
             if site.has(Features::REPORT_WATCHED) {
                 results.push(plugin.report_watched(video.clone(), 60, Some(600)).await);
             }
-            if site.has(Features::SET_FAVOURITE) {
-                results.push(plugin.set_favourite(video.clone(), true).await);
-                results.push(plugin.set_favourite(video.clone(), false).await);
+            if site.has(Features::REPORT_VIEW) {
+                results.push(plugin.report_view(video.clone(), None).await);
+            }
+            if site.has(Features::SET_LIKED) {
+                results.push(plugin.set_liked(video.clone(), true).await);
+                results.push(plugin.set_liked(video.clone(), false).await);
+            }
+            if site.has(Features::SET_SUBSCRIBED) {
+                let creator = FollowTarget::Creator(site.creator.0.clone());
+                results.push(plugin.set_subscribed(creator.clone(), true).await);
+                results.push(plugin.set_subscribed(creator.clone(), false).await);
             }
             results
         };
         let results = report(&site.with_login("1")).await;
         assert!(results.iter().all(|result| result.is_ok()), "{results:?}");
         assert!(site.requests().len() >= results.len());
+        if site.has(Features::SET_LIKED) {
+            let page = site.with_login("1").video(video.clone()).await.unwrap();
+            assert!(page.liked.is_some(), "{}: nobody knows if it is liked", site.folder);
+            if site.has(Features::REPORT_VIEW) {
+                site.requests();
+                assert!(page.view_ticket.is_some());
+                let plugin = site.with_login("1");
+                assert!(plugin.report_view(video.clone(), page.view_ticket).await.is_ok());
+                assert_eq!(site.requests().len(), 1, "it doesn't need the page again");
+            }
+        }
         for result in report(&site.with_login("old")).await {
             assert!(matches!(result, Err(CallError::Site(Error::LoginRequired))), "{result:?}");
         }

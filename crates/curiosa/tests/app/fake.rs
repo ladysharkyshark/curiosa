@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use curiosa_core::types::{
     Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
-    Features, Header, HomeSection, Info, Link, Media, Niche, NichePage, NumberSetting, Protocol,
-    Quality, Query, RequestError, Setting, SettingKind, SettingOption, Short, ShortPage,
-    ShortsSource, Stream, Video, VideoItem, VideoPage, Watched,
+    Features, FollowTarget, Header, HomeSection, Info, Link, Media, Niche, NichePage,
+    NumberSetting, Protocol, Quality, Query, RequestError, Setting, SettingKind, SettingOption,
+    Short, ShortPage, ShortsSource, Stream, Video, VideoItem, VideoPage, Watched,
 };
 use curiosa_core::{
     Answer, CallError, Cookies, Core, Fetch, Library, Request, Response, SettingValue,
@@ -81,8 +81,10 @@ impl Fake {
         };
         site.info.site_hosts.clear();
         site.info.token_page = Some("/tokens".into());
-        site.info.features |=
-            Features::NEEDS_ACCOUNT | Features::REPORT_WATCHED | Features::SET_FAVOURITE;
+        site.info.features |= Features::NEEDS_ACCOUNT
+            | Features::REPORT_WATCHED
+            | Features::SET_LIKED
+            | Features::SET_SUBSCRIBED;
         site.info.settings = vec![
             setting(
                 "server",
@@ -334,6 +336,8 @@ impl Site for Fake {
             let page = page.await?;
             let items = page.items.into_iter().map(|item| Short {
                 url: format!("https://alpha.test/video/{}", item.id),
+                liked: None,
+                view_ticket: None,
                 // Only the first one is in the list with everything.
                 media: item.id.ends_with("-0").then(|| Media {
                     streams: vec![Stream {
@@ -417,8 +421,13 @@ impl Site for Fake {
         after(&self.info.id, Ok(()))
     }
 
-    fn set_favourite(&self, video: String, favourite: bool) -> Answer<'_, ()> {
-        add_line(&self.folder.join(TOLD), &format!("likes {video}: {favourite}"));
+    fn set_liked(&self, video: String, liked: bool) -> Answer<'_, ()> {
+        add_line(&self.folder.join(TOLD), &format!("likes {video}: {liked}"));
+        after(&self.info.id, Ok(()))
+    }
+
+    fn set_subscribed(&self, target: FollowTarget, subscribed: bool) -> Answer<'_, ()> {
+        add_line(&self.folder.join(TOLD), &format!("follows {target:?}: {subscribed}"));
         after(&self.info.id, Ok(()))
     }
 
@@ -461,7 +470,8 @@ impl Site for Fake {
             item: item(site, if id.starts_with("ai-") { "robots" } else { "details" }, number),
             url: format!("https://{site}.test/video/{id}"),
             description: Some("What the uploader wrote.".into()),
-            favourite: self.info.features.contains(Features::SET_FAVOURITE).then_some(false),
+            view_ticket: None,
+            liked: self.info.features.contains(Features::SET_LIKED).then_some(false),
             performers: vec![CreatorItem {
                 id: "someone".into(),
                 name: "Someone".into(),

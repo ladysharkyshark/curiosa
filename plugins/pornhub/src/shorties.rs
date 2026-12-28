@@ -6,7 +6,7 @@ use curiosa_plugin::*;
 use scraper::Html;
 use serde_json::Value;
 
-use crate::{SITE, is_id, list, page, video};
+use crate::{SITE, is_id, list, page, send, video};
 
 /// How long they may be.
 #[derive(Choice, Clone, Copy, Debug, Default, PartialEq)]
@@ -141,7 +141,14 @@ fn short(entry: &Value) -> Option<Short> {
         ..VideoItem::new(id, text(&entry["videoTitle"])?)
     };
     let media = (!streams.is_empty()).then_some(Media { streams, subtitles: vec![] });
-    Some(Short { url: video::url(id), media, niches: vec![], item })
+    Some(Short {
+        url: video::url(id),
+        media,
+        niches: vec![],
+        liked: Some(entry["userVoteDetail"] == 1),
+        view_ticket: send::view_ticket(entry),
+        item,
+    })
 }
 
 /// The next few of a section, and where it goes on.
@@ -217,6 +224,10 @@ pub async fn shorts(cursor: Option<String>, longest: Longest) -> Result<ShortPag
     };
     let mut seen = HashSet::new();
     items.retain(|short| longest.allows(short) && seen.insert(short.item.id.clone()));
+    // Without an account, the site says the same as about a video that isn't liked.
+    if !logged_in() {
+        items.iter_mut().for_each(|short| short.liked = None);
+    }
     Ok(ShortPage { items, next: next.write() })
 }
 
@@ -235,6 +246,7 @@ mod tests {
         assert_eq!((item.duration, item.height), (Some(61), Some(1080)));
         assert_eq!(item.creator.as_ref().unwrap().id, "model/sample-model-1");
         assert_eq!(url, "https://www.pornhub.com/view_video.php?viewkey=6a00000000001");
+        assert_eq!(shorts[0].liked, Some(false));
         // The list of MP4 files isn't a stream.
         assert_eq!(media.as_ref().unwrap().streams.len(), 2);
         assert_eq!(script_number(PAGE, "ddSeed"), Some(1_234_567_890));

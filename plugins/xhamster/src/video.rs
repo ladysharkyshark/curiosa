@@ -1,9 +1,9 @@
 use curiosa_plugin::*;
 use serde_json::Value;
 
-use crate::SITE;
 use crate::list::{self, creator, number, text};
 use crate::scramble::unscramble;
+use crate::{SITE, send};
 
 /// The streams, and how many addresses could not be read.
 fn streams(sources: &Value) -> (Vec<Stream>, usize) {
@@ -90,7 +90,8 @@ pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
         },
         url,
         description: text(&entity["description"]),
-        favourite: None,
+        liked: send::liked(page),
+        view_ticket: None,
         niches: vec![],
         performers: performers
             .filter_map(|person| creator(&person["url"], &person["name"], &person["thumbUrl"]))

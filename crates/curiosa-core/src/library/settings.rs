@@ -58,8 +58,12 @@ pub struct Settings {
     /// [`Core::sends_watched`](crate::Core::sends_watched) whether to do it.
     pub send_watched: Vec<String>,
     /// The IDs of sites that are told what someone likes. Ask
-    /// [`Core::sends_favourites`](crate::Core::sends_favourites) whether to do it.
-    pub send_favourites: Vec<String>,
+    /// [`Core::sends_likes`](crate::Core::sends_likes) whether to do it.
+    #[serde(alias = "send_favourites")]
+    pub send_likes: Vec<String>,
+    /// The IDs of sites that are told whom someone follows. Ask
+    /// [`Core::sends_subscriptions`](crate::Core::sends_subscriptions) whether to do it.
+    pub send_subscriptions: Vec<String>,
     /// For what only one of the apps has.
     pub other: BTreeMap<String, String>,
 }
@@ -81,7 +85,8 @@ impl Default for Settings {
             shares: BTreeMap::new(),
             plugins: BTreeMap::new(),
             send_watched: vec![],
-            send_favourites: vec![],
+            send_likes: vec![],
+            send_subscriptions: vec![],
             other: BTreeMap::new(),
         }
     }
@@ -153,7 +158,8 @@ impl Library {
             settings.plugins.remove(site);
             settings.shares.remove(site);
             settings.send_watched.retain(|other| other != site);
-            settings.send_favourites.retain(|other| other != site);
+            settings.send_likes.retain(|other| other != site);
+            settings.send_subscriptions.retain(|other| other != site);
         };
         let before = load(&state.db)?;
         let mut saved = before.clone();

@@ -25,8 +25,14 @@ pub struct SiteView {
     pub videos_from: String,
     /// The name of the switch for [`SitePage::send_watched`].
     pub tell_watched: String,
+    /// What the site gets to know then.
+    pub tell_watched_details: String,
     /// The name of the switch for [`SitePage::send_likes`].
     pub tell_likes: String,
+    /// What that does.
+    pub tell_likes_details: String,
+    /// The name of the switch for [`SitePage::send_subscriptions`].
+    pub tell_subscriptions: String,
 }
 
 /// A setting of a plugin.
@@ -118,6 +124,8 @@ pub struct AccountView {
     pub sends_watched: Option<bool>,
     /// The same for what someone likes.
     pub sends_likes: Option<bool>,
+    /// The same for whom someone follows.
+    pub sends_subscriptions: Option<bool>,
     /// Whether [`SitePage::copy_subscriptions`] is possible.
     pub can_copy: bool,
     /// What came of it.
@@ -200,13 +208,21 @@ impl SitePage {
     /// The page as it is now.
     pub fn read(&self) -> SiteView {
         let Inner { core, site, .. } = &*self.0;
+        let features = core.site(site).map_or(Features::empty(), |site| site.info().features);
         SiteView {
             name: core.site_name(site),
             settings: core.plugin_settings(site).into_iter().map(|s| self.0.row(s)).collect(),
             account: self.0.account(),
             videos_from: l10n().videos_from(core.site_name(site)),
             tell_watched: l10n().tell_watched(core.site_name(site)),
+            tell_watched_details: if features.contains(Features::REPORT_WATCHED) {
+                l10n().tell_watched_details()
+            } else {
+                l10n().tell_views_details()
+            },
             tell_likes: l10n().send_likes(core.site_name(site)),
+            tell_likes_details: l10n().send_likes_details(core.site_name(site)),
+            tell_subscriptions: l10n().send_subscriptions(core.site_name(site)),
         }
     }
 
@@ -248,9 +264,22 @@ impl SitePage {
     pub fn send_likes(&self, on: bool) -> Result<(), Problem> {
         let site = &self.0.site;
         self.0.core.library().change_settings(|settings| {
-            settings.send_favourites.retain(|other| other != site);
+            settings.send_likes.retain(|other| other != site);
             if on {
-                settings.send_favourites.push(site.clone());
+                settings.send_likes.push(site.clone());
+            }
+        })?;
+        self.0.listener.changed();
+        Ok(())
+    }
+
+    /// Whether the site gets to know whom someone follows.
+    pub fn send_subscriptions(&self, on: bool) -> Result<(), Problem> {
+        let site = &self.0.site;
+        self.0.core.library().change_settings(|settings| {
+            settings.send_subscriptions.retain(|other| other != site);
+            if on {
+                settings.send_subscriptions.push(site.clone());
             }
         })?;
         self.0.listener.changed();
@@ -420,7 +449,7 @@ impl Inner {
         });
         let settings = core.library().settings();
         let sends = |feature, sites: &[String]| {
-            let can = logged_in && features.contains(feature);
+            let can = logged_in && features.intersects(feature);
             can.then(|| sites.iter().any(|on| on == id))
         };
         let login = self.login();
@@ -431,8 +460,12 @@ impl Inner {
             busy: login.asking.is_some(),
             problem: login.problem.clone(),
             kept,
-            sends_watched: sends(Features::REPORT_WATCHED, &settings.send_watched),
-            sends_likes: sends(Features::SET_FAVOURITE, &settings.send_favourites),
+            sends_watched: sends(
+                Features::REPORT_WATCHED | Features::REPORT_VIEW,
+                &settings.send_watched,
+            ),
+            sends_likes: sends(Features::SET_LIKED, &settings.send_likes),
+            sends_subscriptions: sends(Features::SET_SUBSCRIBED, &settings.send_subscriptions),
             can_copy: logged_in
                 && features.contains(Features::SUBSCRIPTIONS)
                 && !core.library().incognito(),
@@ -488,7 +521,9 @@ mod tests {
         assert_eq!(page.read().account.sends_watched, Some(true));
         assert_eq!(account.sends_likes, Some(false));
         page.send_likes(true).unwrap();
-        assert!(core.core.sends_favourites("alpha"));
+        assert!(core.core.sends_likes("alpha"));
+        page.send_subscriptions(true).unwrap();
+        assert!(core.core.sends_subscriptions("alpha"));
 
         assert!(account.can_copy);
         page.copy_subscriptions();

@@ -114,5 +114,25 @@
     }
    }
   }
+ },
+ "layout": {
+  "headerWrapperProps": {
+   "headerDesktopProps": {
+    "headerNavProps": {
+     "isAuth": false
+    }
+   }
+  }
+ },
+ "ratingComponent": {
+  "ratingModel": {
+   "modelName": "ratingModel",
+   "entityModel": "videoModel",
+   "entityID": 81284466,
+   "likes": 123,
+   "dislikes": 12,
+   "value": 91,
+   "state": 0
+  }
  }
 }

@@ -17,9 +17,9 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 
 **Accounts**
 
-- Accounts are view-only, with one exception that is off until someone turns it on for a site: Curiosa can
-  tell it what they watch, and which videos they like there. It never comments or subscribes.
-- Lewdex is the first site with that. PornHub and xHamster should get it too.
+- Curiosa tells sites what someone watches and likes, and whom they follow, so that the sites can recommend
+  better videos (2026-12-28). That includes shorts. Dislikes can wait. It never comments.
+- Lewdex, PornHub and xHamster have that. RedGIFs should get it too, once it has a login.
 - Someone's own server has to use HTTPS.
 - Someone logs in with their normal browser, and Curiosa copies the cookies. It never sees a password.
   Android doesn't allow that, so there the site opens in Android's own WebView, inside Curiosa.
@@ -33,7 +33,7 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - A plugin describes its settings with a struct, Curiosa builds a page from it, and the plugin gets
   checked values. The login of a site is on the same page, not on a page for all accounts.
 - A plugin can ask for the address of a server, such as someone's own Lewdex. It has to use HTTPS.
-- Telling a site what was watched or liked is optional.
+- Telling a site what was watched or liked, or who is followed, is optional.
 
 **Checks such as Cloudflare's**
 
@@ -92,6 +92,12 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 Nobody objected to these, but the owner didn't pick them either. They can change if there is a reason.
 
 - History has one entry per video, and the last time counts.
+- Each site has a switch for what is watched, one for likes and one for subscriptions. All are off until
+  someone turns them on, as the owner decided for Lewdex.
+- A like in the app is the site's own like, the thumb up, and not one of its favorites. PornHub and xHamster have
+  both, and the page with favorites only shows those.
+- Subscribing and unsubscribing in the app does the same on the site. If the site can't be told, the app keeps the
+  change and says so. Subscriptions from before the switch was on are not sent.
 - One short fills the height, plays by itself and starts again at its end. Shorts are without sound at first, and
   after that as someone left it, whatever the sound of other videos is.
 - Niches can be followed like creators, with or without a login. Of four shorts from a site with niches, three are

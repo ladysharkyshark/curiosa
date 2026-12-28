@@ -7,8 +7,9 @@ use curiosa_core::words::{self, PlayProblem};
 pub use curiosa_core::words::{
     about, about_creator, about_niche, about_offer, about_repo, about_site, bare, before_install,
     breaks, comment, copied, day, download, download_button, error, feed_end, hidden_ai, length,
-    missing, niches_end, not_checked, plugin_connects, plugin_source, recommends_with_login,
-    replies, repo_error, repo_name, setting_error, split, time, waiting_update, watched,
+    missing, niches_end, not_checked, not_told_subscription, plugin_connects, plugin_source,
+    recommends_with_login, replies, repo_error, repo_name, setting_error, split, time,
+    waiting_update, watched,
 };
 use curiosa_video::ErrorKind;
 

@@ -14,7 +14,8 @@ If a real request is needed:
   computer as often as needed (2026-12-28). Cloud machines usually can't reach the sites at all.
 - Go slowly, and stop at the first refusal, robot check or age check. Find out why before you try again. PornHub refused everything
   after some dozens of quick requests.
-- Only read. Never open an address that changes something in an account.
+- Only read. Never open an address that changes something in an account. The one exception is
+  `--example login` with `send`, which needs the owner's word each time.
 - Report no titles, names, addresses or numbers from an account, and not which section it uses.
 
 These tools keep to that, and print nothing private:
@@ -22,7 +23,7 @@ These tools keep to that, and print nothing private:
 | Tool | For |
 |---|---|
 | `--example check` | Every function of the plugins. With `--shorts`, only what the page with shorts and the niches need |
-| `--example login` | Everything that needs a login. The pause and the number of loads can be set |
+| `--example login` | Everything that needs a login. The pause and the number of loads can be set. With `send`, it likes a video and follows someone, and takes that back |
 | `--example ai` | The daily look at the lists of AI videos, and what a search hides then |
 | `--example outline` | How a page is built, for writing plugins. Only tags, classes and keys |
 | `--example download` | One download from each site |
@@ -145,6 +146,28 @@ a browser. Requests without a login start without any, and look like Firefox.
 - With all of that, one slow run on the real site with a login on 2026-12-27 was not refused: the list of
   new videos, the page of a creator and a video. It was too short to say what happens with more requests.
 
+### Telling it what someone does
+
+Read on 2026-12-28 in the site's pages and scripts, without a login. The plugin does it in the same way, but
+that **wasn't tried on the real site yet**.
+
+- Every page has one token for all of these. `WIDGET_RATINGS_LIKE_FAV` on a video's page is JSON with that
+  token, the addresses and how it is now.
+- **Like:** `POST /api/v1/video/rate?token=…` with JSON. `userVotedVideoDetail` is 1 for a like, 0 for a dislike,
+  and `null` for neither. The button sends the same again to take it back, so find out first how it is.
+  Likes have a list of their own, `/likedvideos`. Favorites are separate, at `/video/favourite`.
+- **Subscribe:** there are three addresses, for users and models, for pornstars, and for channels, and each has
+  numbers of its own. So take `data-subscribe-url` or `data-unsubscribe-url` from the button on the creator's
+  page, and send an empty `POST`. `data-subscribed` says how it is now. The answer has `"success": "PASS"`. Pages of channels
+  have such buttons for other channels too.
+- The menus of videos in lists subscribe with a `GET`. So never open those addresses for something else.
+- **Views:** `vcServerUrl` in the player's settings, `/svvt/add?…`, is signed. The page loads it once
+  after 10 seconds of playing. Shorties have one each in their list.
+- When the page closes, it also sends `POST /utils/reportTimeWatched` with the parts that were watched. That has
+  the number of the account in it. The plugin doesn't do that.
+- It isn't known what fills the site's own history: loading the page, the view, or that last request.
+- `etahub.com` gets statistics while a video plays, without the account.
+
 ### Shorties
 
 Looked at on 2026-12-28, without a login. The plugin worked then on the site itself, with 5 seconds between
@@ -193,6 +216,18 @@ requests.
 - Nothing in its lists says that a video is AI. Of 45 videos in the category, 21 had no AI in the title or
   the uploader's name.
 - When a search finds nothing, it shows unrelated videos and doesn't say so.
+- Telling it what someone does was read on 2026-12-28 in its scripts, without a login. The plugin does it in the
+  same way, but that **wasn't tried on the real site yet**:
+  - All of it is a `POST` with JSON to `/api/front/…`, with the header and cookie that comments need too. A 403
+    with `extras.showCaptcha` means a check for humans.
+  - **Like:** `rating/rate` with `entityModel`, `entityId` and `isLike`, and `rating/undo-video` with `videoId`.
+    `ratingComponent.ratingModel.state` is 1 for a like, -1 for a dislike and 2 if nobody can rate it. Favorites
+    are separate.
+  - **Subscribe:** `subscribe/entity` with `entityModel`, `entityID` and `state`. The first two are in
+    `subscribeButtonProps` on the page of a creator or channel, and in `displayUserModel` on that of a user. That
+    the site takes ordinary users is a guess.
+  - **Views:** the page only keeps a history by itself if nobody is logged in. So loading a video's page with a
+    login is probably what fills `/my/watch-history`, and the plugin sends nothing more.
 
 ## XVideos
 

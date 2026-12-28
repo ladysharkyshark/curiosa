@@ -19,7 +19,7 @@ async fn own_page(path: &str) -> Result<Value> {
 }
 
 /// The top of the page. It says who is logged in.
-fn header(page: &Value) -> Result<&Value> {
+pub fn header(page: &Value) -> Result<&Value> {
     let header = &page["layout"]["headerWrapperProps"]["headerDesktopProps"];
     match header["headerNavProps"]["isAuth"].as_bool() {
         Some(true) => Ok(header),

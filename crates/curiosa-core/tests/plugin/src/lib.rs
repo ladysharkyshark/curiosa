@@ -69,7 +69,11 @@ impl Plugin for Test {
                 | Features::ACCOUNT
                 | Features::SUBSCRIPTIONS
                 | if has_server {
-                    Features::MEDIA_LOGIN | Features::REPORT_WATCHED | Features::SET_FAVOURITE
+                    Features::MEDIA_LOGIN
+                        | Features::REPORT_WATCHED
+                        | Features::REPORT_VIEW
+                        | Features::SET_LIKED
+                        | Features::SET_SUBSCRIBED
                 } else {
                     Features::empty()
                 },
@@ -199,9 +203,21 @@ impl Plugin for Test {
         Request::get(format!("{address}/a?watched-{what}")).send().await.map(drop)
     }
 
-    async fn set_favourite(video: String, favourite: bool) -> Result<()> {
+    async fn report_view(video: String, ticket: Option<String>) -> Result<()> {
         let address = ServerOptions::read().server;
-        Request::get(format!("{address}/a?like-{video}={favourite}")).send().await.map(drop)
+        let ticket = ticket.unwrap_or_default();
+        Request::get(format!("{address}/a?view-{video}={ticket}")).send().await.map(drop)
+    }
+
+    async fn set_liked(video: String, liked: bool) -> Result<()> {
+        let address = ServerOptions::read().server;
+        Request::get(format!("{address}/a?like-{video}={liked}")).send().await.map(drop)
+    }
+
+    async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()> {
+        let FollowTarget::Creator(creator) = target else { return Err(Error::Unsupported) };
+        let address = ServerOptions::read().server;
+        Request::get(format!("{address}/a?follow-{creator}={subscribed}")).send().await.map(drop)
     }
 
     async fn video(_: String) -> Result<Video> {

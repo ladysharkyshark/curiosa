@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use curiosa_core::types::{
     Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
-    Features, Header, HomeSection, Info, Link, Media, Niche, NichePage, NumberSetting, Protocol,
-    Quality, Query, RequestError, Setting, SettingKind, SettingOption, Short, ShortPage,
-    ShortsSource, Sort, Stream, Video, VideoItem, VideoPage,
+    Features, FollowTarget, Header, HomeSection, Info, Link, Media, Niche, NichePage,
+    NumberSetting, Protocol, Quality, Query, RequestError, Setting, SettingKind, SettingOption,
+    Short, ShortPage, ShortsSource, Sort, Stream, Video, VideoItem, VideoPage,
 };
 use curiosa_core::{Answer, CallError, Cookies, Response, SettingValue, SettingValues, Site};
 use url::Url;
@@ -108,7 +108,8 @@ impl MadeUp {
                             | Features::REPORT_WATCHED
                             | Features::SUBSCRIPTIONS
                             | Features::FAVOURITES
-                            | Features::SET_FAVOURITE
+                            | Features::SET_LIKED
+                            | Features::SET_SUBSCRIBED
                     }
                     "gamma" => Features::ACCOUNT,
                     _ => Features::SHORTS,
@@ -311,7 +312,8 @@ impl Site for MadeUp {
             item: item(site, words, number),
             url: format!("https://{site}.test/video/{id}"),
             description: Some("What the uploader wrote, in a sentence or two.".into()),
-            favourite: Some(false),
+            liked: Some(false),
+            view_ticket: None,
             performers: vec![ann(site), creator(site, "bea", "Bea")],
             tags: ["window", "morning", "slow", "one more tag"].map(Into::into).into(),
             related: (100..108).map(|number| item(site, "related", number)).collect(),
@@ -364,7 +366,14 @@ impl Site for MadeUp {
             for item in page.items {
                 let video = self.video(item.id.clone()).await?;
                 let media = video.media.ok().filter(|_| self.id() == "alpha");
-                items.push(Short { item, url: video.url, media, niches: video.niches });
+                items.push(Short {
+                    item,
+                    url: video.url,
+                    media,
+                    niches: video.niches,
+                    liked: None,
+                    view_ticket: None,
+                });
             }
             Ok(ShortPage { items, next: page.next })
         })
@@ -387,8 +396,12 @@ impl Site for MadeUp {
         self.page("favorite", cursor)
     }
 
-    fn set_favourite(&self, _: String, _: bool) -> Answer<'_, ()> {
+    fn set_liked(&self, _: String, _: bool) -> Answer<'_, ()> {
         self.after(Ok(()))
+    }
+
+    fn set_subscribed(&self, _: FollowTarget, _: bool) -> Answer<'_, ()> {
+        Box::pin(async { Ok(()) })
     }
 
     fn subscriptions(&self, _: Option<String>) -> Answer<'_, CreatorPage> {

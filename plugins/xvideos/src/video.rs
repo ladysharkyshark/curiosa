@@ -164,7 +164,8 @@ pub fn video(id: String, html: &str, now: Timestamp) -> Result<Video> {
         performers: creators.filter_map(list::creator).collect(),
         tags,
         related,
-        favourite: None,
+        liked: None,
+        view_ticket: None,
         niches: vec![],
         media,
     })

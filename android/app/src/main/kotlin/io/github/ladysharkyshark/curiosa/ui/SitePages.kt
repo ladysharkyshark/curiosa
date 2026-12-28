@@ -217,10 +217,13 @@ private fun Account(site: OpenSite, view: SiteView, onLogIn: () -> Unit) {
     }
     account.copied?.let { Text(it, Modifier.padding(EDGE, 4.dp), style = MaterialTheme.typography.bodyLarge) }
     account.sendsLikes?.let {
-        SwitchLine(view.tellLikes, labels.sendLikesDetails, it, site::sendLikes)
+        SwitchLine(view.tellLikes, view.tellLikesDetails, it, site::sendLikes)
+    }
+    account.sendsSubscriptions?.let {
+        SwitchLine(view.tellSubscriptions, labels.sendSubscriptionsDetails, it, site::sendSubscriptions)
     }
     account.sendsWatched?.let {
-        SwitchLine(view.tellWatched, labels.tellWatchedDetails, it, site::sendWatched)
+        SwitchLine(view.tellWatched, view.tellWatchedDetails, it, site::sendWatched)
     }
     account.kept?.let { Muted(it, Modifier.padding(EDGE, 8.dp)) }
 }

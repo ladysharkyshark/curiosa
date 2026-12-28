@@ -1,7 +1,7 @@
 //! Tries what the plugins do with someone's login, on the real sites.
 //!
 //! ```sh
-//! cargo run -p curiosa-core --example login -- FOLDER_WITH_PLUGINS SITE [seconds] [loads] [home]
+//! cargo run -p curiosa-core --example login -- FOLDER_WITH_PLUGINS SITE [seconds] [loads] [home|send]
 //! ```
 //!
 //! It waits that many seconds between two loads, 5 unless told otherwise, and stops after so many of
@@ -9,9 +9,12 @@
 //!
 //! With `home`, it only tries the lists of the first page, up to two pages each, and the watch history.
 //!
+//! With `send`, it changes the account: it opens a video from the first page, reports a view, likes it and
+//! follows its uploader, and takes the last two back. Only do that if the owner of the account says so.
+//!
 //! `RUST_LOG=curiosa=debug` shows more.
 //!
-//! It copies the login of the first browser that has one for the site, and only reads. The copy is
+//! It copies the login of the first browser that has one for the site, and only reads without `send`. The copy is
 //! gone when it ends. It prints no names, titles, addresses or numbers, only what works.
 
 use std::collections::{HashMap, HashSet};
@@ -23,9 +26,10 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::time::{Duration, Instant};
 
-use curiosa_core::types::{Features, Header, HomeSection, RequestError, VideoPage};
+use curiosa_core::types::{Features, Header, HomeSection, Method, RequestError, VideoPage};
 use curiosa_core::{
-    Browser, Core, Fetch, Library, Request, Response, Runtime, Search, What, installed_browsers,
+    Browser, Core, Fetch, Library, Playback, Request, Response, Runtime, Search, SiteCreator,
+    Source, What, installed_browsers,
 };
 use tokio::sync::Mutex;
 
@@ -58,6 +62,7 @@ impl Slow {
     async fn load(&self, request: Request) -> Result<Response, RequestError> {
         let logged_in = !request.cookies.header(&request.url).is_empty();
         let key = (request.url.to_string(), logged_in);
+        let sends = request.method != Method::Get;
         let mut last = self.last.lock().await;
         let saved = self.saved.lock().await.get(&key).cloned();
         let answer = match saved {
@@ -81,7 +86,13 @@ impl Slow {
                     self.refused.store(true, Relaxed);
                 }
                 let saved = Saved { status, headers, body: body.read(16 << 20).await? };
-                self.saved.lock().await.insert(key, saved.clone());
+                let mut all = self.saved.lock().await;
+                if sends {
+                    // Pages can be different after it.
+                    all.clear();
+                } else {
+                    all.insert(key, saved.clone());
+                }
                 saved
             }
         };
@@ -185,6 +196,107 @@ async fn home(core: &Core, id: &str, slow: &Slow) -> Result<()> {
     Ok(())
 }
 
+/// Whether a video is in the site's own history, if the plugin can read that.
+async fn in_history(core: &Core, id: &str, slow: &Slow, video: &str) -> Result<()> {
+    if core.site(id).is_some_and(|site| site.info().features.contains(Features::WATCH_HISTORY)) {
+        slow.saved.lock().await.clear();
+        let call = || core.watch_history(id, None);
+        slow.step("watch history", call, |page| {
+            format!("has the video: {}", page.items.iter().any(|item| item.id == video))
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+/// Tells the site things, and takes back what can be taken back, also after an error.
+async fn send(core: &Core, id: &str, slow: &Slow) -> Result<()> {
+    core.library().change_settings(|settings| {
+        settings.send_watched = vec![id.into()];
+        settings.send_likes = vec![id.into()];
+        settings.send_subscriptions = vec![id.into()];
+    })?;
+    let what = What::Home(HomeSection::Popular);
+    let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
+    let request = request.ok_or("no list")?;
+    let call = || {
+        core.ask_again(&what);
+        core.page(&what, request.clone())
+    };
+    let found = slow.step("popular", call, videos).await?;
+    let known = found.items.iter().find(|item| item.creator.is_some());
+    let video = known.or(found.items.first()).ok_or("no video")?.id.clone();
+    in_history(core, id, slow, &video).await?;
+
+    let open = async |name: &str| {
+        slow.saved.lock().await.clear();
+        let call = || core.video(id, video.clone());
+        slow.step(name, call, |video| format!("liked: {:?}", video.liked)).await
+    };
+    let opened = open("a video").await?;
+    in_history(core, id, slow, &video).await?;
+
+    // As an app's player does.
+    let mut playback = Playback::new(core, id, &video);
+    playback.play(Source::Stream(0));
+    playback.works();
+    for second in 0..12 {
+        playback.at(Duration::from_secs(second), Some(Duration::from_secs(600)), false);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    drop(playback);
+    println!("played it for 11 seconds. The log says if that was a view");
+    tokio::time::sleep(slow.pause).await;
+    in_history(core, id, slow, &video).await?;
+
+    if core.sends_likes(id) && opened.liked == Some(false) {
+        let set = async |liked: bool| {
+            let name = if liked { "a like" } else { "taking it back" };
+            slow.step(name, || core.set_liked(id, &video, liked), |()| "sent".into()).await
+        };
+        let liked = set(true).await;
+        let after = open("the video after it").await;
+        set(false).await?;
+        open("the video at the end").await?;
+        liked.and(after)?;
+    }
+    let Some(creator) = opened.item.creator.filter(|_| core.sends_subscriptions(id)) else {
+        return Ok(());
+    };
+    let mut cursor = None;
+    for number in 1..=MAX_PAGES {
+        let call = || core.site_subscriptions(id, cursor.clone());
+        let name = format!("subscriptions, page {number}");
+        let page = slow.step(&name, call, |page| format!("more: {}", page.next.is_some())).await?;
+        if page.items.iter().any(|item| item.id == creator.id) {
+            println!("they follow this one already, so nothing is sent");
+            return Ok(());
+        }
+        cursor = page.next;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    if cursor.is_some() {
+        println!("there are too many subscriptions to know them all, so nothing is sent");
+        return Ok(());
+    }
+    let creator = SiteCreator { site: id.into(), item: creator };
+    let set = async |subscribed: bool| {
+        let name = if subscribed { "a subscription" } else { "taking it back" };
+        let call = || {
+            let answer = core.subscribe(&creator, subscribed);
+            async { answer.map_err(|error| error.to_string())?.await.map_err(|e| format!("{e:?}")) }
+        };
+        slow.step(name, call, |()| "sent".into()).await
+    };
+    // The log says that the site knows it already the second time.
+    let subscribed = set(true).await;
+    let again = set(true).await;
+    set(false).await?;
+    subscribed.and(again)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     env_logger::init();
@@ -224,6 +336,9 @@ async fn main() -> Result<()> {
     }
     if more.get(2).is_some_and(|what| what == "home") {
         return home(&core, id, &slow).await;
+    }
+    if more.get(2).is_some_and(|what| what == "send") {
+        return send(&core, id, &slow).await;
     }
     // First, because PornHub refused creators while other pages still worked.
     if has(Features::NEW_VIDEOS) {
