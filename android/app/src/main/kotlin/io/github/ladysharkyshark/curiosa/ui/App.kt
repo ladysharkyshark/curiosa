@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -85,7 +86,24 @@ fun App(starting: StateFlow<Start>, isSmallWindow: StateFlow<Boolean>, videoPlac
                     Text(labels.cantStart, style = MaterialTheme.typography.headlineSmall)
                     Text(now.words, Modifier.padding(top = 8.dp))
                 }
-            is Start.Ready -> Pages(now.curiosa, isSmallWindow, videoPlace)
+            is Start.Ready -> {
+                val curiosa = now.curiosa
+                val isLocked by curiosa.lock.isLocked.collectAsStateWithLifecycle()
+                val isWindow by isSmallWindow.collectAsStateWithLifecycle()
+                val isIncognito by curiosa.isIncognito.collectAsStateWithLifecycle()
+                val times by curiosa.times.collectAsStateWithLifecycle()
+                // The pages are the same ones after it.
+                val holder = rememberSaveableStateHolder()
+                if (isLocked && !isWindow) LockPage(curiosa.lock)
+                else
+                    holder.SaveableStateProvider(times) {
+                        CuriosaTheme(isIncognito) {
+                            Surface(color = MaterialTheme.colorScheme.background) {
+                                Pages(curiosa, isSmallWindow, videoPlace)
+                            }
+                        }
+                    }
+            }
         }
     }
 }
@@ -107,13 +125,17 @@ private fun Pages(
                     delay(1.hours)
                 }
             }
+        val updates = lifecycleScope.launch { curiosa.core.runPluginUpdates() }
         onStopOrDispose {
             curiosa.isVisible.value = false
+            curiosa.previews.stop()
+            updates.cancel()
             checks.cancel()
         }
     }
     val open: (Page) -> Unit = {
         note(it)
+        curiosa.previews.stop()
         // The same page can't be open twice, so it comes to the top.
         pages.remove(it)
         pages.add(it)
@@ -148,6 +170,7 @@ private fun Pages(
                         Page.Downloads -> DownloadsPage(curiosa, below, back)
                         Page.History -> HistoryPage(curiosa, below, back)
                         Page.Settings -> SettingsPage(curiosa, below, open, back)
+                        Page.Plugins -> PluginsPage(curiosa, below, back)
                         Page.Log -> LogPage(below, back)
                         is Page.Site -> SitePage(curiosa, page, below, open, back)
                         is Page.Login -> LoginPage(curiosa, page, below, back)
@@ -201,6 +224,7 @@ private fun note(page: Page) {
             Page.Downloads -> "Downloads"
             Page.History -> "History"
             Page.Settings -> "Settings"
+            Page.Plugins -> "the plugins"
             Page.Log -> "Log"
             is Page.Site -> "settings of ${page.id}"
             is Page.Login -> "login of ${page.id}"

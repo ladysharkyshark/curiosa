@@ -34,9 +34,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
+import io.github.ladysharkyshark.curiosa.core.PluginPlace
 import io.github.ladysharkyshark.curiosa.core.Settings
 import io.github.ladysharkyshark.curiosa.core.logText
 import io.github.ladysharkyshark.curiosa.core.qualityName
@@ -64,6 +66,18 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
     Column(Modifier.fillMaxSize()) {
         TopBar(labels.settings, onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(below)) {
+            IncognitoBanner(curiosa, details = labels.incognitoChanges)
+            Heading(labels.sites)
+            val plugins by curiosa.plugins.view.collectAsStateWithLifecycle()
+            plugins?.let { now ->
+                for (site in now.sites) {
+                    val words = listOfNotNull(site.about, site.update?.words, site.problem)
+                    Line(site.name, words.joinToString("\n")) { onOpen(Page.Site(site.id)) }
+                }
+                for (problem in now.failed) Warning(problem)
+                Told(now, PluginPlace.Offers)
+            }
+            Line(labels.addSite, labels.pluginsFrom) { onOpen(Page.Plugins) }
             Heading(labels.playback)
             Line(labels.settingQuality, qualityName(settings.maxHeight)) { chooses = Choice.Quality }
             SwitchLine(
@@ -73,22 +87,16 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
             ) {
                 change(settings.copy(hideAi = it))
             }
-            SwitchLine(
-                labels.settingRemember,
-                labels.settingRememberDetails,
-                !settings.historyPaused,
-            ) {
-                change(settings.copy(historyPaused = !it))
+            SwitchLine(labels.settingPreviews, labels.previewsOnPhone, settings.previews) {
+                change(settings.copy(previews = it))
             }
             Heading(labels.downloads)
             Line(labels.settingDownloadQuality, qualityName(settings.downloadHeight)) {
                 chooses = Choice.DownloadQuality
             }
             Line(labels.settingAtOnce, "${settings.downloadsAtOnce}") { chooses = Choice.AtOnce }
-            Heading(labels.sites)
-            for (site in settings.sites) {
-                Line(site.name, if (site.on) site.account else labels.siteOff) { onOpen(Page.Site(site.id)) }
-            }
+            PrivacyPart(curiosa, settings, change)
+            BackupPart(curiosa)
             Heading(labels.somethingWrong)
             Line(labels.log, labels.logDetails) {
                 onOpen(Page.Log)

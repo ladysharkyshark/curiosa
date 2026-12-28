@@ -1,5 +1,8 @@
 package io.github.ladysharkyshark.curiosa
 
+import android.content.Context
+import android.net.Uri
+import coil3.SingletonImageLoader
 import io.github.ladysharkyshark.curiosa.core.Core
 import io.github.ladysharkyshark.curiosa.core.History
 import io.github.ladysharkyshark.curiosa.core.HistoryRow
@@ -13,8 +16,11 @@ import io.github.ladysharkyshark.curiosa.core.Problem
 import io.github.ladysharkyshark.curiosa.core.Settings
 import io.github.ladysharkyshark.curiosa.core.VideoList
 import io.github.ladysharkyshark.curiosa.core.VideoRow
+import io.github.ladysharkyshark.curiosa.core.exportNotWritten
+import io.github.ladysharkyshark.curiosa.core.importNotRead
 import io.github.ladysharkyshark.curiosa.core.labels
 import io.github.ladysharkyshark.curiosa.core.logLine
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,14 +30,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The text of the app, from the Fluent files of the core. */
 val labels: Labels by lazy { labels() }
 
 /** The core, and what is open. */
-class Curiosa(app: CuriosaApp, val core: Core) {
+class Curiosa(private val app: CuriosaApp, val core: Core) {
     val scope = app.scope
     val player = VideoPlayer(app, this)
+
+    val previews = Previews(app, this)
 
     /** Goes up when the history, the marks or the settings change, so that pages read them again. */
     private val _changes = MutableStateFlow(0)
@@ -42,7 +51,17 @@ class Curiosa(app: CuriosaApp, val core: Core) {
     /** Whether someone sees the app. */
     val isVisible = MutableStateFlow(false)
     val subscriptions = OpenSubscriptions(this, scope)
+    val plugins = OpenPlugins(this, scope)
     val downloads = OpenDownloads(app, this, scope, isVisible)
+
+    val lock = Lock(this)
+
+    private val _isIncognito = MutableStateFlow(core.isIncognito())
+    val isIncognito: StateFlow<Boolean> = _isIncognito
+
+    /** Goes up when all pages have to be forgotten. */
+    private val _times = MutableStateFlow(0)
+    val times: StateFlow<Int> = _times
 
     /** By the page that shows them. They stay while another page is on top. */
     private val lists = HashMap<Any, OpenList>()
@@ -76,16 +95,86 @@ class Curiosa(app: CuriosaApp, val core: Core) {
         if (follows) subscriptions.check()
     }
 
+    /** Leaving it closes everything first, so that nothing of it is remembered. */
+    fun setIncognito(on: Boolean) {
+        scope.launch {
+            if (!on) {
+                player.closing()?.join()
+                previews.stop()
+                val open = lists.values.toList()
+                lists.clear()
+                open.forEach(OpenList::close)
+                history = null
+                SingletonImageLoader.get(app).memoryCache?.clear()
+            }
+            withContext(Dispatchers.IO) { attempt { core.setIncognito(on) } }
+            _isIncognito.value = core.isIncognito()
+            if (!on) _times.update { it + 1 }
+            plugins.refresh()
+            changed()
+        }
+    }
+
     fun changeSettings(settings: Settings) {
         scope.launch(Dispatchers.IO) {
             attempt { core.changeSettings(settings) }
+            plugins.refresh()
             changed()
         }
     }
 }
 
+/** Asks for one thing, and tells what came of it. */
+private fun Curiosa.tell(onDone: (String, Boolean) -> Unit, action: () -> String) {
+    scope.launch {
+        val (words, worked) =
+            withContext(Dispatchers.IO) {
+                try {
+                    action() to true
+                } catch (problem: Problem) {
+                    problem.message.orEmpty() to false
+                }
+            }
+        onDone(words, worked)
+        changed()
+    }
+}
+
+fun Curiosa.exportTo(context: Context, place: Uri, onDone: (String, Boolean) -> Unit) {
+    var problem: String? = null
+    tell({ words, worked -> onDone(problem ?: words, worked && problem == null) }) {
+        val file = core.exportLibrary()
+        try {
+            val out = context.contentResolver.openOutputStream(place, "wt") ?: throw IOException()
+            out.use { it.write(file.toByteArray()) }
+        } catch (error: IOException) {
+            problem = exportNotWritten(error.message.orEmpty())
+        }
+        labels.exportDone
+    }
+}
+
+fun Curiosa.importFrom(context: Context, place: Uri, onDone: (String, Boolean) -> Unit) {
+    var problem: String? = null
+    val done = { words: String, worked: Boolean ->
+        onDone(problem ?: words, worked && problem == null)
+        // Only what appears after the first check is new.
+        subscriptions.check()
+    }
+    tell(done) {
+        try {
+            val file = context.contentResolver.openInputStream(place) ?: throw IOException()
+            core.importLibrary(file.use { it.readBytes() }.decodeToString())
+        } catch (error: IOException) {
+            importNotRead(error.message.orEmpty()).also { problem = it }
+        }
+    }
+}
+
+fun Curiosa.deleteEverything(onDone: (String, Boolean) -> Unit) = tell(onDone) { core.deleteEverything() }
+
 /** If the library can't be written, the page still shows what is in it. */
-fun attempt(action: () -> Unit) {
+inline fun attempt(action: () -> Unit) {
     try {
         action()
     } catch (problem: Problem) {
@@ -166,6 +255,8 @@ class OpenList(
         when (action) {
             is NoteAction.Retry -> retry(action.site)
             NoteAction.ShowAi -> showAi()
+            // Opens another page.
+            is NoteAction.LogIn -> {}
         }
     }
 

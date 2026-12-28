@@ -225,8 +225,8 @@ private fun Actions(curiosa: Curiosa, video: OpenVideo, page: WatchView) {
     var choosesPlaylist by rememberSaveable { mutableStateOf(false) }
     val downloads by curiosa.downloads.rows.collectAsStateWithLifecycle()
     val download = downloads?.find { it.video.site == video.site && it.video.id == video.id }?.button
-    // The download goes on without it, and Android asks at most twice.
-    val ask = rememberLauncherForActivityResult(RequestPermission()) {}
+    // Whatever the answer is. A download that starts before it would have no notification.
+    val askAndDownload = rememberLauncherForActivityResult(RequestPermission()) { video.download() }
     FlowRow(Modifier.padding(horizontal = 4.dp)) {
         if (page.canKeep) {
             IconWords(R.drawable.add, labels.addToPlaylist) { choosesPlaylist = true }
@@ -237,8 +237,7 @@ private fun Actions(curiosa: Curiosa, video: OpenVideo, page: WatchView) {
                 download?.words ?: labels.download,
                 works = download?.works != false,
             ) {
-                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-                video.download()
+                askAndDownload.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
         page.liked?.let {

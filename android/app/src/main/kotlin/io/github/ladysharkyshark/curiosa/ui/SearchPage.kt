@@ -70,14 +70,16 @@ fun SearchPage(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    var isUnknown by remember { mutableStateOf(false) }
     val search: (String) -> Unit = { words ->
+        isUnknown = false
         if ("://" in words) {
             // The address of a video or a creator.
             scope.launch {
                 when (val found = curiosa.core.find(words)) {
                     is Found.Video -> curiosa.player.open(found.site, found.id)
                     is Found.Creator -> onOpen(found.person.page())
-                    null -> onSearch(page.copy(words = words))
+                    null -> isUnknown = true
                 }
             }
         } else if (words.isNotEmpty()) onSearch(page.copy(words = words))
@@ -90,8 +92,9 @@ fun SearchPage(
             IconAction(R.drawable.back, labels.back, onClick = onBack)
             SearchField(page.words, labels.searchHint, Modifier.weight(1f), onSearch = search)
         }
+        if (isUnknown) Muted(labels.addressUnknown, Modifier.padding(EDGE, 8.dp))
         if (page.words.isNotEmpty()) {
-            Filters(remember(page) { curiosa.core.filters(page.search()) }, onFilter)
+            Filters(remember(page) { curiosa.core.filters(page.search()) }, page.words, onFilter)
             VideoGrid(curiosa, curiosa.list(page, page.kind()), below)
         }
     }
@@ -164,7 +167,7 @@ private class WithoutLearning(private val request: PlatformTextInputMethodReques
 
 /** A row of filters. Each one opens its choices at the bottom. */
 @Composable
-private fun Filters(filters: List<Filter>, onChoose: (Page.Search) -> Unit) {
+private fun Filters(filters: List<Filter>, words: String, onChoose: (Page.Search) -> Unit) {
     var open by remember { mutableStateOf<String?>(null) }
     Row(
         Modifier.fillMaxWidth()
@@ -192,6 +195,9 @@ private fun Filters(filters: List<Filter>, onChoose: (Page.Search) -> Unit) {
                 )
             }
         }
+    }
+    if (filters.any { it.chosen != 0u }) {
+        LinkButton(labels.clearFilters, Modifier.padding(start = 4.dp)) { onChoose(Page.Search(words)) }
     }
     filters.find { it.name == open }?.let { filter ->
         Sheet({ open = null }) {

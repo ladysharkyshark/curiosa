@@ -20,13 +20,15 @@ import io.github.ladysharkyshark.curiosa.R
 // day and night.
 private val ground = Color(0xFF14322B)
 private val panel = Color(0xFF1C4138)
+private val incognitoGround = Color(0xFF17151D)
+private val incognitoPanel = Color(0xFF0B0A10)
 private val text = Color(0xFFF6ECE6)
 private val muted = Color(0xFFB3C9BF)
 private val pink = Color(0xFFFFA3B5)
 private val onPink = Color(0xFF2B1219)
 private val problem = Color(0xFFFFD27A)
 
-private val colors =
+private fun colors(ground: Color, panel: Color) =
     darkColorScheme(
         primary = pink,
         onPrimary = onPink,
@@ -53,6 +55,10 @@ private val colors =
         outline = muted,
         outlineVariant = panel,
     )
+
+// Nobody should miss that it is incognito.
+private val usualColors = colors(ground, panel)
+private val incognitoColors = colors(incognitoGround, incognitoPanel)
 
 private val alegreyaSans =
     FontFamily(
@@ -90,9 +96,9 @@ private val typography =
 private val square = RoundedCornerShape(CornerSize(0.dp))
 
 @Composable
-fun CuriosaTheme(content: @Composable () -> Unit) {
+fun CuriosaTheme(isIncognito: Boolean = false, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = colors,
+        colorScheme = if (isIncognito) incognitoColors else usualColors,
         shapes = Shapes(square, square, square, square, square),
         typography = typography,
         content = content,

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use curiosa_core::types::RequestError;
-use curiosa_core::{Core, Library, SiteVideo};
+use curiosa_core::{Core, SiteVideo};
 use curiosa_video::{State, Video};
 use iced::widget::image::Handle;
 use iced::{Subscription, Task};
@@ -14,8 +14,6 @@ use crate::animation::Animation;
 
 /// How long the mouse has to stay, so that moving over the cards loads nothing.
 const WAIT: Duration = Duration::from_millis(400);
-/// The key of this app's own setting in the library.
-const OFF: &str = "no_previews";
 
 pub struct Preview {
     card: Arc<SiteVideo>,
@@ -60,7 +58,7 @@ impl Preview {
 
     /// Starts to load it.
     pub fn start(&mut self, core: &Core) -> Task<Event> {
-        if self.playing.is_some() || !is_on(core.library()) {
+        if self.playing.is_some() || !core.library().settings().previews() {
             return Task::none();
         }
         let item = &self.card.item;
@@ -154,16 +152,4 @@ async fn animation(bytes: Result<Vec<u8>, RequestError>) -> Result<Arc<Animation
     };
     let decoded = tokio::task::spawn_blocking(move || Animation::decode(&bytes)).await;
     decoded.unwrap_or_else(|_| Err("the decoder crashed".into())).map(Arc::new)
-}
-
-pub fn is_on(library: &Library) -> bool {
-    !library.settings().other.contains_key(OFF)
-}
-
-pub fn set_on(settings: &mut curiosa_core::Settings, on: bool) {
-    if on {
-        settings.other.remove(OFF);
-    } else {
-        settings.other.insert(OFF.into(), "yes".into());
-    }
 }

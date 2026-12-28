@@ -439,6 +439,10 @@ fn import_merges() {
     assert!(new.seen().unwrap().has(&video("both")));
     // Again, nothing changes.
     assert_eq!(new.import(&export).unwrap(), Imported::default());
+    let settings = new.settings();
+    new.delete_everything().unwrap();
+    assert_eq!(new.settings(), settings);
+    assert_eq!(new.import(&export).unwrap(), all, "nothing was left");
     assert_eq!(new.export().unwrap(), export);
 
     // What is newer here stays.

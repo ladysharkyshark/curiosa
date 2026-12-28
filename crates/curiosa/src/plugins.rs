@@ -1,9 +1,7 @@
 //! The sites with their plugins, and where those come from, which is a part of the settings.
 
-use curiosa_core::types::{Features, SettingKind};
 use curiosa_core::{
-    Answer, Core, InstalledPlugin, OfferedPlugin, PluginRepo, PluginSource, PreparedPlugin,
-    RepoError, WaitingUpdate, l10n,
+    Answer, Core, InstalledPlugin, OfferedPlugin, PluginRepo, PreparedPlugin, RepoError, l10n,
 };
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Center, Fill, Task, Theme, padding};
@@ -160,7 +158,7 @@ impl Plugins {
             }
             Message::AddRepo if self.busy.is_none() && !self.address.trim().is_empty() => {
                 let place = self.start(Place::Add, l10n().repo_loads());
-                let name = bare(self.address.trim()).to_owned();
+                let name = words::bare(self.address.trim()).to_owned();
                 let told = l10n().repo_added();
                 finish(core.add_repo(&self.address), name, (place.clone(), place), told, false)
             }
@@ -257,7 +255,7 @@ impl Plugins {
         let title = look::heading(l10n().plugins_from(), 22.0).width(Fill);
         // The button is higher than the words.
         let title = row![title, check].align_y(Center).height(28);
-        let repos = repos.iter().map(|repo| self.repo(width, repo)).collect();
+        let repos = repos.iter().map(|repo| self.repo(width, core, repo)).collect();
         let from = column![section(title, repos), self.add_repo()].spacing(10);
         column![sites, add, from].spacing(28).into()
     }
@@ -283,14 +281,15 @@ impl Plugins {
                 crate::Message::Settings(settings::Message::Site(switch.clone(), on))
             }));
         }
-        let state = self.state(&place, text(self.about(core, site, on)).into());
+        let state = self.state(&place, text(words::about_site(core, &self.now, site, on)).into());
         let below = [self.update_of(site), self.told(&place)];
         entry(width, &site.name, Some(site.version), state, buttons, below)
     }
 
     /// What there is to say about an update, if there is anything.
     fn update_of<'a>(&'a self, site: &'a InstalledPlugin) -> Option<Element<'a>> {
-        let waiting = site.waiting.as_ref().map(|update| text(waiting(update)).into());
+        let waiting =
+            site.waiting.as_ref().map(|update| text(words::waiting_update(update)).into());
         let problem = site.problem.as_ref().map(|problem| {
             let first = text(l10n().no_update()).font(look::BOLD).style(text::warning);
             row![first, text(problem)].spacing(4).wrap().into()
@@ -319,62 +318,20 @@ impl Plugins {
         if site.can_remove {
             buttons.push(self.button(l10n().remove(), Message::Remove(id())));
         }
-        let from = match &site.source {
-            PluginSource::App => l10n().plugin_from_app(),
-            PluginSource::Repo(address) => l10n().plugin_from(bare(address)),
-            PluginSource::OwnFile => l10n().plugin_from_file(),
-        };
-        let connects = core.site(&site.id).map(|site| {
-            let hosts = site.server().map(bare).into_iter().map(str::to_owned);
-            let hosts: Vec<_> = hosts.chain(site.info().site_hosts.iter().cloned()).collect();
-            text(l10n().plugin_connects(list(&hosts))).style(text::secondary).into()
-        });
-        let state = self.state(&place, text(from).into());
+        let connects = words::plugin_connects(core, &site.id);
+        let connects = connects.map(|words| text(words).style(text::secondary).into());
+        let state = self.state(&place, text(words::plugin_source(&site.source)).into());
         let below =
             [connects, self.update_of(site), self.told(&place), self.question(&place, &site.name)];
         let version = entry(width, l10n().version(), Some(site.version), state, buttons, below);
         Some(section(look::heading(l10n().plugin(), 22.0), vec![version]))
     }
 
-    /// What there is to say about a site.
-    fn about(&self, core: &Core, site: &InstalledPlugin, on: bool) -> String {
-        if !site.works {
-            return l10n().site_incompatible();
-        }
-        let needs_login = |site: std::sync::Arc<dyn curiosa_core::Site>| {
-            site.info().features.contains(Features::NEEDS_ACCOUNT)
-        };
-        let state = if !on {
-            l10n().site_off()
-        } else if core.needs_server(&site.id) {
-            l10n().site_needs_server()
-        } else if core.site(&site.id).is_some_and(needs_login) && !core.is_logged_in(&site.id) {
-            l10n().site_needs_login()
-        } else {
-            l10n().site_on()
-        };
-        let more = match (&site.source, site.skipped) {
-            (PluginSource::OwnFile, _) => l10n().site_own_file(),
-            (PluginSource::Repo(address), _)
-                if !self.now.repos.iter().any(|repo| repo.address == *address) =>
-            {
-                l10n().site_without_repo()
-            }
-            (_, Some(skipped)) => l10n().site_went_back(skipped),
-            _ => return state,
-        };
-        format!("{state}. {more}")
-    }
-
     fn offer<'a>(&'a self, width: f32, offer: &'a OfferedPlugin) -> Element<'a> {
         let place = Place::Offer(offer.repo.clone(), offer.id.clone());
-        let mut state = l10n().plugin_from(bare(&offer.repo));
+        let (state, can_install) = words::about_offer(offer);
         let mut buttons = Vec::new();
-        if let Some(why) = offer.blocked {
-            state += &format!(". {}", words::blocked(&offer.name, why));
-        } else if offer.version.is_none() {
-            state += &format!(". {}", l10n().offer_incompatible());
-        } else {
+        if can_install {
             let look = Message::Look(offer.repo.clone(), offer.id.clone());
             buttons.push(self.main_button(l10n().install(), look));
         }
@@ -383,24 +340,12 @@ impl Plugins {
         entry(width, &offer.name, offer.version, state, buttons, below)
     }
 
-    fn repo<'a>(&'a self, width: f32, repo: &'a PluginRepo) -> Element<'a> {
-        let from = if repo.ours { l10n().repo_ours() } else { l10n().repo_yours() };
-        let plugins = l10n().repo_plugins(repo.plugins);
-        let checked = match repo.checked {
-            Some(time) => l10n().repo_checked(words::ago(time, words::now())),
-            None => l10n().repo_not_checked(),
-        };
-        let state = match repo.name {
-            Some(_) => format!("{from}. {plugins}. {checked}"),
-            // It was never read.
-            None => format!("{from}. {checked}"),
-        };
-        let state = text(state).into();
+    fn repo<'a>(&'a self, width: f32, core: &Core, repo: &'a PluginRepo) -> Element<'a> {
+        let state = text(words::about_repo(core, repo)).into();
         let problem = repo.problem.as_ref();
         let problem = problem.map(|problem| warning(problem));
         let remove = self.button(l10n().remove(), Message::RemoveRepo(repo.address.clone()));
-        let name = if repo.ours { "Curiosa" } else { bare(&repo.address) };
-        entry(width, name, None, state, vec![remove], [problem])
+        entry(width, words::repo_name(repo), None, state, vec![remove], [problem])
     }
 
     fn add_repo(&self) -> Element<'_> {
@@ -442,7 +387,7 @@ impl Plugins {
         let (_, question) = self.question.as_ref().filter(|(about, _)| about == place)?;
         let (words, yes, press) = match question {
             Question::Install(plugin) => {
-                (installing(plugin), l10n().install(), Message::Install(plugin.clone()))
+                (words::before_install(plugin), l10n().install(), Message::Install(plugin.clone()))
             }
             Question::Remove => {
                 let Place::Site(id) = place else { return None };
@@ -533,55 +478,3 @@ fn entry<'a, const N: usize>(
 }
 
 type Row<'a> = iced::widget::Row<'a, crate::Message, Theme, curiosa_video::Renderer>;
-
-/// An address as people say it.
-fn bare(address: &str) -> &str {
-    address.strip_prefix("https://").unwrap_or(address).trim_end_matches('/')
-}
-
-/// What someone agrees to with an update.
-fn waiting(update: &WaitingUpdate) -> String {
-    let WaitingUpdate { version, new_site_hosts, new_media_hosts } = update;
-    let mut wants = Vec::new();
-    if !new_site_hosts.is_empty() {
-        wants.push(l10n().update_connects(list(new_site_hosts)));
-    }
-    if !new_media_hosts.is_empty() {
-        wants.push(l10n().update_gets_media(list(new_media_hosts)));
-    }
-    let wants = wants.into_iter().reduce(|first, second| l10n().update_wants_both(first, second));
-    l10n().update_asks(*version, wants.unwrap_or_default())
-}
-
-/// What someone should know before a plugin of someone else gets in.
-fn installing(plugin: &PreparedPlugin) -> Vec<String> {
-    let info = plugin.info();
-    let mut connects = info.site_hosts.clone();
-    if info.settings.iter().any(|setting| setting.kind == SettingKind::Server) {
-        connects.push(l10n().install_own_server());
-    }
-    let mut hosts = l10n().install_connects(list(&connects));
-    if !info.media_hosts.is_empty() {
-        hosts += &format!(" {}", l10n().install_media(list(&info.media_hosts)));
-    }
-    vec![
-        l10n().install_question(&info.name, bare(plugin.repo())),
-        hosts,
-        l10n().install_key(plugin.key()),
-    ]
-}
-
-/// `a, b, and c`.
-fn list(words: &[String]) -> String {
-    if words.is_empty() { l10n().install_nothing() } else { words::and(words) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn addresses() {
-        assert_eq!(bare("https://git.example.org/a/b/"), "git.example.org/a/b");
-    }
-}

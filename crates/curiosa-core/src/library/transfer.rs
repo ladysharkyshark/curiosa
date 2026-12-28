@@ -4,7 +4,8 @@ use rusqlite::{Connection, OptionalExtension, Params, Row};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Library, LibraryError, PlaylistId, Result, find_video, put_video, read_video, video_columns,
+    Library, LibraryError, PlaylistId, Result, Subscription, find_video, put_video, read_video,
+    video_columns,
 };
 use super::{ai, playlists, subscriptions};
 use crate::types::{CreatorItem, VideoItem};
@@ -241,6 +242,30 @@ impl Library {
             }
             Ok(imported)
         })
+    }
+
+    /// Deletes everything that [`export`](Self::export) has: history, playlists, subscriptions and marks.
+    /// Settings, logins and downloads stay.
+    pub fn delete_everything(&self) -> Result<()> {
+        self.clear_history()?;
+        self.clear_ai_marks()?;
+        for Subscription { creator, .. } in self.subscriptions()? {
+            self.unsubscribe(&creator.site, &creator.item.id)?;
+        }
+        for playlist in self.playlists()? {
+            if playlist.id != PlaylistId::WATCH_LATER {
+                self.delete_playlist(playlist.id)?;
+                continue;
+            }
+            while let rows = self.playlist(playlist.id, None)?.rows
+                && !rows.is_empty()
+            {
+                for row in rows {
+                    self.remove_from_playlist(playlist.id, &row.video.site, &row.video.item.id)?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 

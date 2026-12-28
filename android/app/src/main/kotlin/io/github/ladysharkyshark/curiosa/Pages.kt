@@ -27,6 +27,8 @@ sealed interface Page : Parcelable {
 
     @Parcelize data object Settings : Page
 
+    @Parcelize data object Plugins : Page
+
     @Parcelize data object Log : Page
 
     @Parcelize data class Site(val id: String) : Page

@@ -58,6 +58,8 @@ import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.SPEEDS
 import io.github.ladysharkyshark.curiosa.core.State
 import io.github.ladysharkyshark.curiosa.core.WatchView
+import io.github.ladysharkyshark.curiosa.core.automaticNow
+import io.github.ladysharkyshark.curiosa.core.qualityName
 import io.github.ladysharkyshark.curiosa.core.speedName
 import io.github.ladysharkyshark.curiosa.labels
 import java.util.Locale
@@ -299,7 +301,9 @@ private fun Menu(video: OpenVideo, page: WatchView, playing: Playing, onClose: (
     Sheet(onClose) {
         MenuHeading(labels.quality)
         for (quality in page.qualities) {
-            ChoiceLine(quality.name, quality.stream?.toInt() == playing.stream) {
+            val isChosen = quality.stream?.toInt() == playing.stream
+            val isAutomatic = isChosen && playing.height > 0 && quality.name == qualityName(null)
+            ChoiceLine(if (isAutomatic) automaticNow(playing.height.toUInt()) else quality.name, isChosen) {
                 onClose()
                 video.choose(quality.stream)
             }

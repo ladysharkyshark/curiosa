@@ -21,6 +21,27 @@ pub struct VideoRow {
     pub length: Option<String>,
     /// Whether someone watched it, here or on the site.
     pub watched: bool,
+    /// Whether [`Core::preview`](crate::Core::preview) has something.
+    pub has_preview: bool,
+}
+
+/// A bit of a video, to play in a list without sound.
+#[derive(Clone, uniffi::Enum)]
+pub enum Preview {
+    /// A short video. Don't log it, for the same reasons as [`Play`](crate::Play).
+    Video {
+        /// Where it is.
+        url: String,
+        /// To send with the request.
+        headers: HashMap<String, String>,
+        /// The value of the header `Authorization`. If there is one, redirects must not be followed.
+        login: Option<String>,
+    },
+    /// An animated picture.
+    Picture {
+        /// The file.
+        bytes: Vec<u8>,
+    },
 }
 
 /// A creator to open.
@@ -72,6 +93,7 @@ fn key(video: &SiteVideo) -> (String, String) {
 pub struct Rows {
     seen: Seen,
     names: HashMap<String, String>,
+    previews: bool,
 }
 
 impl Rows {
@@ -81,7 +103,7 @@ impl Rows {
             (info.id.clone(), info.name.clone())
         });
         let seen = crate::run::log_problem(core.library().seen()).unwrap_or_default();
-        Self { seen, names: names.collect() }
+        Self { seen, names: names.collect(), previews: core.library().settings().previews() }
     }
 
     pub fn row(&self, video: &SiteVideo) -> VideoRow {
@@ -96,6 +118,7 @@ impl Rows {
                 .duration
                 .map(|seconds| words::time(std::time::Duration::from_secs(u64::from(seconds)))),
             watched: on_site || self.seen.has(video),
+            has_preview: self.previews && (item.preview.is_some() || item.animation.is_some()),
         }
     }
 

@@ -152,7 +152,7 @@ pub fn item(site: &str, words: &str, number: usize) -> VideoItem {
         id: format!("{}-{number}", words.replace([' ', '-'], "_")),
         title: TITLES[number % TITLES.len()].into(),
         thumbnail: Some(format!("https://{site}.test/{number}")),
-        preview: None,
+        preview: (site == "alpha").then(|| "asset:///videos/h264-480/index.m3u8".into()),
         animation: None,
         watched: None,
         duration: Some(LENGTH),
@@ -223,13 +223,21 @@ impl Site for MadeUp {
     }
 
     fn parse_url<'a>(&'a self, url: &'a str) -> Answer<'a, Option<Link>> {
-        let start = format!("https://{}.test/video/", self.id());
-        let link = url.strip_prefix(&start).map(|id| Link::Video(id.into()));
+        let path = url.strip_prefix(&format!("https://{}.test/", self.id()));
+        let link = path.and_then(|path| match path.split_once('/')? {
+            ("video", id) => Some(Link::Video(id.into())),
+            ("creator", id) => Some(Link::Creator(id.into())),
+            _ => None,
+        });
         Box::pin(async { Ok(link) })
     }
 
     fn home(&self, section: HomeSection, cursor: Option<String>) -> Answer<'_, VideoPage> {
         match section {
+            // Like many sites.
+            HomeSection::Recommended if self.id() == "gamma" && self.login.is_none() => {
+                self.after(Err(CallError::Site(Error::LoginRequired)))
+            }
             HomeSection::Recommended => self.page("recommended", cursor),
             HomeSection::Popular => self.page("popular", cursor),
             HomeSection::Newest => self.page("newest", cursor),
@@ -259,6 +267,10 @@ impl Site for MadeUp {
         };
         // The first one does not work, so the app has to try the next one.
         let streams = match number {
+            // Here it works.
+            _ if words == "adaptive" => vec![stream("av1-1080", Quality::Adaptive)],
+            // Can only be downloaded.
+            _ if words == "slow" => vec![stream("slow", Quality::Height(480))],
             // And here none does.
             2 => [
                 Quality::Adaptive,
@@ -373,7 +385,12 @@ impl Site for MadeUp {
         };
         let status = if body.is_some() { 200 } else { 404 };
         let body = body.unwrap_or_default().into();
-        self.after(Ok((url.into(), Response { status, body, ..Response::default() })))
+        let answer = (url.into(), Response { status, body, ..Response::default() });
+        let is_slow = url.contains("/slow/") && name.ends_with(".ts");
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_secs(if is_slow { 15 } else { 0 })).await;
+            self.after(Ok(answer)).await
+        })
     }
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
@@ -385,11 +402,11 @@ impl Site for MadeUp {
                 });
             }
             Some("panic") => return Box::pin(async { panic!("on purpose") }),
-            Some(number) => number.parse::<u8>().ok(),
+            Some(number) => number.parse::<usize>().ok(),
             None => None,
         };
         let shift = if self.id() == "alpha" { 0 } else { 3 };
-        let picture = number.map(|number| picture(usize::from(number) + shift));
+        let picture = number.map(|number| picture(number + shift));
         self.after(picture.ok_or(RequestError::Status(404)))
     }
 }

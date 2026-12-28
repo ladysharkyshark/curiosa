@@ -5,7 +5,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -30,11 +29,17 @@ class AppTest {
 
     @Before
     fun openApp() {
+        // A test that failed can have left Android's notifications open.
+        device.executeShellCommand("cmd statusbar collapse")
         device.executeShellCommand("pm clear $APP")
+        startApp()
+        find(By.text("Recommended"), 60)
+    }
+
+    private fun startApp() {
         val context = instrumentation.context
         val app = requireNotNull(context.packageManager.getLaunchIntentForPackage(APP))
         context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        find(By.text("Recommended"), 60)
     }
 
     private fun find(what: BySelector, seconds: Int = 15): UiObject2 {
@@ -51,8 +56,12 @@ class AppTest {
     /** Scrolls down until there is something with these words. */
     private fun scrollTo(words: String) {
         val (width, height) = device.displayWidth to device.displayHeight
-        for (step in 1..6) {
-            if (device.wait(Until.hasObject(By.textContains(words)), 2_000)) return
+        for (step in 1..10) {
+            if (device.wait(Until.hasObject(By.textContains(words)), 2_000)) {
+                // A tap while it still moves would only stop it.
+                Thread.sleep(1_000)
+                return
+            }
             device.swipe(width / 2, height * 2 / 3, width / 2, height / 3, 25)
         }
         find(By.textContains(words))
@@ -93,6 +102,10 @@ class AppTest {
         press("Length")
         find(By.desc("Chosen"))
         screenshot("filter")
+        device.pressBack()
+
+        search("https://elsewhere.test/")
+        find(By.text("This is not an address that Curiosa knows."))
         device.pressBack()
 
         search("blocked")
@@ -147,6 +160,7 @@ class AppTest {
         find(By.desc("Video"))
         if (!device.hasObject(By.desc("Fullscreen"))) pressIcon("Video")
         pressIcon("Quality, speed, and subtitles")
+        // The site's automatic stream doesn't work, so it plays another one.
         find(By.text("Automatic"))
         screenshot("menu")
         device.pressBack()
@@ -191,7 +205,7 @@ class AppTest {
         pressIcon("Close")
 
         press("Subscriptions")
-        find(By.textStartsWith("Ann of Alpha"))
+        find(By.text("Nothing new"))
         screenshot("subscriptions")
         press("1 creator")
         find(By.text("Kept on this phone. The sites don't know about them."))
@@ -219,6 +233,136 @@ class AppTest {
         press("Delete…")
         press("Delete the file")
         find(By.text("The page of every video has a button to download it."))
+    }
+
+    @Test
+    fun automaticQuality() {
+        search("https://alpha.test/video/adaptive-5")
+        find(By.text("Related"))
+        find(By.desc("Video"))
+        if (!device.hasObject(By.desc("Fullscreen"))) pressIcon("Video")
+        pressIcon("Quality, speed, and subtitles")
+        find(By.text("Automatic, 1080p"))
+        screenshot("automatic")
+    }
+
+    /** Each part of this one needs 15 seconds, and they are downloaded at the same time. */
+    @Test
+    fun downloadsGoOnOutsideOfTheApp() {
+        search("https://alpha.test/video/slow-3")
+        press("Download")
+        find(By.res("com.android.permissioncontroller:id/permission_allow_button")).click()
+        device.wait(Until.hasObject(By.textStartsWith("Downloading")), 5_000)
+        device.pressHome()
+        Thread.sleep(3_000)
+        val jobs = device.executeShellCommand("dumpsys jobscheduler $APP")
+        assertTrue("there is no job", "DownloadJob" in jobs)
+        device.openNotification()
+        find(By.text("Downloading 1 video"))
+        screenshot("notification")
+        device.pressBack()
+        Thread.sleep(25_000)
+        startApp()
+        // The page of the video is still open, above everything else.
+        find(By.text("Downloaded"))
+        device.pressBack()
+        press("Library")
+        press("Downloads")
+        // It has no time to go on now.
+        find(By.text("Save a copy"), 3)
+    }
+
+    @Test
+    fun aDownloadGoesOnAfterTheAppWasEnded() {
+        search("https://alpha.test/video/slow-4")
+        press("Download")
+        find(By.res("com.android.permissioncontroller:id/permission_allow_button")).click()
+        find(By.textStartsWith("Downloading"))
+        Thread.sleep(2_000)
+        device.executeShellCommand("am force-stop $APP")
+        startApp()
+        press("Library")
+        press("Downloads")
+        find(By.text("Save a copy"), 40)
+    }
+
+    /** Bea has a new video each time that someone asks for her page. */
+    @Test
+    fun newVideos() {
+        search("https://beta.test/creator/bea")
+        press("Subscribe")
+        find(By.text("Subscribed"))
+        press("Subscriptions")
+        find(By.text("Nothing new"))
+        press("Home")
+        // A site is left alone for 5 seconds after someone opened something on it. The first check is after
+        // that, and the next one has to begin after this one.
+        Thread.sleep(8_000)
+        press("Subscriptions")
+        find(By.text("1 new"), 30)
+        screenshot("new")
+        press("Mark all as seen")
+        find(By.text("Nothing new"))
+    }
+
+    @Test
+    fun previewsAndIncognito() {
+        val card = find(By.textStartsWith("Ann of Alpha"))
+        val place = card.visibleCenter
+        device.swipe(place.x, place.y, place.x, place.y, 200)
+        screenshot("preview")
+        assertFalse("it opened the video", device.hasObject(By.text("Related")))
+
+        pressIcon("Settings")
+        scrollTo("Go incognito")
+        press("Go incognito")
+        // On this page, the words are at the top, which isn't visible now.
+        device.pressBack()
+        find(By.text("You're incognito."))
+        screenshot("incognito")
+        watch()
+        Thread.sleep(12_000)
+        // Nothing can be kept.
+        assertFalse(device.hasObject(By.text("Add to playlist")))
+        device.pressBack()
+        press("Leave")
+        assertTrue(device.wait(Until.gone(By.text("You're incognito.")), 5_000))
+        assertFalse("the video is still there", device.hasObject(By.desc("Close")))
+        press("Library")
+        press("History")
+        find(By.text("Videos that you watch appear here."))
+    }
+
+    /** The emulator has no screen lock at first, so this gives it one for a moment. */
+    @Test
+    fun lock() {
+        try {
+            pressIcon("Settings")
+            scrollTo("Lock Curiosa")
+            press("Lock Curiosa")
+            find(By.textStartsWith("The phone has no screen lock."))
+            device.executeShellCommand("locksettings set-pin 1234")
+            press("Lock Curiosa")
+            enterPin()
+            // The setting is saved in the background.
+            Thread.sleep(1_000)
+            device.executeShellCommand("am force-stop $APP")
+            startApp()
+            enterPin()
+            find(By.text("Recommended"), 60)
+            screenshot("unlocked")
+        } finally {
+            device.executeShellCommand("locksettings clear --old 1234")
+        }
+    }
+
+    private fun enterPin() {
+        // Android's page has no text field that a test can see, only its title and keys.
+        val question = By.pkg("com.android.systemui").text("Unlock")
+        find(question)
+        device.executeShellCommand("input text 1234")
+        device.pressEnter()
+        assertTrue("the PIN was wrong", device.wait(Until.gone(question), 10_000))
     }
 
     private fun type(words: String) {
@@ -289,7 +433,9 @@ class AppTest {
         pressIcon("Settings")
         find(By.text("Hide AI videos"))
         screenshot("settings")
-        device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
+        scrollTo("Everything Curiosa remembers")
+        screenshot("backup")
+        scrollTo("What Curiosa did")
         press("Log")
         find(By.desc("Share the log"))
         screenshot("log")

@@ -9,8 +9,11 @@ use curiosa_core::{
 };
 use wasmtime::{Cache, CacheConfig, Config};
 
-use crate::known::{Known, Person};
+use crate::known::{Known, Person, Preview};
 use crate::run::run;
+
+/// The key of this app's own setting in the library. Linux has a password under another one.
+const LOCK: &str = "phone_lock";
 
 /// The sites and the library. There is only one of these.
 #[derive(uniffi::Object)]
@@ -135,7 +138,7 @@ impl Problem {
     }
 }
 
-/// What someone can change. The other settings of the core have no place in the app yet.
+/// What someone can change.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Settings {
     /// Whether videos that were made with AI stay out of all lists.
@@ -148,6 +151,12 @@ pub struct Settings {
     pub download_height: Option<u32>,
     /// How many downloads run together.
     pub downloads_at_once: u32,
+    /// Whether a list can play a bit of a video.
+    pub previews: bool,
+    /// Whether the app is incognito at every start.
+    pub start_incognito: bool,
+    /// Whether someone has to unlock the app.
+    pub lock: bool,
     /// All sites, by name.
     pub sites: Vec<SiteSwitch>,
 }
@@ -163,8 +172,6 @@ pub struct SiteSwitch {
     pub on: bool,
     /// How many places it gets in lists with other sites.
     pub share: Share,
-    /// Whether someone is logged in, in words. Can't be changed here.
-    pub account: String,
 }
 
 /// How many places a site gets in lists with several sites.
@@ -245,6 +252,9 @@ impl Core {
             if library.settings().sites_off.is_empty() {
                 library.change_settings(|settings| settings.sites_off.push("test".into()))?;
             }
+            if library.settings().starts_incognito() {
+                library.set_incognito(true)?;
+            }
             let core = curiosa_core::Core::load(setup, library).await?;
             for (file, error) in core.failed() {
                 log::warn!("{} doesn't work: {error}", file.display());
@@ -271,6 +281,30 @@ impl Core {
         let core = self.core.clone();
         let picture = run(async move { core.thumbnail(&video).await }).await;
         picture.map_err(|error| Problem::of_site(&name, &Error::Request(error).into()))
+    }
+
+    /// What to play while someone looks at a video in a list, if the site has something.
+    pub async fn preview(&self, site: String, id: String) -> Result<Option<Preview>, Problem> {
+        let Some(video) = self.known.get(&site, &id) else { return Ok(None) };
+        let item = &video.item;
+        if let Some(url) = &item.preview {
+            // The same as for pictures: some servers want it, and it only names the site.
+            let address = self.core.site(&site).and_then(|site| site.address());
+            let agent = self.core.user_agent(&site).to_owned();
+            let headers = [("User-Agent".to_owned(), agent)].into_iter();
+            let referer = address.map(|address| ("Referer".to_owned(), format!("{address}/")));
+            return Ok(Some(Preview::Video {
+                url: url.clone(),
+                headers: headers.chain(referer).collect(),
+                login: self.core.media_authorization(&site, url),
+            }));
+        }
+        let Some(url) = item.animation.clone() else { return Ok(None) };
+        let (name, core) = (self.core.site_name(&site), self.core.clone());
+        let bytes = run(async move { core.image(&site, url).await }).await;
+        let bytes =
+            bytes.map_err(|error| Problem::of_site(&name, &Error::Request(error).into()))?;
+        Ok(Some(Preview::Picture { bytes }))
     }
 
     /// The picture of a creator.
@@ -300,15 +334,8 @@ impl Core {
             let info = site.info();
             let on = !settings.sites_off.contains(&info.id);
             let share = settings.shares.get(&info.id).copied().unwrap_or_default().into();
-            let account = if self.core.needs_server(&info.id) {
-                l10n().site_needs_server()
-            } else if self.core.is_logged_in(&info.id) {
-                l10n().logged_in(false)
-            } else {
-                l10n().not_logged_in()
-            };
             let (id, name) = (info.id.clone(), info.name.clone());
-            SiteSwitch { id, name, on, share, account }
+            SiteSwitch { id, name, on, share }
         });
         let mut sites: Vec<_> = sites.collect();
         sites.sort_by(|a, b| a.name.cmp(&b.name));
@@ -318,6 +345,9 @@ impl Core {
             history_paused: settings.history_paused,
             download_height: settings.download_height,
             downloads_at_once: settings.downloads_at_once as u32,
+            previews: settings.previews(),
+            start_incognito: settings.starts_incognito(),
+            lock: settings.has(LOCK),
             sites,
         }
     }
@@ -330,6 +360,9 @@ impl Core {
             now.history_paused = settings.history_paused;
             now.download_height = settings.download_height;
             now.downloads_at_once = settings.downloads_at_once as usize;
+            now.set_previews(settings.previews);
+            now.set_starts_incognito(settings.start_incognito);
+            now.put(LOCK, settings.lock);
             for SiteSwitch { id, on, share, .. } in settings.sites {
                 now.sites_off.retain(|off| *off != id);
                 match share {
