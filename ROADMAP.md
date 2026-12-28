@@ -336,7 +336,7 @@ Without a site that has checks, and tested with a made-up one:
 - The app shows one message per site, with a button that opens the browser. It never opens it by itself.
 - Downloads pause until the check is passed. Now a check makes them fail. Background work never asks.
 - Fewer checks: keep Cloudflare's cookies between calls, imitate a current browser on the right system
-  (Firefox is; Chrome 149 is old), keep pages for some minutes, and stop asking a site that checks.
+  (done), keep pages for some minutes, and stop asking a site that checks.
 
 With any website that has a check, on the laptop:
 

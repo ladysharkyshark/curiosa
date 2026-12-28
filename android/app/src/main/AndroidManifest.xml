@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only asked for when someone enters the address of a server at home. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- Nothing goes into someone's backup at Google: the library will have their history and logins. -->
     <application
@@ -13,6 +15,10 @@
         android:networkSecurityConfig="@xml/network"
         android:supportsRtl="true"
         android:theme="@style/Theme.Curiosa">
+
+        <!-- The web view would tell Google which pages it opens, and how it is used. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
 
         <!-- Shares the log, and nothing else. -->
         <provider

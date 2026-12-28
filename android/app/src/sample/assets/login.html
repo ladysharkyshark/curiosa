@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- What the web view shows for the made-up sites. -->
+<meta charset="utf-8">
+<title>Alpha</title>
+<body style="font: 28px sans-serif; padding: 40px">
+<h1>Alpha</h1>
+<p id="who">Nobody is logged in.</p>
+<button style="font-size: 40px" onclick="logIn()">Log in as ann</button>
+<script>
+  function logIn() {
+    document.cookie = "made-up-login=yes; path=/; secure; max-age=86400";
+    document.getElementById("who").textContent = "Hello, ann.";
+  }
+</script>

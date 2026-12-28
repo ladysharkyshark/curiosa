@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use curiosa_core::types::{Codec, Error, Link, RequestError};
-use curiosa_core::{CallError, Library, LibraryError, Setup, StartError, words};
+use curiosa_core::{CallError, Library, LibraryError, SettingError, Setup, StartError, words};
 use wasmtime::{Cache, CacheConfig, Config};
 
 use crate::known::{Known, Person};
@@ -73,6 +73,12 @@ pub enum Problem {
         /// What to say.
         words: String,
     },
+    /// What someone entered.
+    #[error("{words}")]
+    Entered {
+        /// What is wrong with it.
+        words: String,
+    },
     /// The library on this phone.
     #[error("{words}")]
     Library {
@@ -90,6 +96,12 @@ pub enum Problem {
 impl From<LibraryError> for Problem {
     fn from(error: LibraryError) -> Self {
         Self::Library { words: format!("Curiosa's library on this phone has a problem: {error}.") }
+    }
+}
+
+impl From<SettingError> for Problem {
+    fn from(error: SettingError) -> Self {
+        Self::Entered { words: words::setting_error(&error) }
     }
 }
 
@@ -143,6 +155,8 @@ pub struct SiteSwitch {
     pub on: bool,
     /// How many places it gets in lists with other sites.
     pub share: Share,
+    /// Whether someone is logged in, in words. Can't be changed here.
+    pub account: String,
 }
 
 /// How many places a site gets in lists with several sites.
@@ -278,7 +292,15 @@ impl Core {
             let info = site.info();
             let on = !settings.sites_off.contains(&info.id);
             let share = settings.shares.get(&info.id).copied().unwrap_or_default().into();
-            SiteSwitch { id: info.id.clone(), name: info.name.clone(), on, share }
+            let account = if self.core.needs_server(&info.id) {
+                "Needs the address of your server"
+            } else if self.core.is_logged_in(&info.id) {
+                "Logged in"
+            } else {
+                "Not logged in"
+            };
+            let (id, name) = (info.id.clone(), info.name.clone());
+            SiteSwitch { id, name, on, share, account: account.into() }
         });
         let mut sites: Vec<_> = sites.collect();
         sites.sort_by(|a, b| a.name.cmp(&b.name));
@@ -365,7 +387,7 @@ mod tests {
     fn settings_stay() {
         let core = made_up::core();
         let mut settings = core.settings();
-        assert_eq!(settings.sites.len(), 2);
+        assert_eq!(settings.sites.len(), 3);
         settings.sites[1].on = false;
         settings.max_height = Some(720);
         settings.hide_ai = false;

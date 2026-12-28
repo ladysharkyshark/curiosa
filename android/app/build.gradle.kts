@@ -84,6 +84,7 @@ dependencies {
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.ui.compose)
     implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.webkit)
     implementation(libs.coil.compose)
 
     // Both are needed by the Kotlin code that UniFFI generates.

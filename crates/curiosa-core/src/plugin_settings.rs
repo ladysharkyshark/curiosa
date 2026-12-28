@@ -34,6 +34,21 @@ pub enum SettingValue {
     Server(String),
 }
 
+impl SettingValue {
+    /// What someone typed into a field, or `None` for the default: an empty address removes the server.
+    pub fn typed(kind: &SettingKind, words: &str) -> Result<Option<Self>, SettingError> {
+        Ok(Some(match kind {
+            SettingKind::Number(limits) => {
+                let error = SettingError::Number { min: limits.min, max: limits.max };
+                Self::Number(words.trim().parse().map_err(|_| error)?)
+            }
+            SettingKind::Server if words.trim().is_empty() => return Ok(None),
+            SettingKind::Server => Self::Server(words.into()),
+            _ => Self::Text(words.into()),
+        }))
+    }
+}
+
 impl From<SettingValue> for types::SettingValue {
     fn from(value: SettingValue) -> Self {
         match value {
@@ -270,6 +285,20 @@ impl Core {
 mod tests {
     use super::*;
     use crate::types::{ChoiceSetting, NumberSetting, SettingOption};
+
+    #[test]
+    fn reads_what_someone_typed() {
+        let read = SettingValue::typed;
+        let number = SettingKind::Number(NumberSetting { default: 5, min: 1, max: 9 });
+        assert_eq!(read(&number, " 7 ").unwrap(), Some(SettingValue::Number(7)));
+        for typed in ["", "a", "-1", "1.5", "99999999999"] {
+            let error = read(&number, typed).unwrap_err();
+            assert!(matches!(error, SettingError::Number { min: 1, max: 9 }), "{typed}");
+        }
+        assert_eq!(read(&SettingKind::Server, " ").unwrap(), None);
+        let text = SettingKind::Text(String::new());
+        assert_eq!(read(&text, "").unwrap(), Some(SettingValue::Text(String::new())));
+    }
 
     fn choice() -> SettingKind {
         let option = |id: &str| SettingOption { id: id.into(), name: id.into() };

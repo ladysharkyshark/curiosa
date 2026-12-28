@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use curiosa_core::types::{Features, SettingKind, SettingOption};
-use curiosa_core::{Core, PluginSetting, SettingError, SettingValue, Share};
+use curiosa_core::{Core, PluginSetting, SettingValue, Share};
 use iced::widget::{column, container, pick_list, row, space, text, text_input};
 use iced::{Center, Fill, padding};
 
@@ -57,7 +57,7 @@ impl Options {
                 let (Some(setting), Some(typed)) = (setting, self.typed.get(&place)) else {
                     return false;
                 };
-                match read(&setting.setting.kind, typed) {
+                match SettingValue::typed(&setting.setting.kind, typed) {
                     Ok(value) => self.set(core, place, value),
                     Err(error) => {
                         self.problem = Some((place, words::setting_error(&error)));
@@ -160,19 +160,6 @@ impl Options {
         let below = problem.or_else(|| note.map(text));
         column![column![title, details], field, below].spacing(6).padding([12, 0]).into()
     }
-}
-
-/// What someone typed, as a value. An empty address removes the server.
-fn read(kind: &SettingKind, typed: &str) -> Result<Option<SettingValue>, SettingError> {
-    Ok(Some(match kind {
-        SettingKind::Number(limits) => {
-            let error = SettingError::Number { min: limits.min, max: limits.max };
-            SettingValue::Number(typed.trim().parse().map_err(|_| error)?)
-        }
-        SettingKind::Server if typed.trim().is_empty() => return Ok(None),
-        SettingKind::Server => SettingValue::Server(typed.into()),
-        _ => SettingValue::Text(typed.into()),
-    }))
 }
 
 /// An option of a setting, for the list to pick from.
@@ -282,24 +269,4 @@ pub fn view<'a>(
 
 fn message(message: Message) -> crate::Message {
     crate::Message::Site(message)
-}
-
-#[cfg(test)]
-mod tests {
-    use curiosa_core::types::NumberSetting;
-
-    use super::*;
-
-    #[test]
-    fn reads_what_someone_typed() {
-        let number = SettingKind::Number(NumberSetting { default: 5, min: 1, max: 9 });
-        assert_eq!(read(&number, " 7 ").unwrap(), Some(SettingValue::Number(7)));
-        for typed in ["", "a", "-1", "1.5", "99999999999"] {
-            let error = read(&number, typed).unwrap_err();
-            assert!(matches!(error, SettingError::Number { min: 1, max: 9 }), "{typed}");
-        }
-        assert_eq!(read(&SettingKind::Server, " ").unwrap(), None);
-        let text = SettingKind::Text(String::new());
-        assert_eq!(read(&text, "").unwrap(), Some(SettingValue::Text(String::new())));
-    }
 }

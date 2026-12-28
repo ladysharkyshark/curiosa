@@ -9,8 +9,7 @@ use curiosa_core::types::{
 };
 use curiosa_core::words::{self, PlayProblem};
 use curiosa_core::{
-    CallError, Comments, Playback, SiteCreator, SiteVideo, Source, USER_AGENT, masked_url,
-    quality_menu,
+    CallError, Comments, Playback, SiteCreator, SiteVideo, Source, masked_url, quality_menu,
 };
 
 use crate::core::Core;
@@ -540,7 +539,8 @@ impl Inner {
             stream.quality,
             masked_url(&stream.url),
         );
-        let mut headers = HashMap::from([("User-Agent".to_owned(), USER_AGENT.to_owned())]);
+        let mut headers =
+            HashMap::from([("User-Agent".to_owned(), self.core.user_agent(&self.site).to_owned())]);
         for header in &stream.headers {
             headers.retain(|name, _| !name.eq_ignore_ascii_case(&header.name));
             headers.insert(header.name.clone(), header.value.clone());
@@ -668,7 +668,11 @@ mod tests {
         let first = watch.start().unwrap();
         assert_eq!((first.stream, first.position), (0, 0));
         assert_eq!(first.headers["Referer"], "https://alpha.test/");
-        assert_eq!(first.headers["User-Agent"], USER_AGENT, "or some servers refuse it");
+        assert_eq!(
+            first.headers["User-Agent"],
+            curiosa_core::USER_AGENT,
+            "or some servers refuse it"
+        );
         let next = watch.failed(PlayError::Refused).unwrap();
         assert_eq!(next.stream, 1);
         watch.works();
