@@ -53,6 +53,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.ladysharkyshark.curiosa.core.State
 import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.OpenVideo
 import io.github.ladysharkyshark.curiosa.Page
@@ -212,7 +213,7 @@ fun PlayerLayer(
                     drag.graphicsLayer { alpha = (smallness() * 2 - 1).coerceAtLeast(0f) }
                         .then(if (isMostlyLarge) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
-                    if (!isMostlyLarge) SmallPlayer(curiosa, video, page.title)
+                    if (!isMostlyLarge) SmallPlayer(curiosa, video, page.title.ifEmpty { smallWords(page.state) })
                 }
             },
             Modifier.fillMaxSize(),
@@ -240,6 +241,10 @@ fun PlayerLayer(
         }
     }
 }
+
+/** What the small player says for a video from an address, before the site told its title. */
+private fun smallWords(state: State): String =
+    if (state is State.Problem) state.words else "Loading…"
 
 /** The title and the buttons beside the small video. */
 @Composable

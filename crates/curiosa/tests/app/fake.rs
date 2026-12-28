@@ -135,7 +135,7 @@ impl Fetch for Net {
             // Long enough to see that something goes on.
             tokio::time::sleep(Duration::from_millis(100)).await;
             Ok(match file {
-                Ok(body) => Response { status: 200, headers: vec![], body: body.into() },
+                Ok(body) => Response { status: 200, body: body.into(), ..Response::default() },
                 Err(_) => Response { status: 404, ..Response::default() },
             })
         })
@@ -433,7 +433,7 @@ impl Site for Fake {
             if url.ends_with("adaptive.webm") {
                 // Downloads take the other one, which has a known height.
                 let body = b"#EXTM3U\n#EXTINF:1,\n0.ts\n".to_vec().into();
-                return Ok((url.into(), Response { status: 200, headers: vec![], body }));
+                return Ok((url.into(), Response { status: 200, body, ..Response::default() }));
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
             if !url.ends_with("green.webm") {
@@ -453,7 +453,12 @@ impl Site for Fake {
                     (200, named("Content-Length", all.len().to_string()), &all[..all.len() / 2])
                 }
             };
-            let response = Response { status, headers: vec![headers], body: body.to_vec().into() };
+            let response = Response {
+                status,
+                headers: vec![headers],
+                body: body.to_vec().into(),
+                ..Response::default()
+            };
             Ok((url.into(), response))
         })
     }

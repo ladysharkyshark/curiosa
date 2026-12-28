@@ -9,6 +9,7 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -92,6 +93,20 @@ class AppTest {
         search("panic")
         find(By.textStartsWith("Ann of Beta"))
         assertTrue(device.hasObject(By.pkg(APP)))
+    }
+
+    /** From an address, nothing is known about it but the problem. */
+    @Test
+    fun aVideoThatIsGone() {
+        search("https://alpha.test/video/gone-5")
+        find(By.text("Try again"))
+        screenshot("gone")
+        assertFalse(device.hasObject(By.text("Related")))
+        assertFalse(device.hasObject(By.text("Mark as AI")))
+        device.pressBack()
+        find(By.text("History"))
+        device.waitForIdle()
+        assertFalse(device.hasObject(By.desc("Close")))
     }
 
     @Test

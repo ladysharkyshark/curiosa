@@ -58,7 +58,7 @@ const KNOWN: &[&str] = &[
 ];
 
 /// Digits can be the number of an account.
-fn mask(text: &str) -> String {
+pub(crate) fn mask(text: &str) -> String {
     text.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect()
 }
 

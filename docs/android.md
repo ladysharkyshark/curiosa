@@ -22,7 +22,7 @@ video, so nothing about video could be taken from there.
 | Within reach | Buttons near the thumb, few in the player, menus open at the bottom. Swiping down closes the player | The same, also where the Linux app has them at the top |
 | Feels native | Android's back gesture, touch sizes, share sheet and file picker. System features before own code | The same |
 | Other apps | Only trusted ones may control the player or read what plays | Stricter, see "Privacy" |
-| Log | A page in the app shows the log, also after a crash, and shares it | The same, with the core's log in it. So the owner can send it without a cable |
+| Log | A page in the app shows the log, also after a crash, and shares it | The same, with the core's log in it, what someone opened, and what the video servers answered. So the owner can send it without a cable |
 | Tests | Every fixed bug gets one. Tests in the emulator use the whole app, and wait for a result instead of a time | The same, but few in the emulator, because our logic is in Rust |
 | Updates | A test installs the last release, fills it, updates, and compares | The same, from the second release on |
 | Releases | One job builds, and another one signs after the owner approves. A draft on GitHub, and Obtainium installs it | The same |
@@ -108,6 +108,7 @@ Ultra with Android 17 (2026-12-28, [#17](https://github.com/ladysharkyshark/curi
 - The core says what to play, and what to try next when that fails. ExoPlayer only gets an address. Its error
   messages aren't logged, because they can contain that address.
 - Back and swiping down make the video small, and swiping further closes it. The owner chose that on 2026-12-28.
+  A video that can't be loaded closes instead.
 
 ### Leaving the app
 
@@ -154,7 +155,7 @@ Outside the app, it goes on in Android's small window above other apps. The owne
   - `CookieManagerCompat.getCookieInfo` in `androidx.webkit` returns the cookies with their domain, path and end,
     as `Core::log_in` needs them. Afterwards, everything in the WebView is deleted.
   - Sites with a token, such as Lewdex, don't need this.
-- **Which browser we look like**: Chrome on Android, with and without a login, because the WebView is made from
+- **Which browser we look like**: Firefox without a login, as on Linux. With one, Chrome on Android, because the WebView is made from
   Chromium. On Linux it is Firefox or Chrome on Linux. `wreq-util` 0.2.1 has a profile for it, but only for
   Chrome 149. It has to be compared with the phone's real one, as [sites.md](sites.md) did for Firefox,
   because PornHub has refused us before.

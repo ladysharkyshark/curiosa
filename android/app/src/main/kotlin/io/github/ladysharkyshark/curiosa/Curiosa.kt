@@ -109,13 +109,17 @@ class OpenList(core: Core, kind: ListKind, private val scope: CoroutineScope) {
     fun refresh() = act { refresh() }
 
     /** Asks the sites again. */
-    fun reload() = act { reload() }
+    fun reload() = act {
+        logLine(Level.INFO, "asks for a list again")
+        reload()
+    }
 
     fun visible(first: Int, last: Int) = act { visible(first.toUInt(), last.toUInt()) }
 
     fun markCreator(ai: Boolean) = act { markCreator(ai) }
 
     fun act(action: NoteAction) = act {
+        logLine(Level.INFO, "a button in a list: ${action.javaClass.simpleName}")
         when (action) {
             is NoteAction.Retry -> retry(action.site)
             NoteAction.ShowAi -> showAi()

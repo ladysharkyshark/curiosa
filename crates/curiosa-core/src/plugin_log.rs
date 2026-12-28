@@ -6,10 +6,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use url::Url;
+
 use crate::http::Response;
 use crate::masked::masked_url;
 use crate::plugin::CallError;
 use crate::plugin::bindings::curiosa::plugin::host::Level;
+use crate::plugin::bindings::curiosa::plugin::http::Response as Answer;
 use crate::types::{
     Account, CommentPage, Creator, CreatorPage, Error, Method, RequestError, Video, VideoPage,
 };
@@ -18,6 +21,10 @@ use crate::types::{
 const MAX_MESSAGES: u32 = 1000;
 /// In characters.
 const MAX_MESSAGE: usize = 4000;
+/// The longest page that is taken apart after a refusal, in bytes.
+const MAX_REFUSAL: usize = 200_000;
+/// How much of its text is kept.
+const MAX_WORDS: usize = 80;
 
 /// What log messages about a plugin have as their target, for filters.
 pub fn target(id: &str) -> Arc<str> {
@@ -60,6 +67,11 @@ impl Call {
 
     fn timed(&self, what: String) -> Timed {
         Timed { target: self.target.clone(), what, start: Instant::now(), done: false }
+    }
+
+    /// More about the answer to the request with this number.
+    pub fn about(&self, number: u32, what: &str) {
+        log::debug!(target: &*self.target, "#{}.{number} {what}", self.number);
     }
 
     /// The least important level that is of use.
@@ -171,6 +183,109 @@ pub fn answer(response: &Response, moved_to: Option<&str>) -> String {
     text
 }
 
+/// Words that tell what kind of page it is. Only these get into the log, not what else is on it.
+const SIGNS: [&str; 20] = [
+    "captcha",
+    "turnstile",
+    "cf-chl",
+    "just a moment",
+    "challenge",
+    "access denied",
+    "forbidden",
+    "blocked",
+    "unusual",
+    "automated",
+    "robot",
+    "too many requests",
+    "vpn",
+    "proxy",
+    "your region",
+    "your country",
+    "verify your age",
+    "age verification",
+    "enable javascript",
+    "page not found",
+];
+
+/// What a refused request got instead of its page, to find out why from a log that someone shares.
+/// Its words are left out if they could have something from the account.
+pub fn refusal(url: &str, response: &Answer, has_login: bool) -> Option<String> {
+    if !matches!(response.status, 401 | 403 | 429 | 451 | 503) {
+        return None;
+    }
+    let page = String::from_utf8_lossy(&response.body);
+    let lower = page.to_lowercase();
+    let signs = SIGNS.iter().filter(|sign| lower.contains(&sign.to_lowercase()));
+    let signs: Vec<_> = signs.copied().collect();
+    // Without the values, because they can identify the visitor.
+    let headers: Vec<_> = response.headers.iter().map(|header| header.name.as_str()).collect();
+    let mut text = format!("refused; signs: {}; headers: {}", signs.join(", "), headers.join(" "));
+    // The site's usual pages are longer. They would only fill the log.
+    if page.len() < MAX_REFUSAL {
+        let parts = parts(&page);
+        let count = |tag| parts.iter().filter(|part| part.tag == tag).count();
+        let text_of = |tag| parts.iter().filter(move |part| part.tag == tag).map(|part| part.text);
+        let scripts = parts.iter().filter(|part| part.tag == "script").map(|script| {
+            let from = script.attributes.split_once("src=").map(|(_, from)| from);
+            let from =
+                from.and_then(|from| from.split(['"', '\'', ' ']).find(|part| !part.is_empty()));
+            from.map_or_else(|| format!("{} letters", script.text.len()), masked_url)
+        });
+        text += &format!("; scripts: {}", scripts.collect::<Vec<_>>().join(", "));
+        text += &format!("; forms: {}, frames: {}", count("form"), count("iframe"));
+        if !has_login {
+            text += &format!("; title: {}", harmless(text_of("title"), url));
+            let unseen = ["script", "style", "title", "noscript"];
+            let words = parts.iter().filter(|part| !unseen.contains(&&*part.tag));
+            text += &format!("; words: {}", harmless(words.map(|part| part.text), url));
+        }
+    }
+    Some(clean(&text, std::iter::empty()))
+}
+
+/// A tag, and the text up to the next one.
+struct Part<'a> {
+    tag: String,
+    attributes: &'a str,
+    text: &'a str,
+}
+
+/// Takes a page apart, but only as well as the log needs it.
+fn parts(page: &str) -> Vec<Part<'_>> {
+    let mut parts = Vec::new();
+    let mut rest = page;
+    while let Some((_, after)) = rest.split_once('<') {
+        let Some((inside, after)) = after.split_once('>') else { break };
+        let (tag, attributes) = inside.split_once(char::is_whitespace).unwrap_or((inside, ""));
+        let tag = tag.to_ascii_lowercase();
+        // Those can have anything in them that looks like a tag.
+        let end = if tag == "script" || tag == "style" { format!("</{tag}") } else { "<".into() };
+        let end = after.find(&end).unwrap_or(after.len());
+        let (text, after) = after.split_at(end);
+        parts.push(Part { tag, attributes, text });
+        rest = after;
+    }
+    parts
+}
+
+/// The first words, without what can be an address or a number of the visitor, or what they asked for.
+fn harmless<'a>(texts: impl Iterator<Item = &'a str>, url: &str) -> String {
+    let asked = Url::parse(url).map(|url| {
+        let pairs = url.query_pairs().map(|(_, value)| value.into_owned());
+        let path = url.path_segments().into_iter().flatten().map(str::to_owned);
+        pairs.chain(path).collect::<Vec<_>>().join(" ").to_lowercase()
+    });
+    let asked = asked.unwrap_or_default();
+    let fine = |word: &str| {
+        let letters = word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        let own = letters.len() > 2 && asked.contains(&letters);
+        !own && word.len() < 25 && !word.contains(|c: char| c.is_numeric() || "@=:/".contains(c))
+    };
+    let words = texts.flat_map(str::split_whitespace);
+    let words = words.map(|word| if fine(word) { word } else { "*" });
+    words.take(MAX_WORDS).collect::<Vec<_>>().join(" ")
+}
+
 /// Why a request failed.
 pub fn request_error(error: &RequestError) -> String {
     match error {
@@ -262,6 +377,7 @@ impl Summary for Account {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::Header;
 
     #[test]
     fn cleans_messages() {
@@ -270,6 +386,30 @@ mod tests {
         assert_eq!(clean("a\nWARN b\n"), "a\n    WARN b");
         assert_eq!(clean("\x1b[31mred"), "\\u{1b}[31mred");
         assert_eq!(clean(&"a".repeat(5000)).chars().count(), MAX_MESSAGE + 1);
+    }
+
+    #[test]
+    fn says_what_a_refusal_looks_like() {
+        let page = r#"<title>Stop</title><script src="https://check.test/abc?k=1"></script>
+            <script>captcha</script><p>Your VPN 192.0.2.1 at ann@a.test can't see "Ann" here.</p>"#;
+        let mut answer = Answer {
+            url: String::new(),
+            status: 403,
+            headers: vec![Header { name: "X-From".into(), value: "192.0.2.1".into() }],
+            body: page.into(),
+        };
+        let refusal = |answer: &Answer, has_login| {
+            refusal("https://www.a.test/search?q=ann+b", answer, has_login)
+        };
+        let start = "refused; signs: captcha, vpn; headers: X-From; \
+                     scripts: check.test/*?k, 7 letters; forms: 0, frames: 0";
+        assert_eq!(
+            refusal(&answer, false).unwrap(),
+            format!("{start}; title: Stop; words: Your VPN * at * can't see * here.")
+        );
+        assert_eq!(refusal(&answer, true).unwrap(), start);
+        answer.status = 200;
+        assert!(refusal(&answer, false).is_none());
     }
 
     #[test]

@@ -66,7 +66,13 @@ DEBUG curiosa_plugin::pornhub] #7.1 GET www.pornhub.com/users/*/channel_subscrip
 DEBUG curiosa_plugin::pornhub] #7 subscriptions: failed: RequestError::Status(403), 0.35 s
 ```
 
-`#7` is one call of the plugin, and `#7.1` its first request. If a plugin can't read something on a
+`#7` is one call of the plugin, and `#7.1` its first request. A second line about `#7.1` says how it was
+sent: the version of HTTP, which browser Curiosa looked like, whether the connection was new, how long the
+site took, and the names of the cookies. After a refusal, a third line describes the page that came instead.
+On Android, the log is under "Settings", and also has what someone opened and what the video servers
+answered.
+
+If a plugin can't read something on a
 page, it says how that part is built. Names, titles, cookies and whole addresses are left out, but
 look through a log before you share it: some classes on a page can say what section or country it is.
 

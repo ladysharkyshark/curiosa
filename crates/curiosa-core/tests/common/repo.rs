@@ -70,7 +70,7 @@ impl Fetch for Net {
                 let headers = vec![Header { name: "Location".into(), value }];
                 return Ok(Response { status: 302, headers, ..Default::default() });
             }
-            Ok(Response { status: 200, headers: vec![], body: body.into() })
+            Ok(Response { status: 200, body: body.into(), ..Default::default() })
         })
     }
 }

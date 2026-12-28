@@ -171,7 +171,7 @@ impl Site for Fake {
             }
             let body = data[..data.len().min(self.most)].to_vec().into();
             let status = if range.is_some() { 206 } else { 200 };
-            Ok((url.to_owned(), Response { status, headers, body }))
+            Ok((url.to_owned(), Response { status, headers, body, ..Response::default() }))
         })
     }
 }

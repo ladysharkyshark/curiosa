@@ -41,6 +41,8 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import io.github.ladysharkyshark.curiosa.core.Level
+import io.github.ladysharkyshark.curiosa.core.logLine
 import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
@@ -88,6 +90,7 @@ private fun Pages(
     val pages = rememberSaveable(saver = pageSaver) { mutableStateListOf(Page.Home) }
     val video by curiosa.player.open.collectAsStateWithLifecycle()
     val open: (Page) -> Unit = {
+        note(it)
         // The same page can't be open twice, so it comes to the top.
         pages.remove(it)
         pages.add(it)
@@ -144,6 +147,7 @@ private fun Pages(
                 // Back always leads to the start page, and from there out of the app.
                 val new = if (tab == Tab.Home) listOf(Page.Home) else listOf(Page.Home, tab.page)
                 if (pages.toList() != new) {
+                    note(new.last())
                     pages.clear()
                     pages.addAll(new)
                 }
@@ -152,6 +156,9 @@ private fun Pages(
         video?.let { PlayerLayer(curiosa, it, isSmallWindow, videoPlace, open) }
     }
 }
+
+/** Tells the log what someone opened, but not what they searched for or whom. */
+private fun note(page: Page) = logLine(Level.INFO, "opens the page ${page.javaClass.simpleName}")
 
 @Composable
 private fun BottomBar(pages: List<Page>, onOpen: (Tab) -> Unit) {

@@ -157,7 +157,12 @@ mod tests {
                          index.m3u8?key={height}\r\n"
                     ),
                 };
-                Ok(Response { status: 200, headers: vec![], body: String::into_bytes(body).into() })
+                Ok(Response {
+                    status: 200,
+                    headers: vec![],
+                    body: String::into_bytes(body).into(),
+                    ..Response::default()
+                })
             });
             answer
         }

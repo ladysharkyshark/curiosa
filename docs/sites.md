@@ -33,6 +33,25 @@ They are in `crates/curiosa-core/examples`, except for the last. Each explains i
 New code that can't read a page should log how that part is built, with `ids`, `shape` or `json_shape`.
 It must never log names, titles, whole addresses or secrets.
 
+## Finding out why a site refuses us
+
+One log with `curiosa=debug` should be enough. After an answer like 403, it has:
+
+- The time until the headers came. A site that waits on purpose looks different from a slow connection. The
+  lookup of the name has a line of its own.
+- Numbers for connections and servers, instead of addresses. So it shows if only one server refuses, or only
+  new connections.
+- The names of the cookies that were sent and set, and of the headers.
+- The page that came: words that point to a check, its scripts, its title and its first words. Without the
+  title and words if someone is logged in. Words with digits and what someone searched for are a `*`.
+
+On 2026-12-28, PornHub answered 2 of 6 requests from the owner's phone with a 403 and a page of 20 kB, without
+a login. Both took 5.6 seconds, and the others about one. Firefox on the same phone and connection had no
+problem, and neither did the app in an emulator on the same VPN. Without a login, the app looked like Chrome 149
+on Linux until then, which was old and never compared with the real one. A run without a login on the day
+before was refused too, while runs with a login from Firefox weren't. So that is the likely reason, and since
+2026-12-28 the app looks like Firefox without a login. Whether that helps isn't known yet.
+
 ## Both
 
 - Where someone connects from matters. From one connection, PornHub showed only its safe-for-work
@@ -56,11 +75,11 @@ To renew them for a newer Firefox:
    `network.dns.localDomains` to the name of the server, and open it with `firefox --headless`.
 3. Compare with what the app's client sends to the same server.
 
-Known differences that are left: every page looks as if someone typed its address, without a `Referer`, and
-pictures are asked for as Chrome. Chrome itself is still 149, and wasn't compared.
+Known differences that are left: every page looks as if someone typed its address, without a `Referer`, and so
+do pictures. Chrome is still 149, and wasn't compared. Only logins from Chrome and its relatives use it.
 
 While the app runs, the cookies that a site sets for someone who is logged in stay from call to call, as in
-a browser. Requests without a login start without any.
+a browser. Requests without a login start without any, and look like Firefox.
 
 ## PornHub
 

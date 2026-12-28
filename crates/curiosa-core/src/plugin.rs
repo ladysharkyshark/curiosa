@@ -685,9 +685,10 @@ impl<T: Send> wit::http::HostWithStore<T> for State {
         request: wit::http::Request,
     ) -> Result<wit::http::Response, RequestError> {
         let wit::http::Request { method, url, headers, body, anonymous } = request;
-        let (fetch, hosts, cookies, count, log) = accessor.with(|mut access| {
+        let (fetch, hosts, cookies, count, log, has_login) = accessor.with(|mut access| {
             let state = access.get();
             state.requests += 1;
+            let has_login = state.login.is_some();
             let cookies = if anonymous { &state.anonymous } else { &state.cookies };
             (
                 state.fetch.clone(),
@@ -695,6 +696,7 @@ impl<T: Send> wit::http::HostWithStore<T> for State {
                 cookies.clone(),
                 state.requests,
                 state.log.clone(),
+                has_login,
             )
         });
         if count > MAX_REQUESTS {
@@ -706,13 +708,21 @@ impl<T: Send> wit::http::HostWithStore<T> for State {
             let request = http::Request { method, url: first.clone(), headers, body, cookies };
             let (url, response) = http::send(&*fetch, &hosts, request).await?;
             let answer = plugin_log::answer(&response, (url != first).then_some(url.as_str()));
-            let http::Response { status, headers, body } = response;
+            let http::Response { status, headers, body, about } = response;
             let body = body.read(http::MAX_BODY).await?;
-            Ok((wit::http::Response { url: url.into(), status, headers, body }, answer))
+            let response = wit::http::Response { url: url.into(), status, headers, body };
+            Ok((response, answer, about))
         };
         match answer.await {
-            Ok((response, answer)) => {
+            Ok((response, answer, about)) => {
                 timed.end(format!("{answer}, {} kB", response.body.len().div_ceil(1000)));
+                if !about.is_empty() {
+                    log.about(count, &about);
+                }
+                let refusal = plugin_log::refusal(&url, &response, has_login);
+                if let Some(refusal) = refusal {
+                    log.about(count, &refusal);
+                }
                 Ok(response)
             }
             Err(error) => {

@@ -302,13 +302,24 @@ async fn list_page(url: String) -> Result<Option<String>> {
 
 /// Fetches a page, and recognises the ones that the site shows instead.
 async fn page(url: &str) -> Result<String> {
-    let page = Request::get(url).send().await?.text();
-    refused(&page).map_or(Ok(page), |block| Err(Error::Blocked(block)))
+    let response = Request::get(url).send_any().await?;
+    let status = response.status;
+    let page = response.text();
+    // Also if it is an error, because that can come with a check.
+    if let Some(block) = refused(&page) {
+        return Err(Error::Blocked(block));
+    }
+    match status {
+        200..300 => Ok(page),
+        404 | 410 => Err(Error::NotFound),
+        status => Err(RequestError::Status(status).into()),
+    }
 }
 
 fn refused(page: &str) -> Option<Block> {
     // Computes a cookie in JavaScript, and then reloads.
     if page.contains("RNKEY") || page.contains(r#"onload="go()""#) {
+        log::debug!("this is a check that needs JavaScript");
         return Some(Block::Challenge);
     }
     page.contains("sfw-page").then_some(Block::SafeForWorkOnly)

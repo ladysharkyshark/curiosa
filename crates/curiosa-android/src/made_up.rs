@@ -162,6 +162,9 @@ impl Site for MadeUp {
         let site = self.id();
         let (words, number) = id.rsplit_once('-').unwrap_or(("a", "0"));
         let number = number.parse().unwrap_or(0);
+        if words == "gone" {
+            return self.after(Err(CallError::Site(Error::NotFound)));
+        }
         let stream = |file: &str, quality| Stream {
             url: format!("asset:///videos/{file}/index.m3u8"),
             protocol: Protocol::Hls,

@@ -9,7 +9,8 @@ use curiosa_core::types::{
 };
 use curiosa_core::words::{self, PlayProblem};
 use curiosa_core::{
-    CallError, Comments, Playback, SiteCreator, SiteVideo, Source, USER_AGENT, quality_menu,
+    CallError, Comments, Playback, SiteCreator, SiteVideo, Source, USER_AGENT, masked_url,
+    quality_menu,
 };
 
 use crate::core::Core;
@@ -530,6 +531,15 @@ impl Inner {
         let stream = media.streams.get(index)?;
         state.problem = None;
         let position = state.playback.play(source);
+        log::info!(
+            "{}: plays stream {} of {}: {:?}, {:?}, from {}",
+            self.site,
+            index + 1,
+            media.streams.len(),
+            stream.protocol,
+            stream.quality,
+            masked_url(&stream.url),
+        );
         let mut headers = HashMap::from([("User-Agent".to_owned(), USER_AGENT.to_owned())]);
         for header in &stream.headers {
             headers.retain(|name, _| !name.eq_ignore_ascii_case(&header.name));

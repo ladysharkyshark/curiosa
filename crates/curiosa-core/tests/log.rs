@@ -33,6 +33,7 @@ impl Fetch for Fake {
                     status: 200,
                     headers: vec![header("Set-Cookie", "session=new-secret")],
                     body: b"Ann".to_vec().into(),
+                    ..Response::default()
                 },
                 _ => Response {
                     status: 403,
@@ -96,6 +97,7 @@ async fn logs_what_plugins_do() {
         refused[1..],
         [
             "DEBUG curiosa_plugin::test .1 GET www.example.com/users/*/videos?page=2&token: 403, retry-after: 60, 0 kB",
+            "DEBUG curiosa_plugin::test .1 refused; signs: ; headers: Retry-After X-Secret; scripts: ; forms: 0, frames: 0; title: ; words:",
             "DEBUG curiosa_plugin::test  search: failed: RequestError::Status(403)",
         ]
     );

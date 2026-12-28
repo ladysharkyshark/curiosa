@@ -32,6 +32,10 @@ import io.github.ladysharkyshark.curiosa.core.VideoCodec
 import io.github.ladysharkyshark.curiosa.core.Watch
 import io.github.ladysharkyshark.curiosa.core.WatchView
 import io.github.ladysharkyshark.curiosa.core.logLine
+import io.github.ladysharkyshark.curiosa.core.logStream
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,10 +50,15 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/** How many answers of the video servers the log has for each stream. All refusals are in it. */
+private const val NOTED = 6
 
 /** How often the core gets to know where the video is. */
 private val TICK = 250.milliseconds
@@ -67,16 +76,21 @@ class VideoPlayer(private val app: CuriosaApp, private val curiosa: Curiosa) {
         val now = _open.value
         if (now == null || now.site != site || now.id != id) {
             now?.close()
+            logLine(Level.INFO, "$site: opens a video")
             _open.value = OpenVideo(app, curiosa, site, id)
         }
         _isLarge.value = true
     }
 
     fun setLarge(large: Boolean) {
+        val video = _open.value
+        // There is nothing to go on with, and the problem could only be read on its page.
+        if (!large && video != null && video.hasFailed) return close()
         _isLarge.value = large
     }
 
     fun close() {
+        _open.value?.let { logLine(Level.INFO, "${it.site}: closes the video") }
         _open.value?.close()
         _open.value = null
         _isLarge.value = false
@@ -125,6 +139,10 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
     private val requests = Requests()
     val player: ExoPlayer = buildPlayer(context, requests)
     private var isStarted = false
+
+    /** Whether there is a problem, and there never was a picture. */
+    val hasFailed: Boolean
+        get() = _page.value.state is State.Problem && !_playing.value.hasPicture
 
     init {
         player.addListener(Events())
@@ -189,7 +207,9 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
     }
 
     fun togglePlay() {
+        logLine(Level.INFO, "$site: play or pause at ${player.currentPosition / 1000} s")
         when {
+            _page.value.state is State.Problem -> reload()
             player.playbackState == Player.STATE_ENDED -> {
                 seek(0)
                 player.play()
@@ -213,6 +233,7 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
     fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
 
     fun choose(stream: UInt) {
+        logLine(Level.INFO, "$site: chooses another quality")
         scope.launch { withContext(thread) { watch.choose(stream) }?.let(::play) }
     }
 
@@ -230,6 +251,7 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
     }
 
     fun reload() {
+        logLine(Level.INFO, "$site: tries the video again")
         isStarted = false
         player.stop()
         act { reload() }
@@ -282,6 +304,17 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
             act { works() }
         }
 
+        override fun onPlaybackStateChanged(state: Int) {
+            val words =
+                when (state) {
+                    Player.STATE_BUFFERING -> "waits for data"
+                    Player.STATE_READY -> "has data"
+                    Player.STATE_ENDED -> "is at the end"
+                    else -> return
+                }
+            logLine(Level.INFO, "$site: the player $words at ${player.currentPosition / 1000} s")
+        }
+
         override fun onVideoSizeChanged(size: VideoSize) {
             if (size.width == 0 || size.height == 0) return
             val shape = size.width * size.pixelWidthHeightRatio / size.height
@@ -307,7 +340,9 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
 
         override fun onPlayerError(error: PlaybackException) {
             // Without its message, which can have the address.
-            logLine(Level.WARNING, "$site: the player says ${error.errorCodeName}")
+            val causes = generateSequence(error.cause) { it.cause }.take(5)
+            val kinds = causes.joinToString(" from ") { it.javaClass.simpleName }
+            logLine(Level.WARNING, "$site: the player says ${error.errorCodeName}, $kinds")
             scope.launch { play(withContext(thread) { watch.failed(kindOf(error)) }) }
         }
     }
@@ -340,13 +375,36 @@ private fun subtitleType(url: String): String =
 /** Sends what the core wants to have in every request for the video that plays. */
 private class Requests : Call.Factory {
     @Volatile private var play: Play? = null
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder().addNetworkInterceptor(::note).build()
+    /** How many answers still go into the log, because most of a video is many small pieces. */
+    private val left = AtomicInteger()
     /** For a login, because that isn't for whoever a redirect leads to. */
     private val withoutRedirects =
         client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     fun use(play: Play) {
         this.play = play
+        left.set(NOTED)
+    }
+
+    /** Tells the log what a server answered, for every try and redirect. */
+    private fun note(chain: Interceptor.Chain): Response {
+        val start = System.nanoTime()
+        val url = chain.request().url.toString()
+        val time = { "%.2f s".format(Locale.ROOT, (System.nanoTime() - start) / 1e9) }
+        val answer =
+            try {
+                chain.proceed(chain.request())
+            } catch (error: IOException) {
+                logStream(url, "${error.javaClass.simpleName}, ${time()}")
+                throw error
+            }
+        if (!answer.isSuccessful || left.getAndDecrement() > 0) {
+            val names = answer.headers.names().joinToString(" ")
+            val more = if (answer.isSuccessful) "" else ", server: ${answer.header("Server")}, headers: $names"
+            logStream(url, "${answer.code} over ${answer.protocol}, ${time()}$more")
+        }
+        return answer
     }
 
     override fun newCall(request: Request): Call {

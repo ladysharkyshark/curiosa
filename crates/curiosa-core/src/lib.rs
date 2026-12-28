@@ -51,6 +51,7 @@ mod site;
 mod stream;
 #[cfg(test)]
 mod testing;
+mod trace;
 pub mod words;
 
 pub use accounts::{Copied, LoginError};

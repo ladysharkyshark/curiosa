@@ -288,7 +288,7 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
 - If a plugin can report what was watched or liked, that page has a switch for each. Both are off at first.
 - When a site replaces a cookie of the login, the library keeps the new one. The library isn't
   encrypted, and the export leaves logins out.
-- The client looks like Firefox or Chromium, whichever the login came from.
+- The client looks like Firefox or Chromium, whichever the login came from, and like Firefox without one.
 - A plugin doesn't see the login. It can name single cookies that it needs, for sites whose requests
   repeat one of them.
 - With `needs-account`, a site is left out until someone logs in. This is for sites like OnlyFans.
@@ -336,7 +336,7 @@ Without a site that has checks, and tested with a made-up one:
 - The app shows one message per site, with a button that opens the browser. It never opens it by itself.
 - Downloads pause until the check is passed. Now a check makes them fail. Background work never asks.
 - Fewer checks: keep Cloudflare's cookies between calls, imitate a current browser on the right system
-  (now Chrome 149 on macOS), keep pages for some minutes, and stop asking a site that checks.
+  (Firefox is; Chrome 149 is old), keep pages for some minutes, and stop asking a site that checks.
 
 With any website that has a check, on the laptop:
 

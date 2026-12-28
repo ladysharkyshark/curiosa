@@ -39,7 +39,12 @@ impl Fetch for Fake {
             }
             let body = if fine { "Ann" } else { "nobody" };
             let headers = vec![Header { name: "X-Other".into(), value: "1".into() }];
-            Ok(Response { status: 200, headers, body: body.as_bytes().to_vec().into() })
+            Ok(Response {
+                status: 200,
+                headers,
+                body: body.as_bytes().to_vec().into(),
+                ..Response::default()
+            })
         })
     }
 }

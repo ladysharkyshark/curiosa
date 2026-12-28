@@ -57,7 +57,10 @@ fun VideoPage(curiosa: Curiosa, video: OpenVideo, page: WatchView, onOpen: (Page
                 .navigationBarsPadding(),
             rememberLazyListState(),
         ) {
-            item("about") { About(video, page, onOpen) }
+            // Without a title there is nothing to say yet, or the video says what the problem is.
+            if (page.title.isNotEmpty()) item("about") { About(video, page, onOpen) }
+            // The site answers with the address and all the rest at once.
+            if (page.url == null) return@LazyColumn
             item("tabs") {
                 SecondaryTabRow(
                     tab,

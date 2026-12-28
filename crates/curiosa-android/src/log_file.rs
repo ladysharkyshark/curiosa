@@ -60,6 +60,15 @@ pub fn log_line(level: Level, words: String) {
     log::log!(target: "curiosa_app", level, "{words}");
 }
 
+/// Writes what a video server answered. Of the address, only what doesn't identify anyone.
+#[uniffi::export]
+pub fn log_stream(url: String, answer: String) {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let kind = path.rsplit_once('.').map_or("", |(_, kind)| kind);
+    let kind = if (1..=4).contains(&kind.len()) { kind } else { "no" };
+    log::debug!(target: "curiosa_app", "{} ({kind} file): {answer}", curiosa_core::masked_url(&url));
+}
+
 /// The whole log, the oldest line first.
 #[uniffi::export]
 pub fn log_text() -> String {

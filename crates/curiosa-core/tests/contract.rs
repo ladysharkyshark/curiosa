@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use curiosa_core::types::{
-    ChosenFilter, CreatorItem, Error, Features, HomeSection, Link, Query, RequestError,
+    Block, ChosenFilter, CreatorItem, Error, Features, HomeSection, Link, Query, RequestError,
     SettingKind, Sort, VideoItem, VideoPage,
 };
 use curiosa_core::{
@@ -41,6 +41,8 @@ enum Mood {
     RefusesAfter(usize),
     /// Every page has only this.
     Says(&'static str),
+    /// The same, with the status of a refusal.
+    Refuses(&'static str),
     /// Pages end after so many thousandths.
     Cut(usize),
     /// Every digit is a long row of them.
@@ -90,6 +92,7 @@ impl Fetch for Saved {
             (Mood::Status(status), _) => (status, String::new()),
             (Mood::RefusesAfter(count), _) if before >= count => (403, String::new()),
             (Mood::Says(text), _) => (200, text.into()),
+            (Mood::Refuses(text), _) => (403, text.into()),
             (_, None) => (found, String::new()),
             (Mood::Fine | Mood::RefusesAfter(_), Some(page)) => (200, page.into()),
             (Mood::Cut(part), Some(page)) => {
@@ -685,6 +688,18 @@ async fn says_when_the_site_does_not_work() {
                 assert!(missing, "{name}: {result:?}");
             }
         }
+    }
+}
+
+/// The page with the check can also come as an error.
+#[tokio::test]
+async fn recognises_a_check_in_a_refusal() {
+    for site in sites().await.iter().filter(|site| site.plugin.info().id == "pornhub") {
+        site.set(Mood::Refuses(r#"<body onload="go()"></body>"#));
+        let video = site.plugin.video(site.video.0.clone()).await;
+        let is_check = matches!(video, Err(CallError::Site(Error::Blocked(Block::Challenge))));
+        assert!(is_check, "{video:?}");
+        site.set(Mood::Fine);
     }
 }
 

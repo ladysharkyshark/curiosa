@@ -75,7 +75,7 @@ impl Slow {
                     return Err(RequestError::Network("no loads left".into()));
                 }
                 *last = Some(Instant::now());
-                let Response { status, headers, body } = self.browser.fetch(request).await?;
+                let Response { status, headers, body, .. } = self.browser.fetch(request).await?;
                 println!("  (loaded a page: {status})");
                 if status >= 400 {
                     self.refused.store(true, Relaxed);
@@ -86,7 +86,7 @@ impl Slow {
             }
         };
         let Saved { status, headers, body } = answer;
-        Ok(Response { status, headers, body: body.into() })
+        Ok(Response { status, headers, body: body.into(), ..Response::default() })
     }
 
     /// Repeats a call until all of its pages are there.

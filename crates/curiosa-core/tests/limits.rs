@@ -54,6 +54,7 @@ impl Fetch for Fake {
                     status: 200,
                     headers: vec![header("Set-Cookie", "secret=1"), header("X-Other", "1")],
                     body: b"x".to_vec().into(),
+                    ..Response::default()
                 },
             })
         })

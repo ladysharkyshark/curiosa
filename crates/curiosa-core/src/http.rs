@@ -1,7 +1,7 @@
 use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
@@ -14,6 +14,8 @@ use wreq_util::{Platform, Profile};
 
 use crate::firefox::firefox;
 use crate::hosts::Hosts;
+use crate::masked::masked_url;
+use crate::trace;
 use crate::types::{Header, Method, RequestError};
 
 /// The longest page or picture.
@@ -89,9 +91,10 @@ pub struct Cookies {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Engine {
     /// Chromium, and what is made from it.
-    #[default]
     Chromium,
-    /// Firefox, and what is made from it.
+    /// Firefox, and what is made from it. Also without a login, because this one was compared with the
+    /// real browser and has its newest version.
+    #[default]
     Firefox,
 }
 
@@ -220,6 +223,8 @@ pub struct Response {
     pub headers: Vec<Header>,
     /// The body, decompressed.
     pub body: Body,
+    /// For the log: how it came, without anything secret. Can be empty.
+    pub about: String,
 }
 
 impl Response {
@@ -294,6 +299,7 @@ impl Browser {
             builder
                 .redirect(Policy::none())
                 .https_only(true)
+                .dns_resolver(trace::Lookup)
                 .connect_timeout(Duration::from_secs(10))
                 .read_timeout(Duration::from_secs(15))
                 .build()
@@ -321,6 +327,9 @@ impl Browser {
         if let Some(authorization) = authorization {
             builder = builder.header(wreq::header::AUTHORIZATION, authorization);
         }
+        let sent = request.cookies.jar.matches(request.url.as_str());
+        let sent: Vec<_> = sent.map(|cookie| cookie.name().to_owned()).collect();
+        let engine = request.cookies.engine;
         builder = builder.cookie_provider(request.cookies.jar);
         for header in &request.headers {
             builder = builder.header(&header.name, &header.value);
@@ -328,7 +337,9 @@ impl Browser {
         if !request.body.is_empty() {
             builder = builder.body(request.body);
         }
+        let start = Instant::now();
         let response = builder.send().await.map_err(network)?;
+        let about = trace::describe(&response, engine, &sent, start.elapsed());
 
         let header = |(name, value): (&wreq::header::HeaderName, &wreq::header::HeaderValue)| {
             let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
@@ -337,7 +348,7 @@ impl Browser {
         let status = response.status().as_u16();
         let headers = response.headers().iter().map(header).collect();
         let pieces = response.bytes_stream().map(|piece| piece.map_err(network));
-        Ok(Response { status, headers, body: Body(Box::pin(pieces)) })
+        Ok(Response { status, headers, body: Body(Box::pin(pieces)), about })
     }
 }
 
@@ -396,13 +407,23 @@ pub async fn send(
     if let Some(header) = request.headers.iter().find(|header| is_ours(&header.name)) {
         return Err(RequestError::NotAllowed(format!("the header {}", header.name)));
     }
+    let mut about = String::new();
     for _ in 0..=MAX_REDIRECTS {
         let mut response = fetch.fetch(request.clone()).await?;
+        if !response.about.is_empty() {
+            let set = response.headers.iter().filter(|h| h.name.eq_ignore_ascii_case("set-cookie"));
+            let set: Vec<_> = set.filter_map(|h| h.value.split('=').next()).collect();
+            about += &format!("{}, got {}", response.about, trace::names(&set));
+        }
         let location = response.header("location");
         let (301 | 302 | 303 | 307 | 308, Some(location)) = (response.status, location) else {
             response.headers.retain(|h| !h.name.eq_ignore_ascii_case("set-cookie"));
+            response.about = about;
             return Ok((request.url, response));
         };
+        if !about.is_empty() {
+            about += &format!(", {} to {}; ", response.status, masked_url(location));
+        }
         let url = request.url.join(location);
         let url = url.map_err(|_| RequestError::NotAllowed(location.into()))?;
         request.url = hosts.check(url.as_str())?;
@@ -436,6 +457,13 @@ mod tests {
             cookies.jar.matches(url).map(|cookie| cookie.name().to_owned()).collect();
         names.sort();
         names
+    }
+
+    /// Chrome's profile is old and was never compared, and sites refuse old browsers.
+    #[test]
+    fn looks_like_firefox_without_a_login() {
+        assert_eq!(Cookies::default().engine(), Engine::Firefox);
+        assert_eq!(Cookies::with_token("https://a.test", "1").engine(), Engine::Firefox);
     }
 
     #[test]
