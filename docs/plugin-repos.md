@@ -146,6 +146,7 @@ command with their own `.wasm` files. Its guide is in the documentation of `curi
   happen without a change to the plugin itself: after an update of Rust or a library, or when only a
   comment in `curiosa-plugin` changed, because the files contain line numbers. Then it needs a new version
   too, or stays out: name only the other `.wasm` files.
+- A new plugin interface changes every plugin's file, so raise the version of all of them in that commit.
 - Our key is `~/.minisign/curiosa-plugins.key`, apart from other keys of the owner. We use the new kind
   of key, because a key can't be replaced later.
 

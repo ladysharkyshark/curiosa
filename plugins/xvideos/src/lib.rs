@@ -47,7 +47,7 @@ impl Plugin for XVideos {
         Info {
             id: "xvideos".into(),
             name: "XVideos".into(),
-            version: 1,
+            version: 2,
             site_hosts: vec!["www.xvideos.com".into()],
             // Which of its servers has a video changes.
             media_hosts: vec!["*.xvideos-cdn.com".into()],

@@ -23,7 +23,7 @@ impl Plugin for Lewdex {
         Info {
             id: "lewdex".into(),
             name: "Lewdex".into(),
-            version: 2,
+            version: 3,
             // Only the server from the settings.
             site_hosts: vec![],
             media_hosts: vec![],
