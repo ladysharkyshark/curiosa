@@ -12,13 +12,14 @@ crate-type = ["lib", "cdylib"]
 
 [features]
 # Sites that don't exist instead of the real ones, for tests.
-made-up = ["dep:minisign"]
+made-up = ["dep:curiosa-made-up", "dep:minisign"]
 
 [lints]
 workspace = true
 
 [dependencies]
 curiosa-core = { path = "../curiosa-core" }
+curiosa-made-up = { path = "../curiosa-made-up", optional = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-concatenated"] }
 log = { version = "0.4", features = ["std"] }
@@ -32,4 +33,5 @@ url = "2"
 wasmtime = { version = "52.0.1", default-features = false, features = ["cache"] }
 
 [dev-dependencies]
+curiosa-made-up = { path = "../curiosa-made-up" }
 tempfile = "3"

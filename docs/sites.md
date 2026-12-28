@@ -6,7 +6,7 @@ on it. The roadmap has more, under steps 2, 3 and 6.
 ## Testing with the real sites
 
 Prefer saved pages, made-up sites and the log. The owner asked not to spend time on repeating problems on
-the real sites. Someone who reports a problem can send the log, which the [README](../README.md) explains.
+the real sites. Someone who reports a problem can send the log, which [using.md](using.md) explains.
 
 If a real request is needed:
 

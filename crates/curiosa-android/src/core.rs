@@ -425,7 +425,7 @@ mod tests {
         let error = picture("nowhere", "1").await.unwrap_err();
         assert!(matches!(&error, Problem::Site { kind: ProblemKind::Connection, .. }), "{error}");
         assert!(core.thumbnail("alpha".into(), "unknown".into()).await.is_err());
-        assert!(picture("alpha", "1").await.unwrap().starts_with(b"BM"));
+        assert!(picture("alpha", "1").await.unwrap().starts_with(&[0xff, 0xd8]));
     }
 
     #[tokio::test]

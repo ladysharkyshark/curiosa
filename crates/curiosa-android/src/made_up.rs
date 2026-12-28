@@ -1,4 +1,5 @@
-//! Sites that don't exist, for tests. Their videos are in the assets of the app, see `android/videos.sh`.
+//! Sites that don't exist, for tests and screenshots. Their videos are in the assets of the app, see
+//! `android/videos.sh`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,6 +12,7 @@ use curiosa_core::types::{
     Short, ShortPage, ShortsSource, Sort, Stream, Video, VideoItem, VideoPage,
 };
 use curiosa_core::{Answer, CallError, Cookies, Response, SettingValue, SettingValues, Site};
+use curiosa_made_up::{COMMENTS, NICHES, SHORTS, VIDEOS};
 use url::Url;
 
 const PAGE: usize = 12;
@@ -19,16 +21,7 @@ const PAGES: usize = 3;
 const LENGTH: u32 = 20;
 const SHORT_LENGTH: u32 = 5;
 /// The page of a creator says so too.
-const VIDEOS: u32 = (PAGE * PAGES) as u32;
-
-const TITLES: [&str; 6] = [
-    "Slow morning, window light",
-    "The long way home",
-    "Two of them and one very small sofa",
-    "Late checkout",
-    "After the wedding, before the train",
-    "Somebody teaches the tango, and it takes longer than anyone in the room expected",
-];
+const UPLOADED: u32 = (PAGE * PAGES) as u32;
 
 static STOPPED: AtomicUsize = AtomicUsize::new(0);
 
@@ -154,22 +147,46 @@ impl MadeUp {
 
 /// A video. `words` say where it was found.
 pub fn item(site: &str, words: &str, number: usize) -> VideoItem {
+    let is_short = words.starts_with("short");
+    let (picture, video) = if is_short {
+        let number = number % SHORTS.len();
+        (format!("short-{number}"), SHORTS[number])
+    } else {
+        // Beta starts in the middle, so that the sites don't look the same.
+        let number = (number + if site == "alpha" { 0 } else { PAGE }) % VIDEOS.len();
+        (number.to_string(), VIDEOS[number])
+    };
+    let duration = match number {
+        _ if is_short => SHORT_LENGTH,
+        // The one that the tests watch, so this is true.
+        0 => LENGTH,
+        _ => 312 + number as u32 * 7919 % 1801,
+    };
     VideoItem {
         id: format!("{}-{number}", words.replace([' ', '-'], "_")),
-        title: TITLES[number % TITLES.len()].into(),
-        thumbnail: Some(format!("https://{site}.test/{number}")),
+        title: video.title.into(),
+        thumbnail: Some(format!("https://{site}.test/{picture}")),
         preview: (site == "alpha").then(|| "asset:///videos/h264-480/index.m3u8".into()),
         animation: None,
         watched: None,
-        duration: Some(if words.starts_with("short") { SHORT_LENGTH } else { LENGTH }),
+        duration: Some(duration),
         height: Some(1080),
         views: Some(1234 * (number as u64 + 1)),
         rating: Some(94),
         uploaded: None,
-        creator: Some(ann(site)),
+        creator: Some(if number == 0 || is_short {
+            ann(site)
+        } else {
+            uploader(site, video.creator)
+        }),
         // The site says so at every second one of these.
         ai: words == "robots" && number.is_multiple_of(2),
     }
+}
+
+/// Everybody who isn't Ann or Bea.
+fn uploader(site: &str, name: &str) -> CreatorItem {
+    creator(site, &name.to_lowercase().replace(|c: char| !c.is_ascii_alphabetic(), "_"), name)
 }
 
 fn ann(site: &str) -> CreatorItem {
@@ -178,7 +195,8 @@ fn ann(site: &str) -> CreatorItem {
 }
 
 fn creator(site: &str, id: &str, name: &str) -> CreatorItem {
-    let avatar = Some(format!("https://{site}.test/7"));
+    let picture = VIDEOS.iter().position(|video| video.creator == name).unwrap_or(7);
+    let avatar = Some(format!("https://{site}.test/{picture}"));
     CreatorItem { id: id.into(), name: name.into(), avatar, ai: false }
 }
 
@@ -191,9 +209,6 @@ impl Drop for Slow {
         log::info!("made-up: a call was stopped");
     }
 }
-
-const NICHES: [&str; 5] =
-    ["Lighthouses", "Tide pools", "Slow trains", "Night markets", "Paper birds"];
 
 fn niche(name: &str) -> Niche {
     Niche {
@@ -291,7 +306,7 @@ impl Site for MadeUp {
             // Here it works.
             _ if words == "adaptive" => vec![stream("av1-1080", Quality::Adaptive)],
             // Can only be downloaded.
-            _ if words.starts_with("short") => vec![stream("short", Quality::Height(854))],
+            _ if words.starts_with("short") => vec![stream("short", Quality::Height(1280))],
             _ if words == "slow" => vec![stream("slow", Quality::Height(480))],
             // And here none does.
             2 => [
@@ -308,15 +323,15 @@ impl Site for MadeUp {
                 stream("h264-480", Quality::Height(480)),
             ],
         };
+        let item = item(site, words, number);
         self.after(Ok(Video {
-            item: item(site, words, number),
             url: format!("https://{site}.test/video/{id}"),
             description: Some("What the uploader wrote, in a sentence or two.".into()),
             liked: Some(false),
             view_ticket: None,
-            performers: vec![ann(site), creator(site, "bea", "Bea")],
+            performers: item.creator.iter().cloned().chain([creator(site, "bea", "Bea")]).collect(),
             tags: ["window", "morning", "slow", "one more tag"].map(Into::into).into(),
-            related: (100..108).map(|number| item(site, "related", number)).collect(),
+            related: (100..108).map(|number| self::item(site, "related", number)).collect(),
             niches: if site == "alpha" {
                 NICHES[..2].iter().map(|name| niche(name)).collect()
             } else {
@@ -326,6 +341,7 @@ impl Site for MadeUp {
                 1 if !words.starts_with("short") => Err(Error::PremiumRequired),
                 _ => Ok(Media { streams, subtitles: vec![] }),
             },
+            item,
         }))
     }
 
@@ -333,9 +349,13 @@ impl Site for MadeUp {
         let site = self.id();
         self.after(Ok(Creator {
             url: format!("https://{site}.test/creator/{id}"),
-            item: if id == "bea" { creator(site, "bea", "Bea") } else { ann(site) },
+            item: match VIDEOS.iter().map(|v| uploader(site, v.creator)).find(|it| it.id == id) {
+                Some(uploader) => uploader,
+                None if id == "bea" => creator(site, "bea", "Bea"),
+                None => ann(site),
+            },
             description: Some("What they say about themselves.".into()),
-            videos: Some(VIDEOS),
+            videos: Some(UPLOADED),
             subscribers: Some(212_345),
         }))
     }
@@ -413,19 +433,19 @@ impl Site for MadeUp {
 
     fn comments(&self, _: String, cursor: Option<String>) -> Answer<'_, CommentPage> {
         let page = cursor.as_deref().unwrap_or("first");
-        let comment = |id: &str, parent: Option<&str>, text: &str| Comment {
-            id: format!("{page} {id}"),
-            parent: parent.map(|parent| format!("{page} {parent}")),
-            author: format!("reader_{}", id.replace('.', "_")),
-            text: text.into(),
-            posted: Some(1_700_000_000),
-            likes: Some(12),
-        };
-        let items = vec![
-            comment("1", None, "The light in this one. Somebody knew what they were doing."),
-            comment("1.1", Some("1"), "And it took them all morning."),
-            comment("2", None, "Which sofa is that?"),
-        ];
+        let mut items: Vec<Comment> = vec![];
+        for (number, (author, text)) in COMMENTS.into_iter().enumerate() {
+            let reply = text.strip_prefix("> ");
+            let parent = reply.and(items.last()).map(|comment| comment.id.clone());
+            items.push(Comment {
+                id: format!("{page} {number}"),
+                parent,
+                author: author.into(),
+                text: reply.unwrap_or(text).into(),
+                posted: Some(1_700_000_000),
+                likes: Some(212 / (number as i32 + 1)),
+            });
+        }
         let next = cursor.is_none().then(|| "second".into());
         self.after(Ok(CommentPage { items, next }))
     }
@@ -465,55 +485,22 @@ impl Site for MadeUp {
     }
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
-        let number = match url.rsplit('/').next() {
-            Some("slow") => {
+        let video = match url.rsplit('/').next().unwrap_or_default() {
+            "slow" => {
                 return Box::pin(async {
                     let _slow = Slow;
                     std::future::pending().await
                 });
             }
-            Some("panic") => return Box::pin(async { panic!("on purpose") }),
-            Some(number) => number.parse::<usize>().ok(),
-            None => None,
+            "panic" => return Box::pin(async { panic!("on purpose") }),
+            name => match name.strip_prefix("short-") {
+                Some(number) => number.parse().ok().and_then(|number: usize| SHORTS.get(number)),
+                None => name.parse().ok().and_then(|number: usize| VIDEOS.get(number)),
+            },
         };
-        let shift = if self.id() == "alpha" { 0 } else { 3 };
-        let picture = number.map(|number| picture(number + shift));
+        let picture = video.map(|video| video.picture.to_vec());
         self.after(picture.ok_or(RequestError::Status(404)))
     }
-}
-
-/// From the sketches: a colour in the upper left corner, and one in the lower right.
-const COLOURS: [([u8; 3], [u8; 3]); 6] = [
-    ([232, 160, 122], [58, 24, 40]),
-    ([226, 124, 104], [92, 36, 74]),
-    ([140, 176, 200], [96, 70, 96]),
-    ([228, 180, 150], [150, 70, 80]),
-    ([104, 124, 188], [120, 64, 84]),
-    ([224, 180, 96], [110, 48, 40]),
-];
-
-/// A small picture with a soft transition, as a BMP file, because that needs no library.
-fn picture(number: usize) -> Vec<u8> {
-    const WIDTH: u32 = 64;
-    const HEIGHT: u32 = 36;
-    const HEAD: u32 = 54;
-    let (from, to) = COLOURS[number % COLOURS.len()];
-    let mut file = b"BM".to_vec();
-    let size = WIDTH * HEIGHT * 3;
-    for number in [HEAD + size, 0, HEAD, 40, WIDTH, HEIGHT, 24 << 16 | 1, 0, size, 0, 0, 0, 0] {
-        file.extend(number.to_le_bytes());
-    }
-    // The lowest line comes first, and blue comes before green and red.
-    for y in (0..HEIGHT).rev() {
-        for x in 0..WIDTH {
-            let part = (x * HEIGHT + y * WIDTH * 2) * 255 / (3 * WIDTH * HEIGHT);
-            for channel in [2, 1, 0] {
-                let mixed = u32::from(from[channel]) * (255 - part) + u32::from(to[channel]) * part;
-                file.push((mixed / 255) as u8);
-            }
-        }
-    }
-    file
 }
 
 #[cfg(test)]

@@ -41,6 +41,17 @@
   looked fine. Changes to what is visible need a check of a screenshot, or a person who looks.
 - Zero-copy and hardware decoding can only be tested on a computer with a GPU.
 
+## Screenshots
+
+The pictures in the README are in `docs/screenshots`. Take them again after changes to what they show:
+
+- Linux: `cargo run -p curiosa --example screenshots`. It needs no screen, and shows made-up sites.
+- Android: `android/test.sh`, and then copy from `android/app/build/screenshots`: `small`, `video` and
+  `next-short` are `android-home`, `android-video` and `android-shorts`, as JPEG files.
+
+Never use real sites for them. The flowers come from
+[`curiosa-made-up`](../crates/curiosa-made-up/README.md).
+
 ## Android
 
 The app is in `android`. Its tools come from the flake, so nothing has to be installed, not even Android

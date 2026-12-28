@@ -46,6 +46,7 @@ work on them.
 | `curiosa` | The Linux app | |
 | `curiosa-android` | What the Android app in `android` gets from the core, through UniFFI | Compose, anything else of Android |
 | `uniffi-bindgen` | Only a tool: generates the Kotlin side of it | |
+| `curiosa-made-up` | Pictures and words of videos that don't exist, for screenshots and tests | |
 | `curiosa-publish` | A command that signs plugins and puts them into a plugin repo | The app |
 | `plugins/*` | One per site, compiled to WASM | Everything but `curiosa-plugin` |
 

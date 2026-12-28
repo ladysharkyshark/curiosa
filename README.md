@@ -1,86 +1,71 @@
 # Curiosa
 
-An app for Linux that browses, plays and downloads porn from several sites in one place. Early days:
-so far it searches PornHub, xHamster and XVideos together, plays and downloads videos, has a page for shorts
-from PornHub and RedGIFs with niches to follow, and keeps your history, subscriptions and playlists on
-your computer. It can use your accounts there to show your favorites
-and who you follow, and tell the sites what you watch and like if you want that. [The roadmap](ROADMAP.md) explains the plan, and
-[the issues](https://github.com/ladysharkyshark/curiosa/issues) are what is left to do.
+An app for Linux and Android that browses, plays, and downloads porn from several sites in one place. It's free
+software, with no ads, no tracking, and no servers of its own.
 
-## Trying it
+![The start page, with popular videos from two sites](docs/screenshots/home.jpg)
 
-You need [Nix](https://nixos.org) with flakes, and Wayland. The first start takes some minutes,
-because everything is compiled.
+<sup>Real videos don't belong in a public repository. So the sites in these pictures are made up, and everyone
+in them is a flower.</sup>
 
-```sh
-# In a clone of this repository:
-nix run
-nix run . -- some words  # starts with a search
-```
+## What it does
 
-| Key | |
+- **Every site at once.** One search asks all of them. The start page has what they recommend, what is popular,
+  and what is new.
+- **Your library stays with you.** History, subscriptions, playlists, and downloads are kept on your device, and
+  work the same for every site. Everything but the downloaded files can be exported.
+- **A real player.** No browser and no web page. On Linux, video stays on the graphics card all the way to the
+  screen. It goes on in the corner while you look for the next one.
+- **Shorts**, from several sites in one feed, and from the niches that you follow.
+- **Your accounts, if you want.** Log in to see your favorites and who you follow. Telling a site what you watch,
+  like, or follow is off until you turn it on.
+- **Private.** It can lock itself, go incognito, and hide videos that were made with AI.
+- **More sites through plugins.** They run in a sandbox, and can only reach the addresses that Curiosa shows
+  you before you install them.
+
+| | |
 |---|---|
-| Space, or a click on the video | Play or pause |
-| Left, right | Go back or forward 10 seconds |
-| Up, down, M | Volume, mute |
-| Up, down in Shorts | Previous or next one, as with the mouse wheel |
-| F, or a double click | Fullscreen |
-| Escape | Leave fullscreen, or go back |
-| / | Search |
-| R | Load a list again |
-| Tab, Enter | Go to the next button in the settings, and press it |
-| ? | Show all keys |
+| ![A video with its comments](docs/screenshots/video.jpg) | ![Search results, while a video plays in the corner](docs/screenshots/search.jpg) |
 
-Pasting the address of a video into the search opens it.
+The Android app can do the same:
 
-Curiosa remembers what the sites answered for up to an hour, so that it doesn't ask them for the same
-again. So a list can be a little old. R, or the button next to the search, loads a new one.
+| | | |
+|---|---|---|
+| ![The start page on a phone, with a video that goes on below it](docs/screenshots/android-home.jpg) | ![A video on a phone](docs/screenshots/android-video.jpg) | ![A short on a phone](docs/screenshots/android-shorts.jpg) |
 
-## More sites
+## Sites
 
-Every site is a plugin. To add one that someone else made, open the settings, paste the address of their
-Git repository below "Where plugins come from", and press "Add". What it has is then under "Add a site".
-Before Curiosa installs something, it shows where the plugin may connect to, and the key of its author.
-Updates install by themselves once a day, and only if they are signed with the same key. If one wants to
-connect to new addresses, it waits until you press "Update".
+| | Search | Shorts | Login |
+|---|---|---|---|
+| PornHub | Yes | Yes | Yes |
+| xHamster | Yes | | Yes |
+| XVideos | Yes | | [Not yet](https://github.com/ladysharkyshark/curiosa/issues/48) |
+| RedGIFs | | Yes | Yes |
+| Lewdex, for videos on your own server | Yes | | Needed |
 
-"Settings" next to a site opens its own page. There you log in, change what the plugin lets you change,
-and go back to its previous version or remove it. Some sites run on many servers, and need the address of
-yours there first.
+Someone else's plugin can add another one. [How that works](docs/using.md#more-sites).
 
-Only add repositories of people you trust: if you log in to a site, its plugin's servers get that login.
-The format of a repository is in [docs/plugin-repos.md](docs/plugin-repos.md).
+## Install
 
-Your own plugins go into `~/.local/share/curiosa/plugins`, as `.wasm` files. They need no signature.
+Curiosa is young. There is no release yet, and some things haven't been tried much.
 
-## When something doesn't work
-
-The log says what Curiosa asks the sites and what they answer:
+**Linux:** you need a PC with Wayland, and [Nix](https://nixos.org/download/) with
+[flakes](https://wiki.nixos.org/wiki/Flakes). This downloads, builds, and starts it, which takes a while
+the first time:
 
 ```sh
-RUST_LOG=curiosa=debug nix run 2> curiosa.log
-RUST_LOG=curiosa_plugin::pornhub=debug nix run  # only one site, by the ID of its plugin
+nix run github:ladysharkyshark/curiosa
 ```
 
-```
-DEBUG curiosa_plugin::pornhub] #7 subscriptions with a login
-DEBUG curiosa_plugin::pornhub] #7.1 GET www.pornhub.com/users/*/channel_subscriptions: 403, 1 kB, 0.31 s
-DEBUG curiosa_plugin::pornhub] #7 subscriptions: failed: RequestError::Status(403), 0.35 s
-```
+**Android:** you need Android 17, and have to [build it yourself](docs/building.md#android) for now.
 
-`#7` is one call of the plugin, and `#7.1` its first request. A second line about `#7.1` says how it was
-sent: the version of HTTP, which browser Curiosa looked like, whether the connection was new, how long the
-site took, and the names of the cookies. After a refusal, a third line describes the page that came instead.
-On Android, the log is under "Settings", and also has what someone opened and what the video servers
-answered.
+[Using Curiosa](docs/using.md) has the keys, how to add sites, and what to do when something doesn't work.
 
-If a plugin can't read something on a
-page, it says how that part is built. Names, titles, cookies and whole addresses are left out, but
-look through a log before you share it: some classes on a page can say what section or country it is.
+## Contributing
 
-## Working on it
-
-[AGENTS.md](AGENTS.md) says how to take an issue and what to check before a push. It is for people too.
+What is left to do is in [the issues](https://github.com/ladysharkyshark/curiosa/issues), and
+[the roadmap](ROADMAP.md) explains the plan and how everything is built. [AGENTS.md](AGENTS.md) says how to take
+an issue and what to check before a push. It is for people too.
 
 ```sh
 nix develop
@@ -101,9 +86,14 @@ cargo run --release -p curiosa-video --example player -- video.mp4  # or a URL
 
 It prints where the decoded frames are. `DmaBuf` means that they stay on the GPU.
 
-## Tests
+### Tests
 
 ```sh
 cargo test      # opens its windows in a compositor without a screen
 ./test-asan.sh  # the same, but also finds memory that is used after it was freed
 ```
+
+## License
+
+[Apache 2.0](LICENSE). The flowers are photos of the Smithsonian Gardens, under CC0.
+[Which ones](crates/curiosa-made-up/README.md).

@@ -244,7 +244,7 @@ mod tests {
 
         let search = core.find_niches(changes.listener());
         let all = changes.wait(|| Some(search.read()).filter(|view| !view.rows.is_empty()));
-        search.search("  slow ".into());
+        search.search("  night ".into());
         let found = changes.wait(|| Some(search.read()).filter(|view| !view.rows.is_empty()));
         assert!(found.rows.len() < all.rows.len());
         let [niche] = &found.rows[..] else { panic!("{:?}", found.rows) };

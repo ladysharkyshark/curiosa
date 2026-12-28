@@ -293,7 +293,7 @@ mod tests {
         let rows = core.playlists();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1].name, "For Sunday");
-        assert_eq!(rows[1].facts, "3 videos, 1 min");
+        assert_eq!(rows[1].facts, "3 videos, 1 h 9 min");
         assert_eq!(rows[1].first.as_ref().unwrap().id, "a-3");
 
         let page = core.playlist(id);

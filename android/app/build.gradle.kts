@@ -205,6 +205,9 @@ abstract class MakeVideos : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val script: RegularFileProperty
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val pictures: DirectoryProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
     @get:Inject abstract val execOps: ExecOperations
 
@@ -219,7 +222,10 @@ androidComponents {
     beforeVariants(selector().withBuildType("debug")) { it.enable = false }
 
     val root = rootProject.layout.projectDirectory
-    val makeVideos = tasks.register<MakeVideos>("makeVideos") { script = root.file("videos.sh") }
+    val makeVideos = tasks.register<MakeVideos>("makeVideos") {
+        script = root.file("videos.sh")
+        pictures = root.dir("../crates/curiosa-made-up/pictures")
+    }
     val buildHostCore = tasks.register<BuildHostCore>("buildHostCore") { workspace = root.dir("..") }
     tasks.withType<Test>().configureEach {
         dependsOn(buildHostCore)

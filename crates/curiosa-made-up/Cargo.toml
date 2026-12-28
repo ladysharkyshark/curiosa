@@ -1,0 +1,11 @@
+[package]
+name = "curiosa-made-up"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Pictures and words of videos that don't exist, for the screenshots and tests of the apps"
+license = "Apache-2.0 AND CC0-1.0"
+publish = false
+
+[lints]
+workspace = true

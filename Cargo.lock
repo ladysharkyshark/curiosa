@@ -1387,6 +1387,7 @@ version = "0.0.0"
 dependencies = [
  "argon2",
  "curiosa-core",
+ "curiosa-made-up",
  "curiosa-video",
  "env_logger",
  "fastrand",
@@ -1408,6 +1409,7 @@ name = "curiosa-android"
 version = "0.0.0"
 dependencies = [
  "curiosa-core",
+ "curiosa-made-up",
  "futures-util",
  "jiff",
  "log",
@@ -1451,6 +1453,10 @@ dependencies = [
  "wreq",
  "wreq-util",
 ]
+
+[[package]]
+name = "curiosa-made-up"
+version = "0.0.0"
 
 [[package]]
 name = "curiosa-plugin"

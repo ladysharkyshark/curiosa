@@ -8,7 +8,8 @@ the others. So whatever the next one has to know belongs here, in `docs`, or in 
 
 | | |
 |---|---|
-| [README.md](README.md) | How to run the app, read its log and build it |
+| [README.md](README.md) | What the app does, how to get it, and how to build it |
+| [docs/using.md](docs/using.md) | Its keys, adding sites, and reading its log |
 | [ROADMAP.md](ROADMAP.md) | The plan, the architecture, and what was found out on the way |
 | [Issues](https://github.com/ladysharkyshark/curiosa/issues) | Everything that is left to do |
 | [docs/decisions.md](docs/decisions.md) | What the owner decided. Don't reopen these without a reason |

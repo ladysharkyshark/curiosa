@@ -267,11 +267,11 @@ class AppTest {
         find(By.textStartsWith("Follow some niches."))
         screenshot("invitation-to-niches")
         // Only Alpha has them, and it isn't always the first one.
-        if (!device.wait(Until.hasObject(By.text("Lighthouses")), 3_000)) {
+        if (!device.wait(Until.hasObject(By.text("Slippers")), 3_000)) {
             val (width, height) = device.displayWidth to device.displayHeight
             device.swipe(width / 3, height * 2 / 3, width / 3, height / 4, 15)
         }
-        press("Lighthouses")
+        press("Slippers")
         find(By.text("Niches of this short"))
         // The first one in the list.
         press("Follow")
@@ -286,13 +286,13 @@ class AppTest {
         // The tab still slides in, and the button would be missed.
         Thread.sleep(1_000)
         press("Find niches")
-        find(By.text("Paper birds"))
+        find(By.text("Greenhouse"))
         screenshot("find-niches")
         find(By.desc("Search niches")).click()
-        device.executeShellCommand("input text slow")
+        device.executeShellCommand("input text night")
         device.pressEnter()
-        assertTrue(device.wait(Until.gone(By.text("Paper birds")), 5_000))
-        press("Slow trains")
+        assertTrue(device.wait(Until.gone(By.text("Greenhouse")), 5_000))
+        press("Night bloomers")
         find(By.text("What belongs in it, in a sentence."))
         press("Follow")
         find(By.text("Following"))

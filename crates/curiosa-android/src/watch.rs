@@ -887,7 +887,7 @@ mod tests {
         let changes = Changes::default();
         let (watch, view) = open(&core, "a-3", &changes);
         assert_eq!(view.state, State::Ready);
-        assert_eq!(view.creator.unwrap().name, "Ann of Alpha");
+        assert_eq!(view.creator.unwrap().name, "Rose Madder");
         assert_eq!(view.people.len(), 1);
         assert_eq!(view.related.len(), 8);
         let qualities: Vec<_> = view.qualities.iter().map(|choice| choice.name.as_str()).collect();
@@ -1000,14 +1000,14 @@ mod tests {
         watch.more_comments();
         let loaded = || Some(watch.comments()).filter(|view| !view.end.starts_with("Loading"));
         let first = changes.wait(loaded);
-        assert_eq!(first.threads.len(), 2);
+        assert_eq!(first.threads.len(), 4);
         assert_eq!(first.threads[0].toggle.as_deref(), Some("Show 1 reply"));
         assert!(first.threads[0].replies.is_empty());
         watch.toggle_replies(first.threads[0].id.clone());
         assert_eq!(watch.comments().threads[0].replies.len(), 1);
         watch.more_comments();
         let second = changes.wait(loaded);
-        assert_eq!((second.threads.len(), second.more), (4, None));
+        assert_eq!((second.threads.len(), second.more), (8, None));
     }
 
     #[test]
