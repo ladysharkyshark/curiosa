@@ -25,6 +25,8 @@ pub enum Question {
     CreatorVideos(String),
     /// The ID of the video.
     Comments(String),
+    /// How many videos the site has.
+    Size,
 }
 
 impl Question {
@@ -36,7 +38,7 @@ impl Question {
             Self::Search(_) | Self::CreatorVideos(_) => 60 * MINUTE,
             // These are few requests, and people expect to see what they or others just did.
             Self::Favourites | Self::Comments(_) => 10 * MINUTE,
-            Self::Creator(_) => 24 * 60 * MINUTE,
+            Self::Creator(_) | Self::Size => 24 * 60 * MINUTE,
         }
     }
 }

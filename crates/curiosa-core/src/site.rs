@@ -125,6 +125,11 @@ pub trait Site: Send + Sync {
         unsupported(cursor)
     }
 
+    /// About how many videos the site has.
+    fn library_size(&self) -> Answer<'_, u64> {
+        unsupported(())
+    }
+
     /// Tells the site how far someone watched a video, in seconds.
     fn report_watched(
         &self,
@@ -243,6 +248,10 @@ impl Site for Plugin {
 
     fn ai_videos(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
         Box::pin(self.ai_videos(cursor))
+    }
+
+    fn library_size(&self) -> Answer<'_, u64> {
+        Box::pin(self.library_size())
     }
 
     fn report_watched(

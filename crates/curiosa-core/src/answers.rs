@@ -54,6 +54,13 @@ impl Keep for Creator {
     }
 }
 
+/// The number of videos on a site.
+impl Keep for u64 {
+    fn to_keep(&self, _: Option<&str>) -> Option<Self> {
+        Some(*self)
+    }
+}
+
 /// Whether an address contains an IP address, which can be the user's. Such addresses are common for
 /// streams, and previews are short streams.
 fn has_ip(url: &str) -> bool {

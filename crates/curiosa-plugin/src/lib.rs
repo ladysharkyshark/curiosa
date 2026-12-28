@@ -229,6 +229,13 @@ pub trait Plugin {
         unsupported(cursor)
     }
 
+    /// About how many videos the site has. Larger sites get more places in lists with several sites. Only the
+    /// number of digits matters much, so a fixed number is fine. Don't load a page of a public site only for
+    /// this. Without it, the app assumes a million.
+    fn library_size() -> impl Future<Output = Result<u64>> {
+        unsupported(())
+    }
+
     /// Tells the site how far they watched a video, in seconds. The app calls it while it plays and at
     /// the end, if they turned that on.
     fn report_watched(
@@ -390,6 +397,11 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
     async fn ai_videos(cursor: Option<String>) -> Result<VideoPage> {
         start::<P>();
         P::ai_videos(cursor).await
+    }
+
+    async fn library_size() -> Result<u64> {
+        start::<P>();
+        P::library_size().await
     }
 
     async fn report_watched(video: String, position: u32, duration: Option<u32>) -> Result<()> {

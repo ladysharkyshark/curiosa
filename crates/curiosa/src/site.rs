@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use curiosa_core::types::{Features, SettingKind, SettingOption};
-use curiosa_core::{Core, PluginSetting, SettingError, SettingValue};
+use curiosa_core::{Core, PluginSetting, SettingError, SettingValue, Share};
 use iced::widget::{column, container, pick_list, row, space, text, text_input};
 use iced::{Center, Fill, padding};
 
@@ -23,6 +23,8 @@ pub enum Message {
     Type(String, String, String),
     /// Uses what someone typed.
     Save(String, String),
+    /// How many places the site gets in lists.
+    Share(String, Share),
     /// Whether to tell the site what someone watches.
     SendWatched(String, bool),
     /// Whether to tell the site what someone likes.
@@ -62,6 +64,13 @@ impl Options {
                         false
                     }
                 }
+            }
+            Message::Share(site, share) => {
+                watch::log_problem(core.library().change_settings(|settings| match share {
+                    Share::Normal => drop(settings.shares.remove(&site)),
+                    share => drop(settings.shares.insert(site, share)),
+                }));
+                true
             }
             Message::SendWatched(site, on) => {
                 watch::log_problem(core.library().change_settings(|settings| {
@@ -176,6 +185,33 @@ impl fmt::Display for Choice {
     }
 }
 
+/// How many places a site gets, for the list to pick from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Places(Share);
+
+impl fmt::Display for Places {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
+            Share::Less => "Less",
+            Share::Normal => "Normal",
+            Share::More => "More",
+        })
+    }
+}
+
+fn places<'a>(core: &Core, id: &str, name: &str) -> Element<'a> {
+    let now = core.library().settings().shares.get(id).copied().unwrap_or_default();
+    let site = id.to_owned();
+    let options = [Share::Less, Share::Normal, Share::More].map(Places);
+    let list = pick_list(options, Some(Places(now)), move |share| {
+        message(Message::Share(site.clone(), share.0))
+    });
+    let list = list.font(look::BOLD).padding([10, 14]);
+    let list = list.style(look::choices).menu_style(look::menu);
+    let details = "In lists with other sites. Normal depends on how many videos the site has";
+    setting(format!("Videos from {name}"), details, list)
+}
+
 type Field<'a> = iced::widget::TextInput<'a, crate::Message, iced::Theme, curiosa_video::Renderer>;
 
 /// A field for a line of text, to be put in a [`boxed`].
@@ -202,10 +238,10 @@ pub fn view<'a>(
     let name = core.site_name(id);
     let title = look::heading(name.clone(), 26.0);
     let settings = core.plugin_settings(id);
-    let settings = (!settings.is_empty()).then(|| {
-        let settings = settings.into_iter().map(|setting| options.setting(core, id, setting));
-        column![look::heading("Settings", 22.0), column(settings)].spacing(4)
-    });
+    let settings = settings.into_iter().map(|setting| options.setting(core, id, setting));
+    let places = core.site(id).map(|_| places(core, id, &name));
+    let settings =
+        column![look::heading("Settings", 22.0), column(settings).push(places)].spacing(4);
     let account = core.site(id).map(|site| {
         let features = site.info().features;
         let on = core.library().settings();

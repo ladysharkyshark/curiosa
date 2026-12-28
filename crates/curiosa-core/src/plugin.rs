@@ -501,6 +501,12 @@ impl Plugin {
         Ok(page)
     }
 
+    /// About how many videos the site has.
+    pub async fn library_size(&self) -> Result<u64, CallError> {
+        self.needs(Features::LIBRARY_SIZE)?;
+        call!(self, call_library_size)
+    }
+
     /// Tells the site how far someone watched a video, in seconds.
     pub async fn report_watched(
         &self,

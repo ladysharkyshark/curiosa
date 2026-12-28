@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::checks::Paces;
 use crate::download::Downloads;
@@ -17,6 +17,9 @@ use crate::{
     Answer, Browser, CallError, Cookies, Library, LibraryError, PluginError, Search, Setup, Site,
     SiteCreator, SiteVideo, stream,
 };
+
+/// A list doesn't wait longer than this only to be mixed better.
+const MAX_SIZE_WAIT: Duration = Duration::from_secs(3);
 
 /// Everything that the apps for Linux and Android share: the sites, and the [`Library`]. Cheap to
 /// clone.
@@ -141,20 +144,70 @@ impl Core {
     ///
     /// For a while, this returns what the site answered before, like everything here except
     /// [`video`](Self::video) and the calls about accounts. [`ask_again`](Self::ask_again) ends that.
+    ///
+    /// If it isn't known yet how many videos the site has, this also asks for that, because a [`Feed`]
+    /// needs it to mix the sites.
     pub fn page(&self, what: &What, request: PageRequest) -> Answer<'static, VideoPage> {
         let PageRequest { site, cursor } = request;
+        let size = match what {
+            What::Home(_) | What::Search(_) => self.size(&site),
+            What::Favourites | What::Creator { .. } => None,
+        };
+        let page = self.page_only(what, &site, cursor);
+        let Some((plugin, size)) = size else { return page };
+        let library = self.library().clone();
+        Box::pin(async move {
+            let size = tokio::time::timeout(MAX_SIZE_WAIT, size);
+            let (page, size) = tokio::join!(page, size);
+            let size = match size {
+                Ok(Ok(size)) => Some(size),
+                Ok(Err(error)) => {
+                    log::info!("{site}: doesn't say how many videos it has: {error}");
+                    None
+                }
+                Err(_) => {
+                    log::info!("{site}: takes too long to say how many videos it has");
+                    None
+                }
+            };
+            // If nothing works right now, it can be asked again with the next page.
+            if size.is_some() || page.is_ok() {
+                library.set_size(&site, plugin, size);
+            }
+            page
+        })
+    }
+
+    /// Asks how many videos a site has, if it can say that and wasn't asked yet. Also returns which plugin
+    /// is asked.
+    fn size(&self, id: &str) -> Option<(u64, Answer<'static, u64>)> {
+        let site = self.site(id)?;
+        let has = site.info().features.contains(Features::LIBRARY_SIZE);
+        let plugin = site.build();
+        (has && !self.library().asked_for_size(id, plugin)).then(|| {
+            let ask = || self.ask(id, |site| async move { site.library_size().await });
+            (plugin, self.kept(id, Question::Size, None, ask))
+        })
+    }
+
+    fn page_only(
+        &self,
+        what: &What,
+        site: &str,
+        cursor: Option<String>,
+    ) -> Answer<'static, VideoPage> {
         match what {
             What::Home(section) => {
                 let section = *section;
-                self.kept(&site, Question::Home(section), cursor.clone(), || {
-                    self.call(&site, |site| async move { site.home(section, cursor).await })
+                self.kept(site, Question::Home(section), cursor.clone(), || {
+                    self.call(site, |site| async move { site.home(section, cursor).await })
                 })
             }
-            What::Search(search) => self.search(&site, search, cursor),
-            What::Favourites => self.kept(&site, Question::Favourites, cursor.clone(), || {
-                self.call_logged_in(&site, |site| async move { site.favourites(cursor).await })
+            What::Search(search) => self.search(site, search, cursor),
+            What::Favourites => self.kept(site, Question::Favourites, cursor.clone(), || {
+                self.call_logged_in(site, |site| async move { site.favourites(cursor).await })
             }),
-            What::Creator { id, .. } => self.creator_videos(&site, id.clone(), cursor),
+            What::Creator { id, .. } => self.creator_videos(site, id.clone(), cursor),
         }
     }
 

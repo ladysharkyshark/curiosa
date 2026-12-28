@@ -11,6 +11,9 @@ in the table at the top of the [roadmap](../ROADMAP.md).
   section at once. A choice between women and men was considered, and isn't wanted for now.
 - If a site only offers its safe-for-work catalogue, the app shows an error instead of those videos.
 - What a site's search can't filter is said above the results.
+- Sites don't take equal turns in lists, because small ones would be overrepresented. Larger sites get
+  more places, toned down so that small ones don't disappear. Each site has "Less", "Normal" or "More" in
+  its settings on top of that. The sections inside a site are still mixed evenly.
 
 **Accounts**
 
@@ -79,6 +82,10 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 Nobody objected to these, but the owner didn't pick them either. They can change if there is a reason.
 
 - History has one entry per video, and the last time counts.
+- A site's share in lists is the logarithm of its number of videos: 5,000 videos beside 4 and 6 million get
+  a bit more than half as many places as each of the others. "Less" halves the share, and "More" doubles
+  it. Searches use the same shares, not the number of results. Favourites ignore the size, because it says
+  nothing about how much someone saved there. A site that doesn't say its size counts as one million.
 - Incognito refuses to add anything, but allows deleting. It is off at every start. Downloads are
   refused while it is on.
 - Marks for AI: what someone says about a video counts most, then what the site says about the video, then

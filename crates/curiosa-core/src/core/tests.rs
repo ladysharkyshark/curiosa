@@ -539,3 +539,69 @@ async fn a_page_is_never_older_than_the_last_check() {
     assert_eq!(page.items, [item("1")]);
     assert!(site.asked().is_empty());
 }
+
+/// A site that knows how many videos it has.
+struct Counted(Fake);
+
+impl Site for Arc<Counted> {
+    fn info(&self) -> &Info {
+        self.0.info()
+    }
+
+    fn home(&self, _: HomeSection, _: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(async {
+            if *self.0.fails.lock().unwrap() {
+                return Err(CallError::TimedOut);
+            }
+            Ok(VideoPage { items: vec![item("1")], next: None })
+        })
+    }
+
+    /// Never answers if there are no videos.
+    fn library_size(&self) -> Answer<'_, u64> {
+        Box::pin(async {
+            self.0.asked.lock().unwrap().push(("size".into(), Instant::now()));
+            if *self.0.fails.lock().unwrap() {
+                return Err(CallError::TimedOut);
+            }
+            let size = self.0.videos.lock().unwrap().len();
+            if size == 0 { std::future::pending().await } else { Ok(size as u64) }
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn asks_once_how_many_videos_a_site_has() {
+    let info = Info { features: Features::RECOMMENDED | Features::LIBRARY_SIZE, ..fake_info() };
+    let site = Arc::new(Counted(fake(info)));
+    let library = Library::in_memory().unwrap();
+    let start = || Core::with_sites(vec![Arc::new(site.clone())], library.clone());
+    let core = start();
+    let what = What::Home(HomeSection::Recommended);
+    let request = || PageRequest { site: "fake".into(), cursor: None };
+
+    // Without network, it says nothing about the site.
+    *site.0.fails.lock().unwrap() = true;
+    assert!(core.page(&what, request()).await.is_err());
+    assert!(!library.asked_for_size("fake", 1));
+    *site.0.fails.lock().unwrap() = false;
+    site.0.videos.lock().unwrap().extend([item("1"), item("2")]);
+    core.page(&what, request()).await.unwrap();
+    assert_eq!((library.size("fake"), site.0.asked().len()), (Some(2), 2));
+    core.page(&what, request()).await.unwrap();
+    assert!(site.0.asked().is_empty());
+
+    // It is in the library after a restart.
+    library.set_size("fake", 0, None);
+    start().page(&what, request()).await.unwrap();
+    assert_eq!((library.size("fake"), site.0.asked().len()), (Some(2), 0));
+
+    // The list doesn't wait for it for long, and not again.
+    library.ask_again(None, &Question::Size).unwrap();
+    library.set_size("fake", 0, None);
+    site.0.videos.lock().unwrap().clear();
+    for asked in [1, 0] {
+        core.page(&what, request()).await.unwrap();
+        assert_eq!((library.size("fake"), site.0.asked().len()), (None, asked));
+    }
+}

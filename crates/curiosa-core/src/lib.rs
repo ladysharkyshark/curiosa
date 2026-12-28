@@ -64,7 +64,7 @@ pub use feed::{Feed, FeedState, PageRequest, What};
 pub use http::{Body, Browser, Cookie, Cookies, Engine, Fetch, Request, Response};
 pub use library::{
     Cursor, Download, DownloadId, DownloadState, HidingList, Imported, Library, LibraryError,
-    Login, NewVideo, Page, Playlist, PlaylistId, PlaylistVideo, Progress, Seen, Settings,
+    Login, NewVideo, Page, Playlist, PlaylistId, PlaylistVideo, Progress, Seen, Settings, Share,
     Subscription, Watched,
 };
 pub use masked::masked_url;

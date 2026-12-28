@@ -13,6 +13,7 @@ mod subscriptions;
 mod transfer;
 mod watched_there;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -28,7 +29,7 @@ pub use logins::Login;
 pub(crate) use logins::Secret;
 pub use playlists::{Playlist, PlaylistId, PlaylistVideo};
 pub use plugins::{FileRow, InstalledRow, RepoRow};
-pub use settings::Settings;
+pub use settings::{Settings, Share};
 pub use subscriptions::{NewVideo, Subscription};
 pub use transfer::Imported;
 
@@ -65,6 +66,8 @@ struct State {
     db: Connection,
     incognito: bool,
     settings: Settings,
+    /// How many videos sites have, and which plugin said so. Not in the database.
+    sizes: HashMap<String, (u64, Option<u64>)>,
     /// Milliseconds since 1970. The tests have a clock of their own.
     clock: Box<dyn Fn() -> i64 + Send>,
 }
@@ -154,7 +157,8 @@ impl Library {
 
         let settings = settings::load(&db)?;
         let clock = Box::new(clock);
-        Ok(Self(Arc::new(Mutex::new(State { db, incognito: false, settings, clock }))))
+        let sizes = HashMap::new();
+        Ok(Self(Arc::new(Mutex::new(State { db, incognito: false, settings, sizes, clock }))))
     }
 
     /// While this is on, nothing new is kept: watching leaves no trace, and adding something fails
@@ -242,6 +246,21 @@ impl Library {
         let state = self.lock();
         let mut query = state.db.prepare_cached(sql)?;
         Ok(query.query_row([site, id], |row| row.get(0)).optional()?)
+    }
+
+    /// About how many videos a site has, if it is known.
+    pub(crate) fn size(&self, site: &str) -> Option<u64> {
+        self.lock().sizes.get(site)?.1
+    }
+
+    /// Whether this [`build`](crate::Site::build) of a plugin said how many videos the site has, or failed
+    /// to, since the app started.
+    pub(crate) fn asked_for_size(&self, site: &str, plugin: u64) -> bool {
+        self.lock().sizes.get(site).is_some_and(|(build, _)| *build == plugin)
+    }
+
+    pub(crate) fn set_size(&self, site: &str, plugin: u64, size: Option<u64>) {
+        self.lock().sizes.insert(site.into(), (plugin, size));
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

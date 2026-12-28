@@ -8,6 +8,21 @@ use super::{Library, Result};
 use crate::SettingValues;
 use crate::types::HomeSection;
 
+/// How many places a site gets in lists with several sites.
+///
+/// Larger sites get more places from the start, but only slowly more: one with 10 million videos gets about
+/// twice as many as one with 5000.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Share {
+    /// Half as many as usual.
+    Less,
+    /// As many as fit to its size.
+    #[default]
+    Normal,
+    /// Twice as many as usual.
+    More,
+}
+
 /// What someone chose, and what stays the same from one start to the next.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -32,6 +47,8 @@ pub struct Settings {
     pub home: HomeSection,
     /// The IDs of sites that are turned off.
     pub sites_off: Vec<String>,
+    /// How many places sites get in lists, by their ID. [`Share::Normal`] for all others.
+    pub shares: BTreeMap<String, Share>,
     /// What someone changed in the settings of plugins, by the ID of the site. Use
     /// [`Core::change_plugin_setting`](crate::Core::change_plugin_setting), which checks the values.
     pub plugins: BTreeMap<String, SettingValues>,
@@ -58,6 +75,7 @@ impl Default for Settings {
             downloads_at_once: 2,
             home: HomeSection::Recommended,
             sites_off: vec![],
+            shares: BTreeMap::new(),
             plugins: BTreeMap::new(),
             send_watched: vec![],
             send_favourites: vec![],
@@ -90,6 +108,7 @@ impl Library {
         let mut state = self.lock();
         let forget = |settings: &mut Settings| {
             settings.plugins.remove(site);
+            settings.shares.remove(site);
             settings.send_watched.retain(|other| other != site);
             settings.send_favourites.retain(|other| other != site);
         };

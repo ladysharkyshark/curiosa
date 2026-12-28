@@ -45,7 +45,8 @@ impl Plugin for XHamster {
                 | Features::FAVOURITES
                 | Features::SUBSCRIPTIONS
                 | Features::WATCH_HISTORY
-                | Features::AI_VIDEOS,
+                | Features::AI_VIDEOS
+                | Features::LIBRARY_SIZE,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -84,6 +85,11 @@ impl Plugin for XHamster {
             format!("{SITE}{section}{list}{page}")
         })
         .await
+    }
+
+    /// A rough guess, because the site publishes no number.
+    async fn library_size() -> Result<u64> {
+        Ok(6_000_000)
     }
 
     async fn search(query: Query, cursor: Option<String>) -> Result<VideoPage> {

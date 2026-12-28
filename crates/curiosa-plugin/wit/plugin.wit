@@ -3,7 +3,7 @@
 ///
 /// Every change here needs a new minor version, because plugins that are already compiled can stop
 /// working. See "Format" in `docs/plugin-repos.md`. There is no promise of stability yet.
-package curiosa:plugin@0.4.0;
+package curiosa:plugin@0.5.0;
 
 /// Everything that both sides talk about.
 interface types {
@@ -54,6 +54,8 @@ interface types {
         report-watched, set-favourite,
         /// The site has a list of videos that were made with AI, which `ai-videos` reads.
         ai-videos,
+        /// `library-size` works.
+        library-size,
     }
 
     /// An option of the plugin. The app shows it, and the core only takes values that fit.
@@ -339,6 +341,10 @@ interface site {
     /// list says so in `ai`. The app reads the first pages now and then, and hides these videos
     /// wherever they are.
     ai-videos: async func(cursor: option<string>) -> result<video-page, error>;
+    /// About how many videos the site has. Larger sites get more places in lists with several sites. Only
+    /// the number of digits matters much, so a fixed number is fine. Don't load a page of a public site
+    /// only for this.
+    library-size: async func() -> result<u64, error>;
     /// Tells the site how far they watched a video, in seconds. Called while it plays, and at the end.
     report-watched: async func(
         video: string, position: u32, duration: option<u32>

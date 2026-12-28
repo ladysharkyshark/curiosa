@@ -40,7 +40,8 @@ impl Plugin for PornHub {
                 | Features::ACCOUNT
                 | Features::FAVOURITES
                 | Features::SUBSCRIPTIONS
-                | Features::NEW_VIDEOS,
+                | Features::NEW_VIDEOS
+                | Features::LIBRARY_SIZE,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -92,6 +93,11 @@ impl Plugin for PornHub {
         let list =
             |section| list(format!("{SITE}{section}/video?{sort}page={page}"), "#videoCategory");
         both(list(""), list("/gay"), page).await
+    }
+
+    /// What was left in December 2020, when it removed most of them. Wikipedia has the number.
+    async fn library_size() -> Result<u64> {
+        Ok(4_000_000)
     }
 
     async fn search(query: Query, cursor: Option<String>) -> Result<VideoPage> {

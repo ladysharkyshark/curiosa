@@ -43,7 +43,8 @@ impl Plugin for Lewdex {
                 | Features::NEEDS_ACCOUNT
                 | Features::MEDIA_LOGIN
                 | Features::REPORT_WATCHED
-                | Features::SET_FAVOURITE,
+                | Features::SET_FAVOURITE
+                | Features::LIBRARY_SIZE,
             sorts: vec![Sort::Relevance, Sort::Newest, Sort::Longest],
             filters: vec![],
         }
@@ -107,6 +108,11 @@ impl Plugin for Lewdex {
     /// What they like. The server sends all of them at once.
     async fn favourites(cursor: Option<String>) -> Result<VideoPage> {
         list(format!("liked?{}", after(cursor)?)).await
+    }
+
+    async fn library_size() -> Result<u64> {
+        let found = get(&format!("search?q=&kind=video{NEWEST}")).await?;
+        found["total"].as_u64().or_changed("no number of videos")
     }
 
     /// The server decides what counts as watched, and where to carry on.

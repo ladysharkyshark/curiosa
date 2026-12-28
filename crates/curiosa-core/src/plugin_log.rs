@@ -246,6 +246,13 @@ impl Summary for () {
     }
 }
 
+/// The size of a library.
+impl Summary for u64 {
+    fn summary(&self) -> String {
+        format!("about {self} videos on the site")
+    }
+}
+
 impl Summary for Account {
     fn summary(&self) -> String {
         "an account".into()
