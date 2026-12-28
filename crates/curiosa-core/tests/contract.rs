@@ -703,6 +703,26 @@ async fn stops_reading_ai_videos_at_a_refusal() {
     }
 }
 
+/// How many places the site gets in lists depends on it.
+#[tokio::test]
+async fn knows_how_many_videos_there_are() {
+    for site in sites().await.iter().filter(|site| site.has(Features::LIBRARY_SIZE)) {
+        assert!(site.plugin.library_size().await.unwrap() > 0);
+        let asked = site.requests();
+        assert!(asked.len() <= 1);
+        if asked.is_empty() {
+            continue;
+        }
+        let strange = ["", "{}", "null", "[[[", "🦀"].map(Mood::Says);
+        for mood in strange.into_iter().chain([Mood::Offline, Mood::Status(500), Mood::Cut(500)]) {
+            site.set(mood);
+            let error = site.plugin.library_size().await.unwrap_err();
+            assert!(!is_bug(&error), "{mood:?}: {error}");
+        }
+        site.set(Mood::Fine);
+    }
+}
+
 #[tokio::test]
 async fn never_crashes_on_strange_pages() {
     let strange = [Mood::HugeNumbers, Mood::Says("null"), Mood::Says("[[["), Mood::Says("🦀")];

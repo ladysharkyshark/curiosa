@@ -77,6 +77,12 @@ Android will call the same core, so it is shaped for that from the start:
   - Logging in or out, or removing a plugin, deletes everything of the site. A plugin whose file changed
     is asked again. Deleting the history deletes all of it.
   - It is at most 20 MB, and the oldest goes first.
+- `Feed` mixes the sites (`feed.rs`). Each gets places in regular distances, by the size of its library and
+  the setting `shares`. Videos without a place wait, and a site is only asked for its next page when they
+  soon run out. What someone has seen never moves.
+- A plugin says how many videos its site has with `library-size`. For PornHub and xHamster it is a rough
+  fixed number, because only the number of digits matters much. Lewdex counts, which is one more request a
+  day to someone's own server.
 - Videos that were made with AI are hidden in the core (`library/ai.rs`), so that all apps do the same. A
   `Feed` and the library's own lists leave them out and count them. The app only asks `Library::hides`
   for what isn't in a list. The answers of sites are kept with them, so the setting works at once.

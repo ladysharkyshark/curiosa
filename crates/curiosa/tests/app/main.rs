@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use build::build;
 use curiosa_core::types::HomeSection;
 use curiosa_core::{
-    Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, Plugins, SettingValue,
+    Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, Plugins, SettingValue, Share,
 };
 use weston::Weston;
 
@@ -61,7 +61,7 @@ fn main() {
     test.download(folder.path());
     test.change_settings();
     test.manage_plugins(folder.path());
-    test.use_account();
+    test.use_account(folder.path());
     test.set_up_site(folder.path());
     test.lock();
     test.tell_the_site(folder.path());
@@ -613,7 +613,7 @@ impl Test {
         self.wait_for(folder, "removed the repo", |now| now.repos.len() == 1);
     }
 
-    fn use_account(&mut self) {
+    fn use_account(&mut self, folder: &Path) {
         self.open(182, "playlists with the favourites");
         self.click(380, 180);
         // Only Alpha has an account.
@@ -622,6 +622,15 @@ impl Test {
         // The settings of Alpha.
         self.press(4);
         self.expect("account of a site", |_| true);
+        for (y, share) in [(373, Some(Share::More)), (332, None)] {
+            self.click(1200, 250);
+            self.expect("how many places it gets", |_| true);
+            self.click(1200, y);
+            self.wait_until("the site gets other places", || {
+                let core = runtime().block_on(fake::core(folder));
+                core.library().settings().shares.get("alpha").copied() == share
+            });
+        }
         // Copies the subscriptions.
         self.press(5);
         std::thread::sleep(Duration::from_secs(1));
