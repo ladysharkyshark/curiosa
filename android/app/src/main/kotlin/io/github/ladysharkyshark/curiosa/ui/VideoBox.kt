@@ -19,12 +19,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
@@ -292,35 +289,33 @@ private fun clock(milliseconds: Long): String {
 
 @Composable
 private fun Menu(video: OpenVideo, page: WatchView, playing: Playing, onClose: () -> Unit) {
-    ModalBottomSheet(onClose) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            MenuHeading("Quality")
-            for (quality in page.qualities) {
-                ChoiceLine(quality.name, quality.stream.toInt() == playing.stream) {
+    Sheet(onClose) {
+        MenuHeading("Quality")
+        for (quality in page.qualities) {
+            ChoiceLine(quality.name, quality.stream.toInt() == playing.stream) {
+                onClose()
+                video.choose(quality.stream)
+            }
+        }
+        if (playing.subtitles.isNotEmpty()) {
+            MenuHeading("Subtitles")
+            ChoiceLine("Off", playing.subtitles.none { it.isOn }) {
+                onClose()
+                video.setSubtitles(null)
+            }
+            for (choice in playing.subtitles) {
+                ChoiceLine(choice.name, choice.isOn) {
                     onClose()
-                    video.choose(quality.stream)
+                    video.setSubtitles(choice)
                 }
             }
-            if (playing.subtitles.isNotEmpty()) {
-                MenuHeading("Subtitles")
-                ChoiceLine("Off", playing.subtitles.none { it.isOn }) {
-                    onClose()
-                    video.setSubtitles(null)
-                }
-                for (choice in playing.subtitles) {
-                    ChoiceLine(choice.name, choice.isOn) {
-                        onClose()
-                        video.setSubtitles(choice)
-                    }
-                }
-            }
-            MenuHeading("Speed")
-            for (speed in SPEEDS) {
-                val name = if (speed == 1f) "Normal" else "${speed.toString().removeSuffix(".0")}×"
-                ChoiceLine(name, speed == playing.speed) {
-                    onClose()
-                    video.setSpeed(speed)
-                }
+        }
+        MenuHeading("Speed")
+        for (speed in SPEEDS) {
+            val name = if (speed == 1f) "Normal" else "${speed.toString().removeSuffix(".0")}×"
+            ChoiceLine(name, speed == playing.speed) {
+                onClose()
+                video.setSpeed(speed)
             }
         }
     }

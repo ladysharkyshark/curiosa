@@ -21,9 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -195,18 +193,16 @@ private fun Filters(filters: List<Filter>, onChoose: (Page.Search) -> Unit) {
         }
     }
     filters.find { it.name == open }?.let { filter ->
-        ModalBottomSheet({ open = null }) {
+        Sheet({ open = null }) {
             Text(
                 filter.name,
                 Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.titleLarge,
             )
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                filter.choices.forEachIndexed { place, choice ->
-                    ChoiceLine(choice.name, place.toUInt() == filter.chosen) {
-                        open = null
-                        onChoose(choice.search.page())
-                    }
+            filter.choices.forEachIndexed { place, choice ->
+                ChoiceLine(choice.name, place.toUInt() == filter.chosen) {
+                    open = null
+                    onChoose(choice.search.page())
                 }
             }
         }

@@ -86,6 +86,7 @@ class AppTest {
 
         search("blocked")
         find(By.textStartsWith("Ann of Alpha"))
+        find(By.textContains("verify your age"))
         screenshot("blocked")
         // The core of one site breaks, and the app goes on.
         search("panic")
@@ -106,6 +107,14 @@ class AppTest {
         screenshot("creator")
         press("Home")
         screenshot("small")
+
+        // A slow finger on the title brings it back, and never leaves it halfway.
+        val row = find(By.desc("Close")).visibleCenter.y
+        device.swipe(device.displayWidth / 2, row, device.displayWidth / 2, device.displayHeight / 4, 60)
+        find(By.text("Related"))
+        find(By.desc("Video"))
+        assertTrue("it hangs", device.wait(Until.gone(By.desc("Close")), 5_000))
+        device.pressBack()
 
         // Large again, and then on the whole screen.
         device.click(100, find(By.desc("Close")).visibleCenter.y)

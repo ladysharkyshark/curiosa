@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -169,6 +170,14 @@ fun VideoGrid(
     val reload = {
         isAsked = true
         list.reload()
+    }
+    // Someone at the top sees what is new there, such as a problem with a site. The list would stay where it
+    // was, and hide it.
+    val seen = remember(list) { arrayOf<ListPage?>(null) }
+    SideEffect {
+        val isAtTop = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+        if (seen[0] !== open && isAtTop) state.requestScrollToItem(0)
+        seen[0] = open
     }
     FollowScroll(list, open, state, if (head == null) 0 else 1)
     PullToRefreshBox(isRefreshing = isAsked, onRefresh = reload, Modifier.fillMaxSize()) {

@@ -48,6 +48,8 @@ done
 echo "The emulator is ready after $SECONDS s."
 adb logcat -G 16M
 
+# Android would explain the first time how to leave the full screen, above the app.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell rm -f '/data/local/tmp/curiosa-*'
 result=0
 gradle :test:connectedSampleAndroidTest -Pabi=x86_64 "$@" || result=$?

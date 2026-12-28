@@ -233,7 +233,8 @@ fun PlayerLayer(
             val onSmall = small.measure(Constraints.fixed(width - smallWidth.roundToInt(), smallHeight))
             layout(width, limits.maxHeight) {
                 if (!isAlone) onPage.place(0, offset + inset + videoHeight)
-                if (part > 0.5f) onSmall.place(smallWidth.roundToInt(), offset)
+                // Also behind the large video, because a finger that moves it up is still on it.
+                onSmall.place(smallWidth.roundToInt(), offset)
                 onVideo.place(0, offset + inset)
             }
         }

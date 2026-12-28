@@ -16,7 +16,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,7 +87,7 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
         }
     }
     if (choosesHeight) {
-        ModalBottomSheet({ choosesHeight = false }) {
+        Sheet({ choosesHeight = false }) {
             for (height in HEIGHTS) {
                 ChoiceLine(nameOf(height), height == settings.maxHeight) {
                     choosesHeight = false
