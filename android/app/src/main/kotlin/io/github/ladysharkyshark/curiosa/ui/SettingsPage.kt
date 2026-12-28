@@ -37,6 +37,8 @@ import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.Settings
+import io.github.ladysharkyshark.curiosa.core.Share
+import io.github.ladysharkyshark.curiosa.core.SiteSwitch
 import io.github.ladysharkyshark.curiosa.core.logText
 import io.github.ladysharkyshark.curiosa.shareFile
 import kotlinx.coroutines.Dispatchers
@@ -46,10 +48,18 @@ private val HEIGHTS: List<UInt?> = listOf(null, 2160u, 1440u, 1080u, 720u, 480u)
 
 private fun nameOf(height: UInt?) = if (height == null) "Automatic" else "Up to ${height}p"
 
+private fun nameOf(share: Share) =
+    when (share) {
+        Share.LESS -> "Less"
+        Share.NORMAL -> "Normal"
+        Share.MORE -> "More"
+    }
+
 @Composable
 fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit, onBack: () -> Unit) {
     var settings by remember { mutableStateOf(curiosa.core.settings()) }
     var choosesHeight by remember { mutableStateOf(false) }
+    var choosesShare by remember { mutableStateOf<SiteSwitch?>(null) }
     val change = { new: Settings ->
         settings = new
         curiosa.changeSettings(new)
@@ -80,9 +90,29 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
                     change(settings.copy(sites = sites))
                 }
             }
+            Heading("Mixed lists")
+            Muted(
+                "How many videos of each site are in lists with others. Normal depends on its size.",
+                Modifier.padding(horizontal = EDGE),
+            )
+            for (site in settings.sites.filter { it.on }) {
+                Line(site.name, nameOf(site.share)) { choosesShare = site }
+            }
             Heading("If something doesn't work")
             Line("Log", "What Curiosa did, without titles or addresses. You can share it.") {
                 onOpen(Page.Log)
+            }
+        }
+    }
+    choosesShare?.let { site ->
+        Sheet({ choosesShare = null }) {
+            for (share in Share.entries) {
+                ChoiceLine(nameOf(share), share == site.share) {
+                    choosesShare = null
+                    val sites =
+                        settings.sites.map { if (it.id == site.id) it.copy(share = share) else it }
+                    change(settings.copy(sites = sites))
+                }
             }
         }
     }

@@ -1,10 +1,10 @@
 //! A list of videos that goes on as someone scrolls: the start page, search results, or a creator.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection};
-use curiosa_core::{CallError, Feed, FeedState, PageRequest, SiteCreator, What, words};
+use curiosa_core::{CallError, Feed, FeedState, PageRequest, Share, SiteCreator, What, words};
 
 use crate::core::Core;
 use crate::known::{Known, Person, Rows, VideoRow};
@@ -115,6 +115,8 @@ struct ListState {
     /// What Kotlin has.
     sent: Vec<VideoRow>,
     creator: Option<About>,
+    /// How many places each site got when it started.
+    shares: BTreeMap<String, Share>,
 }
 
 struct About {
@@ -145,8 +147,14 @@ impl Core {
             }
             _ => None,
         };
-        let state =
-            ListState { feed, at_top: true, loading: HashMap::new(), sent: vec![], creator };
+        let state = ListState {
+            feed,
+            at_top: true,
+            loading: HashMap::new(),
+            sent: vec![],
+            creator,
+            shares: core.library().settings().shares,
+        };
         let list = Arc::new(Inner {
             core,
             known: self.known.clone(),
@@ -207,8 +215,12 @@ impl VideoList {
         {
             let mut state = self.0.state();
             let new = new_feed(&self.0.core, state.feed.what(), self.0.site.as_ref());
-            // Someone can have turned a site on or off.
-            if !new.sites().map(|(site, _)| site).eq(state.feed.sites().map(|(site, _)| site)) {
+            let shares = self.0.core.library().settings().shares;
+            // Someone can have turned a site on or off, or want more of it.
+            if shares != state.shares
+                || !new.sites().map(|(site, _)| site).eq(state.feed.sites().map(|(site, _)| site))
+            {
+                state.shares = shares;
                 state.start_again(new);
             }
             state.feed.refresh();
@@ -454,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn turning_a_site_off_starts_the_list_again() {
+    fn changing_a_site_starts_the_list_again() {
         let core = made_up::core();
         let changes = Changes::default();
         let list = core.list(ListKind::Popular, changes.listener());
@@ -467,6 +479,13 @@ mod tests {
         wait(&changes, &list, &mut rows);
         assert_eq!(rows.len(), 12);
         list.reload();
+        assert!(!list.read().loaded);
+        wait(&changes, &list, &mut rows);
+        let mut settings = core.settings();
+        settings.sites[0].share = crate::core::Share::More;
+        core.change_settings(settings.clone()).unwrap();
+        assert_eq!(core.settings(), settings);
+        list.refresh();
         assert!(!list.read().loaded);
     }
 

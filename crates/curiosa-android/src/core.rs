@@ -141,6 +141,29 @@ pub struct SiteSwitch {
     pub name: String,
     /// Whether it is in lists and searches.
     pub on: bool,
+    /// How many places it gets in lists with other sites.
+    pub share: Share,
+}
+
+/// How many places a site gets in lists with several sites.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Share {
+    /// Half as many as usual.
+    Less,
+    /// As many as fit to its size.
+    Normal,
+    /// Twice as many as usual.
+    More,
+}
+
+impl From<curiosa_core::Share> for Share {
+    fn from(share: curiosa_core::Share) -> Self {
+        match share {
+            curiosa_core::Share::Less => Self::Less,
+            curiosa_core::Share::Normal => Self::Normal,
+            curiosa_core::Share::More => Self::More,
+        }
+    }
 }
 
 /// What is at an address.
@@ -254,7 +277,8 @@ impl Core {
         let sites = sites.iter().map(|site| {
             let info = site.info();
             let on = !settings.sites_off.contains(&info.id);
-            SiteSwitch { id: info.id.clone(), name: info.name.clone(), on }
+            let share = settings.shares.get(&info.id).copied().unwrap_or_default().into();
+            SiteSwitch { id: info.id.clone(), name: info.name.clone(), on, share }
         });
         let mut sites: Vec<_> = sites.collect();
         sites.sort_by(|a, b| a.name.cmp(&b.name));
@@ -272,8 +296,13 @@ impl Core {
             now.hide_ai = settings.hide_ai;
             now.max_height = settings.max_height;
             now.history_paused = settings.history_paused;
-            for SiteSwitch { id, on, .. } in settings.sites {
+            for SiteSwitch { id, on, share, .. } in settings.sites {
                 now.sites_off.retain(|off| *off != id);
+                match share {
+                    Share::Less => now.shares.insert(id.clone(), curiosa_core::Share::Less),
+                    Share::Normal => now.shares.remove(&id),
+                    Share::More => now.shares.insert(id.clone(), curiosa_core::Share::More),
+                };
                 if !on {
                     now.sites_off.push(id);
                 }
