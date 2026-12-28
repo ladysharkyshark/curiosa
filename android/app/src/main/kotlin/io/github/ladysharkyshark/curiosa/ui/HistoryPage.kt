@@ -42,9 +42,14 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
     LaunchedEffect(changes) { history.refresh() }
     var words by rememberSaveable { mutableStateOf("") }
     var isAsking by rememberSaveable { mutableStateOf(false) }
+    val settings = remember(changes) { curiosa.core.settings() }
+    val pause = { paused: Boolean ->
+        curiosa.changeSettings(curiosa.core.settings().copy(historyPaused = paused))
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(labels.history, onBack) {
+            if (!settings.historyPaused) LinkButton(labels.pauseHistory) { pause(true) }
             if (page?.rows?.isNotEmpty() == true) LinkButton(labels.deleteAsk) { isAsking = true }
         }
         SearchField(
@@ -57,6 +62,9 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
             },
         )
         val open = page ?: return@Column
+        if (settings.historyPaused) {
+            Notice(labels.historyPaused, Modifier.padding(top = 8.dp), labels.continueHistory) { pause(false) }
+        }
         val state = rememberLazyListState()
         LaunchedEffect(state, open) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }

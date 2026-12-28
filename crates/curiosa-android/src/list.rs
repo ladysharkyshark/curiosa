@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection};
 use curiosa_core::{
@@ -57,6 +58,10 @@ pub struct ListView {
     pub loaded: bool,
     /// Whose videos they are.
     pub creator: Option<CreatorView>,
+    /// What to show instead of recommendations, if no site has any.
+    pub hint: Option<LoginHint>,
+    /// What someone can carry on with. Only above recommendations.
+    pub unfinished: Vec<Unfinished>,
 }
 
 /// A sentence in a list, and what someone can do about it.
@@ -78,6 +83,53 @@ pub enum NoteAction {
     },
     /// Call [`VideoList::show_ai`].
     ShowAi,
+    /// Open the page of the site.
+    LogIn {
+        /// The ID of the site.
+        site: String,
+    },
+}
+
+/// What to say if sites only recommend something to someone who is logged in, and nobody is.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LoginHint {
+    /// What is missing.
+    pub title: String,
+    /// Why.
+    pub words: String,
+    /// Where someone can log in.
+    pub sites: Vec<SiteButton>,
+}
+
+/// A button that opens the page of a site.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SiteButton {
+    /// The ID of the site.
+    pub id: String,
+    /// What the button says.
+    pub words: String,
+}
+
+/// A video that someone can carry on with.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Unfinished {
+    /// Which one.
+    pub video: VideoRow,
+    /// How much is left, in words.
+    pub left: Option<String>,
+    /// How far, from 0 to 1.
+    pub part: f32,
+}
+
+/// A list of the start page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum HomeTab {
+    /// For [`ListKind::Recommended`].
+    Recommended,
+    /// For [`ListKind::Popular`].
+    Popular,
+    /// For [`ListKind::Newest`].
+    Newest,
 }
 
 /// What is above the videos of a creator.
@@ -137,13 +189,16 @@ struct Basis {
     /// What someone set for the plugins.
     plugins: BTreeMap<String, SettingValues>,
     logins: Vec<Login>,
+    /// Then nobody is logged in.
+    incognito: bool,
 }
 
 impl Basis {
     fn of(core: &curiosa_core::Core) -> Self {
         let settings = core.library().settings();
         let logins = log_problem(core.library().logins()).unwrap_or_default();
-        Self { shares: settings.shares, plugins: settings.plugins, logins }
+        let incognito = core.library().incognito();
+        Self { shares: settings.shares, plugins: settings.plugins, logins, incognito }
     }
 }
 
@@ -155,6 +210,25 @@ struct About {
 
 #[uniffi::export]
 impl Core {
+    /// What the start page showed last.
+    pub fn home_tab(&self) -> HomeTab {
+        match self.core.library().settings().home {
+            HomeSection::Recommended => HomeTab::Recommended,
+            HomeSection::Popular => HomeTab::Popular,
+            HomeSection::Newest => HomeTab::Newest,
+        }
+    }
+
+    /// Remembers what the start page shows.
+    pub fn set_home_tab(&self, tab: HomeTab) -> Result<(), Problem> {
+        let section = match tab {
+            HomeTab::Recommended => HomeSection::Recommended,
+            HomeTab::Popular => HomeSection::Popular,
+            HomeTab::Newest => HomeSection::Newest,
+        };
+        Ok(self.core.library().change_settings(|settings| settings.home = section)?)
+    }
+
     /// Starts a list, and loads its first page.
     pub fn list(&self, kind: ListKind, listener: Arc<dyn Listener>) -> Arc<VideoList> {
         let core = self.core.clone();
@@ -195,6 +269,15 @@ impl Core {
         list.more();
         Arc::new(VideoList(list))
     }
+}
+
+const RECOMMENDED: What = What::Home(HomeSection::Recommended);
+/// How many videos to carry on with there are at most.
+const UNFINISHED: usize = 5;
+
+/// Whether a site only has this list for someone who is logged in.
+fn wants_login(feed: &Feed, error: &CallError) -> bool {
+    *feed.what() == RECOMMENDED && matches!(error, CallError::Site(Error::LoginRequired))
 }
 
 fn new_feed(core: &curiosa_core::Core, what: &What, site: Option<&String>) -> Feed {
@@ -404,21 +487,61 @@ impl Inner {
             waits: feed.waits(),
             loaded: !feed.sites().any(|(_, state)| matches!(state, FeedState::Loading)),
             creator: creator.as_ref().map(|about| self.creator(about)),
+            hint: self.only_with_login(feed).then(|| self.login_hint(feed)),
+            unfinished: if *feed.what() == RECOMMENDED { self.unfinished(&maker) } else { vec![] },
         }
+    }
+
+    /// Whether no site has recommendations without a login.
+    fn only_with_login(&self, feed: &Feed) -> bool {
+        feed.sites().next().is_some()
+            && feed.sites().all(|(_, state)| match state {
+                FeedState::Failed(error) => wants_login(feed, error),
+                _ => false,
+            })
+    }
+
+    fn login_hint(&self, feed: &Feed) -> LoginHint {
+        let words = l10n().no_recommendations();
+        let (title, words) = words::split(&words);
+        let sites = feed.sites().map(|(id, _)| SiteButton {
+            id: id.into(),
+            words: l10n().log_in_to(self.core.site_name(id)),
+        });
+        LoginHint { title: title.into(), words: words.into(), sites: sites.collect() }
+    }
+
+    /// The last videos that someone did not finish.
+    fn unfinished(&self, maker: &Rows) -> Vec<Unfinished> {
+        let videos = log_problem(self.core.library().unfinished(None));
+        let videos = videos.into_iter().flat_map(|page| page.rows);
+        let videos = videos.filter(|watched| !watched.gone).take(UNFINISHED);
+        let rows = videos.map(|watched| {
+            let video = Arc::new(watched.video);
+            self.known.add_from_library(&video);
+            let length = video.item.duration.map(|length| Duration::from_secs(length.into()));
+            let position = watched.progress.position;
+            let left = length.map(|length| words::length(length.saturating_sub(position)));
+            Unfinished {
+                video: maker.row(&video),
+                left: left.map(|left| l10n().time_left(left)),
+                part: words::watched(&video.item, &watched.progress).0,
+            }
+        });
+        rows.collect()
     }
 
     /// Problems with the `first` page of a site, or with later ones.
     fn failures(&self, feed: &Feed, first: bool) -> Vec<Note> {
-        let is_recommended = *feed.what() == What::Home(HomeSection::Recommended);
+        if first && self.only_with_login(feed) {
+            // It says so for all of them.
+            return vec![];
+        }
         let failed = feed.sites().filter_map(|(site, state)| match state {
             // Trying again doesn't help with that.
-            FeedState::Failed(error)
-                if first
-                    && is_recommended
-                    && matches!(**error, CallError::Site(Error::LoginRequired)) =>
-            {
+            FeedState::Failed(error) if first && wants_login(feed, error) => {
                 let words = words::recommends_with_login(&self.core.site_name(site));
-                Some(Note { words, action: None })
+                Some(Note { words, action: Some(NoteAction::LogIn { site: site.into() }) })
             }
             FeedState::Failed(error) if feed.failed_first(site) == first => Some(Note {
                 words: words::error(&self.core.site_name(site), error),
@@ -576,5 +699,51 @@ mod tests {
         let view = list.read();
         assert_eq!(view.above[0].words, l10n().hidden_ai_creator());
         assert!(view.creator.unwrap().ai);
+    }
+
+    #[test]
+    fn says_who_only_recommends_with_a_login() {
+        let core = made_up::core();
+        let page = core.site_page("gamma".into(), Changes::default().listener());
+        let words = "gamma.test".into();
+        page.change("server".into(), crate::SettingEntry::Words { words }).unwrap();
+        let changes = Changes::default();
+        let list = core.list(ListKind::Recommended, changes.listener());
+        let mut rows = vec![];
+        let view = wait(&changes, &list, &mut rows);
+        assert_eq!(view.above[0].action, Some(NoteAction::LogIn { site: "gamma".into() }));
+        assert!(view.hint.is_none() && rows.len() == 24);
+
+        let mut settings = core.settings();
+        for site in &mut settings.sites[..2] {
+            site.on = false;
+        }
+        core.change_settings(settings).unwrap();
+        list.refresh();
+        let view = wait(&changes, &list, &mut rows);
+        let hint = view.hint.unwrap();
+        assert_eq!(hint.title, "No recommendations yet.");
+        assert_eq!(hint.sites[0].words, "Log in to Gamma");
+        assert!(view.above.is_empty());
+    }
+
+    #[tokio::test]
+    async fn remembers_what_someone_did_not_finish() {
+        let core = made_up::core();
+        let item = made_up::item("alpha", "popular", 0);
+        let video = Arc::new(curiosa_core::SiteVideo { site: "alpha".into(), item });
+        // The library doesn't have the preview, but the site's list does.
+        core.known.add(&video);
+        core.core.library().open_video(&video).unwrap();
+        let (at, length) = (Duration::from_secs(10), Some(Duration::from_secs(20)));
+        core.core.library().watched_to("alpha", &video.item.id, at, length).unwrap();
+        let list = core.list(ListKind::Recommended, Changes::default().listener());
+        let unfinished = list.read().unfinished;
+        assert_eq!(unfinished[0].part, 0.5);
+        let preview = core.preview("alpha".into(), video.item.id.clone()).await.unwrap();
+        let Some(crate::Preview::Video { headers, .. }) = preview else { panic!("no video") };
+        assert_eq!(headers["Referer"], "https://alpha.test/");
+        core.set_home_tab(HomeTab::Newest).unwrap();
+        assert_eq!(core.home_tab(), HomeTab::Newest);
     }
 }

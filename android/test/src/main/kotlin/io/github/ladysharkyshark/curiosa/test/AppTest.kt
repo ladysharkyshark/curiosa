@@ -5,7 +5,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -31,10 +30,14 @@ class AppTest {
     @Before
     fun openApp() {
         device.executeShellCommand("pm clear $APP")
+        startApp()
+        find(By.text("Recommended"), 60)
+    }
+
+    private fun startApp() {
         val context = instrumentation.context
         val app = requireNotNull(context.packageManager.getLaunchIntentForPackage(APP))
         context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        find(By.text("Recommended"), 60)
     }
 
     private fun find(what: BySelector, seconds: Int = 15): UiObject2 {
@@ -51,7 +54,7 @@ class AppTest {
     /** Scrolls down until there is something with these words. */
     private fun scrollTo(words: String) {
         val (width, height) = device.displayWidth to device.displayHeight
-        for (step in 1..6) {
+        for (step in 1..10) {
             if (device.wait(Until.hasObject(By.textContains(words)), 2_000)) return
             device.swipe(width / 2, height * 2 / 3, width / 2, height / 3, 25)
         }
@@ -191,7 +194,7 @@ class AppTest {
         pressIcon("Close")
 
         press("Subscriptions")
-        find(By.textStartsWith("Ann of Alpha"))
+        find(By.text("Nothing new"))
         screenshot("subscriptions")
         press("1 creator")
         find(By.text("Kept on this phone. The sites don't know about them."))
@@ -219,6 +222,82 @@ class AppTest {
         press("Delete…")
         press("Delete the file")
         find(By.text("The page of every video has a button to download it."))
+    }
+
+    /** Bea has a new video each time that someone asks for her page. */
+    @Test
+    fun newVideos() {
+        search("https://beta.test/creator/bea")
+        press("Subscribe")
+        find(By.text("Subscribed"))
+        press("Subscriptions")
+        find(By.text("Nothing new"))
+        press("Home")
+        // Checks count in whole seconds.
+        Thread.sleep(2_000)
+        press("Subscriptions")
+        find(By.text("1 new"), 30)
+        screenshot("new")
+        press("Mark all as seen")
+        find(By.text("Nothing new"))
+    }
+
+    @Test
+    fun previewsAndIncognito() {
+        val card = find(By.textStartsWith("Ann of Alpha"))
+        val place = card.visibleCenter
+        device.swipe(place.x, place.y, place.x, place.y, 200)
+        screenshot("preview")
+        assertFalse("it opened the video", device.hasObject(By.text("Related")))
+
+        pressIcon("Settings")
+        scrollTo("Go incognito")
+        press("Go incognito")
+        find(By.text("You're incognito."))
+        device.pressBack()
+        screenshot("incognito")
+        watch()
+        Thread.sleep(12_000)
+        // Nothing can be kept.
+        assertFalse(device.hasObject(By.text("Add to playlist")))
+        device.pressBack()
+        press("Leave")
+        assertTrue(device.wait(Until.gone(By.text("You're incognito.")), 5_000))
+        assertFalse("the video is still there", device.hasObject(By.desc("Close")))
+        press("Library")
+        press("History")
+        find(By.text("Videos that you watch appear here."))
+    }
+
+    /** The emulator has no screen lock at first, so this gives it one for a moment. */
+    @Test
+    fun lock() {
+        try {
+            pressIcon("Settings")
+            scrollTo("Lock Curiosa")
+            press("Lock Curiosa")
+            find(By.textStartsWith("The phone has no screen lock."))
+            device.executeShellCommand("locksettings set-pin 1234")
+            press("Lock Curiosa")
+            enterPin()
+            // The setting is saved in the background.
+            Thread.sleep(1_000)
+            device.executeShellCommand("am force-stop $APP")
+            startApp()
+            enterPin()
+            find(By.text("Recommended"), 60)
+            screenshot("unlocked")
+        } finally {
+            device.executeShellCommand("locksettings clear --old 1234")
+        }
+    }
+
+    private fun enterPin() {
+        val field = By.pkg("com.android.systemui").clazz("android.widget.EditText")
+        find(field)
+        device.executeShellCommand("input text 1234")
+        device.pressEnter()
+        assertTrue("the PIN was wrong", device.wait(Until.gone(field), 10_000))
     }
 
     private fun type(words: String) {
@@ -289,7 +368,9 @@ class AppTest {
         pressIcon("Settings")
         find(By.text("Hide AI videos"))
         screenshot("settings")
-        device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
+        scrollTo("Everything Curiosa remembers")
+        screenshot("backup")
+        scrollTo("What Curiosa did")
         press("Log")
         find(By.desc("Share the log"))
         screenshot("log")

@@ -1,8 +1,10 @@
 package io.github.ladysharkyshark.curiosa.ui
 
+import android.widget.ImageView
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,10 +38,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -54,8 +61,16 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImage
 import io.github.ladysharkyshark.curiosa.Picture
+import io.github.ladysharkyshark.curiosa.PlayingPreview
+import io.github.ladysharkyshark.curiosa.Previews
 import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.Note
 import io.github.ladysharkyshark.curiosa.core.NoteAction
@@ -259,6 +274,7 @@ fun NoteView(note: Note, modifier: Modifier = Modifier, onAction: (NoteAction) -
         when (note.action) {
             is NoteAction.Retry -> labels.tryAgain
             NoteAction.ShowAi -> labels.showHidden
+            is NoteAction.LogIn -> labels.logIn
             null -> null
         }
     Notice(note.words, modifier, button) { note.action?.let(onAction) }
@@ -305,9 +321,23 @@ fun Thumbnail(video: VideoRow, modifier: Modifier = Modifier, isSmall: Boolean =
 
 /** A video in a list, as wide as its column. */
 @Composable
-fun VideoCard(video: VideoRow, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clickable(onClick = onClick).padding(bottom = 18.dp)) {
-        Thumbnail(video, Modifier.fillMaxWidth())
+fun VideoCard(video: VideoRow, previews: Previews, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val now by previews.now.collectAsStateWithLifecycle()
+    val preview = now?.takeIf { it.video.site == video.site && it.video.id == video.id }
+    DisposableEffect(video) { onDispose { previews.stop(video) } }
+    val press =
+        if (video.hasPreview)
+            Modifier.combinedClickable(
+                onLongClickLabel = labels.playPreview,
+                onLongClick = { previews.toggle(video) },
+                onClick = onClick,
+            )
+        else Modifier.clickable(onClick = onClick)
+    Column(modifier.then(press).padding(bottom = 18.dp)) {
+        Box {
+            Thumbnail(video, Modifier.fillMaxWidth())
+            preview?.let { PreviewPicture(it, Modifier.matchParentSize()) }
+        }
         Text(
             video.title,
             Modifier.padding(start = EDGE, top = 8.dp, end = EDGE),
@@ -316,6 +346,40 @@ fun VideoCard(video: VideoRow, modifier: Modifier = Modifier, onClick: () -> Uni
             style = MaterialTheme.typography.titleMedium,
         )
         Muted(video.facts, Modifier.padding(horizontal = EDGE), maxLines = 1)
+    }
+}
+
+@Composable
+private fun PreviewPicture(preview: PlayingPreview, modifier: Modifier) {
+    preview.player?.let { player ->
+        val size by produceState(player.videoSize, player) {
+            val listener =
+                object : Player.Listener {
+                    override fun onVideoSizeChanged(videoSize: VideoSize) {
+                        value = videoSize
+                    }
+                }
+            player.addListener(listener)
+            awaitDispose { player.removeListener(listener) }
+        }
+        // Until then, the picture of the video stays.
+        val shape = if (size.height == 0) null else size.width * size.pixelWidthHeightRatio / size.height
+        Box(modifier.clipToBounds().then(if (shape == null) Modifier else Modifier.background(Color.Black))) {
+            // A texture, because a list moves it, and cuts it off.
+            PlayerSurface(
+                player,
+                Modifier.align(Alignment.Center).aspectRatio(shape ?: (16f / 9)).alpha(if (shape == null) 0f else 1f),
+                SURFACE_TYPE_TEXTURE_VIEW,
+            )
+        }
+    }
+    preview.picture?.let { picture ->
+        AndroidView(
+            { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
+            modifier.clipToBounds(),
+        ) {
+            it.setImageDrawable(picture)
+        }
     }
 }
 

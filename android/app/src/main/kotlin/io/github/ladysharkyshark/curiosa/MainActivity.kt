@@ -48,6 +48,8 @@ class MainActivity : ComponentActivity() {
 
     private fun openVideo() = (app.start.value as? Start.Ready)?.curiosa?.player?.open?.value
 
+    private fun lock() = (app.start.value as? Start.Ready)?.curiosa?.lock
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -67,12 +69,19 @@ class MainActivity : ComponentActivity() {
     /** Also when the small window is closed, or the screen goes off. So nothing plays unseen. */
     override fun onStop() {
         openVideo()?.pause()
+        lock()?.leave()
         super.onStop()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!isInPictureInPictureMode) lock()?.comeBack()
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isSmallWindow.value = isInPictureInPictureMode
+        if (isInPictureInPictureMode) lock()?.leave() else lock()?.comeBack()
     }
 
     /** Android opens it by itself when someone leaves the app, but only while a video plays. */

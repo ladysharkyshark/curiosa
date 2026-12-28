@@ -89,11 +89,12 @@ fun SitePage(
     Column(Modifier.fillMaxSize()) {
         TopBar(view.name, onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(below).imePadding()) {
+            IncognitoBanner(curiosa, details = labels.incognitoSite)
             if (view.settings.isNotEmpty()) Heading(labels.settings)
             for (setting in view.settings) SettingView(site, setting)
-            Heading(labels.account)
-            Account(site, view) { onOpen(Page.Login(page.id)) }
             row?.let {
+                Heading(labels.account)
+                Account(site, view) { onOpen(Page.Login(page.id)) }
                 Heading(labels.inLists)
                 SwitchLine(labels.showItsVideos, labels.showItsVideosDetails, it.on) { on ->
                     change(it.copy(on = on))
@@ -101,6 +102,10 @@ fun SitePage(
                 if (it.on) {
                     Line(view.videosFrom, nameOf(it.share)) { choosesShare = true }
                 }
+            }
+            val plugins by curiosa.plugins.view.collectAsStateWithLifecycle()
+            plugins?.let { now ->
+                now.sites.find { it.id == page.id }?.let { PluginPart(curiosa, now, it, onBack) }
             }
         }
     }
@@ -221,7 +226,7 @@ private fun Account(site: OpenSite, view: SiteView, onLogIn: () -> Unit) {
 }
 
 @Composable
-private fun Warning(words: String) {
+fun Warning(words: String) {
     Text(
         words,
         Modifier.padding(horizontal = EDGE, vertical = 4.dp),
@@ -232,7 +237,7 @@ private fun Warning(words: String) {
 
 /** A field for one line, with a button that is there when it can be used. */
 @Composable
-private fun Entry(
+fun Entry(
     field: TextFieldState,
     name: String,
     hint: String,

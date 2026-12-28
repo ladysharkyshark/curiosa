@@ -3,9 +3,10 @@
 The plan, from 2026-12-27, and what is built of it. Browsing and watching work: the start page, search,
 creators, videos with their comments, history, a few settings and the log
 ([#36](https://github.com/ladysharkyshark/curiosa/issues/36)). So do the settings of sites, and logging in with
-a token or the WebView ([#38](https://github.com/ladysharkyshark/curiosa/issues/38)), and subscriptions, playlists,
-favorites and downloads ([#37](https://github.com/ladysharkyshark/curiosa/issues/37)). The rest of "The order" is
-missing.
+a token or the WebView, and plugins from repos ([#38](https://github.com/ladysharkyshark/curiosa/issues/38)),
+subscriptions, playlists, favorites, downloads, export and import
+([#37](https://github.com/ladysharkyshark/curiosa/issues/37)), incognito and the app lock. What the Linux app can do,
+this one can too. Tests of updating and the first release are missing.
 
 The owner wants it made like [Obelus](https://github.com/ladysharkyshark/obelus), their music player for
 Android, but with the look of our Linux app. Everything about Obelus here comes from its code and documents
@@ -131,7 +132,11 @@ Outside the app, it goes on in Android's small window above other apps. The owne
 - Android's backup to someone's Google account leaves everything out. The library has history and logins.
 - Downloads go into the app's own folder, where the gallery doesn't find them. "Save a copy" puts one
   elsewhere. Uninstalling deletes them, and the app says so.
-- The app lock uses the phone's fingerprint or PIN instead of a password of its own.
+- The app lock uses the phone's fingerprint or PIN instead of a password of its own. It asks at the start, and after
+  a minute in other apps, so that choosing a file doesn't lock it. If someone removes the phone's screen lock, the
+  app opens without asking. Otherwise nobody could reach their library again.
+- Incognito is a switch in the settings, and has other colors. Leaving it closes the video and all lists before
+  anything is kept again.
 - The search field asks the keyboard not to learn from it.
 
 ## The pages
@@ -142,6 +147,11 @@ Outside the app, it goes on in Android's small window above other apps. The owne
   the app.
 - Below a video, tabs switch between related videos and comments. Comments are only loaded when someone opens
   them.
+
+- "Recommended" starts with videos that someone didn't finish. The start page opens with the tab that it showed last.
+- Holding a video plays its preview, because a phone has no mouse that can be over it.
+- The settings list the sites. The page of a site also has its plugin, and "Add a site" has the other plugins and the
+  repos. An update is only looked for while the app is open.
 
 ## Other parts
 

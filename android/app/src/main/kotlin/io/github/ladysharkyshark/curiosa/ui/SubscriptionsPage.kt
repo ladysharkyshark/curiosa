@@ -100,12 +100,15 @@ private fun NewVideos(curiosa: Curiosa, content: Content, below: PaddingValues) 
         }
         content.view.hidden?.let { wide("hidden") { Notice(it) } }
         wide("new") { Heading(content.view.newTitle) }
+        if (content.rows.isEmpty()) {
+            wide("empty") { Muted(labels.newVideosAppear, Modifier.padding(horizontal = EDGE)) }
+        }
         items(new, { "${it.video.site} ${it.video.id}" }) { row ->
-            VideoCard(row.video) { curiosa.player.open(row.video.site, row.video.id) }
+            VideoCard(row.video, curiosa.previews) { curiosa.player.open(row.video.site, row.video.id) }
         }
         if (seen.isNotEmpty()) wide("seen") { Heading(labels.seen) }
         items(seen, { "${it.video.site} ${it.video.id}" }) { row ->
-            VideoCard(row.video) { curiosa.player.open(row.video.site, row.video.id) }
+            VideoCard(row.video, curiosa.previews) { curiosa.player.open(row.video.site, row.video.id) }
         }
     }
 }

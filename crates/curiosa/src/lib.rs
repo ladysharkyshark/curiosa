@@ -292,7 +292,7 @@ impl App {
         let failed = failed
             .map(|(file, error)| l10n().file_fails(file.display().to_string(), error.to_string()));
         let library = core.library();
-        if settings::starts_incognito(library) {
+        if library.settings().starts_incognito() {
             watch::log_problem(library.set_incognito(true));
         }
         let settings = library.settings();

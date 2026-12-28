@@ -84,6 +84,46 @@ impl Default for Settings {
     }
 }
 
+/// The keys in [`Settings::other`].
+const NO_PREVIEWS: &str = "no_previews";
+const START_INCOGNITO: &str = "start_incognito";
+
+impl Settings {
+    /// Something of an app that is on or off.
+    pub fn has(&self, key: &str) -> bool {
+        self.other.contains_key(key)
+    }
+
+    /// Changes something that is on or off.
+    pub fn put(&mut self, key: &str, on: bool) {
+        if on {
+            self.other.insert(key.into(), "yes".into());
+        } else {
+            self.other.remove(key);
+        }
+    }
+
+    /// Whether a list can play a bit of a video.
+    pub fn previews(&self) -> bool {
+        !self.has(NO_PREVIEWS)
+    }
+
+    /// See [`previews`](Self::previews).
+    pub fn set_previews(&mut self, on: bool) {
+        self.put(NO_PREVIEWS, !on);
+    }
+
+    /// Whether an app should be incognito from the start.
+    pub fn starts_incognito(&self) -> bool {
+        self.has(START_INCOGNITO)
+    }
+
+    /// See [`starts_incognito`](Self::starts_incognito).
+    pub fn set_starts_incognito(&mut self, on: bool) {
+        self.put(START_INCOGNITO, on);
+    }
+}
+
 impl Library {
     /// The settings now.
     pub fn settings(&self) -> Settings {

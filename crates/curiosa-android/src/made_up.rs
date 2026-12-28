@@ -152,7 +152,7 @@ pub fn item(site: &str, words: &str, number: usize) -> VideoItem {
         id: format!("{}-{number}", words.replace([' ', '-'], "_")),
         title: TITLES[number % TITLES.len()].into(),
         thumbnail: Some(format!("https://{site}.test/{number}")),
-        preview: None,
+        preview: (site == "alpha").then(|| "asset:///videos/h264-480/index.m3u8".into()),
         animation: None,
         watched: None,
         duration: Some(LENGTH),
@@ -223,13 +223,21 @@ impl Site for MadeUp {
     }
 
     fn parse_url<'a>(&'a self, url: &'a str) -> Answer<'a, Option<Link>> {
-        let start = format!("https://{}.test/video/", self.id());
-        let link = url.strip_prefix(&start).map(|id| Link::Video(id.into()));
+        let path = url.strip_prefix(&format!("https://{}.test/", self.id()));
+        let link = path.and_then(|path| match path.split_once('/')? {
+            ("video", id) => Some(Link::Video(id.into())),
+            ("creator", id) => Some(Link::Creator(id.into())),
+            _ => None,
+        });
         Box::pin(async { Ok(link) })
     }
 
     fn home(&self, section: HomeSection, cursor: Option<String>) -> Answer<'_, VideoPage> {
         match section {
+            // Like many sites.
+            HomeSection::Recommended if self.id() == "gamma" && self.login.is_none() => {
+                self.after(Err(CallError::Site(Error::LoginRequired)))
+            }
             HomeSection::Recommended => self.page("recommended", cursor),
             HomeSection::Popular => self.page("popular", cursor),
             HomeSection::Newest => self.page("newest", cursor),

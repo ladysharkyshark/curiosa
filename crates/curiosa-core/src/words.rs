@@ -6,6 +6,13 @@ use jiff::ZonedDateTime;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
+mod plugins;
+
+pub use plugins::{
+    about_offer, about_repo, about_site, bare, before_install, plugin_connects, plugin_source,
+    repo_name, waiting_update,
+};
+
 use crate::types::{self, Comment, Timestamp, VideoItem};
 use crate::{
     AddressError, Blocked, CallError, Copied, Core, Criterion, Download, DownloadState, Feed,

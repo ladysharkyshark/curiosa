@@ -26,6 +26,7 @@ class OpenSite(private val curiosa: Curiosa, site: String, private val scope: Co
                 val before = _view.value
                 val now = page.read()
                 _view.value = now
+                curiosa.plugins.refresh()
                 val sameAccount = before.account.loggedIn == now.account.loggedIn
                 // The site can show something else now.
                 if (!sameAccount || before.settings != now.settings) curiosa.changed()

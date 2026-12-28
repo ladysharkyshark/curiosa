@@ -19,8 +19,16 @@ log = Log
     .details = What Curiosa did, without titles or addresses. You can share it.
     .share = Share the log
 
+# Below "Lock Curiosa".
+lock-on-phone = Asks for your fingerprint or the PIN of the phone at the start, and after a minute in other apps. It keeps others out of the app, but encrypts nothing
+lock-needs-screen-lock = The phone has no screen lock. Set one up in Android's settings first.
+# Below "Previews".
+previews-on-phone = Hold a video in a list to play a bit of it without sound
+play-preview = Play a preview
+
 ## What someone keeps
 
+new-videos-appear = New videos of the creators that you follow appear here.
 subscriptions-on-phone = Kept on this phone. The sites don't know about them.
 downloads-on-phone = Kept inside the app on this phone, where other apps don't find them. Uninstalling Curiosa deletes them.
 delete-download-question = Delete this download? Its file is deleted too.
@@ -60,7 +68,6 @@ leave-fullscreen = Leave fullscreen
 
 ## The page of a site, and logging in there
 
-not-logged-in = Not logged in
 in-lists = In lists
 show-its-videos = Show its videos
     .details = On the start page and in searches

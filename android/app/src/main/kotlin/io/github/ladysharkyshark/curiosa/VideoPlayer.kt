@@ -107,6 +107,7 @@ class VideoPlayer(private val app: CuriosaApp, private val curiosa: Curiosa) {
     }
 
     private fun show(site: String, id: String) {
+        curiosa.previews.stop()
         val now = _open.value
         if (now == null || now.site != site || now.id != id) {
             now?.close()
@@ -123,11 +124,17 @@ class VideoPlayer(private val app: CuriosaApp, private val curiosa: Curiosa) {
     }
 
     fun close() {
+        closing()
+    }
+
+    /** Gives back what still runs, such as saving the position. */
+    fun closing(): Job? {
         _open.value?.let { logLine(Level.INFO, "${it.site}: closes the video") }
-        _open.value?.close()
+        val rest = _open.value?.close()
         _open.value = null
         setQueue(emptyList())
         _isLarge.value = false
+        return rest
     }
 }
 
@@ -338,11 +345,11 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
         curiosa.changed()
     }
 
-    fun close() {
+    fun close(): Job {
         scope.cancel()
         player.release()
         // After whatever still runs there.
-        CoroutineScope(thread).launch {
+        return CoroutineScope(thread).launch {
             watch.stop()
             watch.close()
             curiosa.changed()
@@ -443,7 +450,7 @@ private fun subtitleType(url: String): String =
     }
 
 /** Sends what the core wants to have in every request for the video that plays. */
-private class Requests : Call.Factory {
+internal class Requests : Call.Factory {
     @Volatile private var play: Play? = null
     private val client = OkHttpClient.Builder().addNetworkInterceptor(::note).build()
     /** How many answers still go into the log, because most of a video is many small pieces. */
@@ -492,7 +499,7 @@ private fun isSameServer(address: String, url: HttpUrl): Boolean {
     return server.scheme == url.scheme && server.host == url.host && server.port == url.port
 }
 
-private fun buildPlayer(context: Context, requests: Requests): ExoPlayer {
+internal fun buildPlayer(context: Context, requests: Requests, withSound: Boolean = true): ExoPlayer {
     val renderers = DefaultRenderersFactory(context).setMediaCodecSelector(decoders)
     val sources = DefaultMediaSourceFactory(
             DefaultDataSource.Factory(context, OkHttpDataSource.Factory(requests))
@@ -503,7 +510,7 @@ private fun buildPlayer(context: Context, requests: Requests): ExoPlayer {
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(sources)
             // Pauses for calls and for other apps with sound.
-            .setAudioAttributes(movie.build(), true)
+            .setAudioAttributes(movie.build(), withSound)
             // Pauses when headphones are pulled out.
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -511,6 +518,7 @@ private fun buildPlayer(context: Context, requests: Requests): ExoPlayer {
         player.trackSelectionParameters
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !withSound)
             .build()
     return player
 }

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use curiosa_core::{Core, Library, LibraryError, PlaylistId, l10n};
+use curiosa_core::{Core, Library, l10n};
 use iced::widget::{
     button, column, container, operation, pick_list, row, scrollable, space, text, text_input,
 };
@@ -13,14 +13,12 @@ use rfd::AsyncFileDialog;
 use crate::accounts::{self, Accounts};
 use crate::plugins::Plugins;
 use crate::site::{self, Options};
-use crate::{Element, SCROLL, downloads, lock, look, preview, reach, watch};
+use crate::{Element, SCROLL, downloads, lock, look, reach, watch};
 
 /// Narrower pages have everything below each other.
 const TWO_COLUMNS: f32 = 760.0;
 /// The field for a new password.
 const PASSWORD: &str = "new password";
-/// The key of this app's own setting in the library.
-const START_INCOGNITO: &str = "start_incognito";
 
 /// Each key, and what it does.
 fn keys() -> [(String, String); 19] {
@@ -109,11 +107,6 @@ struct Password {
     problem: Option<String>,
 }
 
-/// Whether the app should be incognito from the start.
-pub fn starts_incognito(library: &Library) -> bool {
-    library.settings().other.contains_key(START_INCOGNITO)
-}
-
 impl Settings {
     pub fn update(&mut self, message: Message, library: &Library) -> Task<crate::Message> {
         let change = |change: &dyn Fn(&mut curiosa_core::Settings)| {
@@ -135,13 +128,7 @@ impl Settings {
                 change(&|settings| toggle(&mut settings.sites_off, &site, !on));
             }
             Message::Remember(remember) => change(&|settings| settings.history_paused = !remember),
-            Message::StartIncognito(start) => change(&|settings| {
-                if start {
-                    settings.other.insert(START_INCOGNITO.into(), "yes".into());
-                } else {
-                    settings.other.remove(START_INCOGNITO);
-                }
-            }),
+            Message::StartIncognito(on) => change(&|settings| settings.set_starts_incognito(on)),
             Message::EditLock(edit) => {
                 self.password = edit.then(Password::default);
                 if edit {
@@ -177,7 +164,7 @@ impl Settings {
             }
             Message::MaxHeight(limit) => change(&|settings| settings.max_height = limit.0),
             Message::HideAi(on) => change(&|settings| settings.hide_ai = on),
-            Message::Previews(on) => change(&|settings| preview::set_on(settings, on)),
+            Message::Previews(on) => change(&|settings| settings.set_previews(on)),
             Message::DownloadHeight(limit) => {
                 change(&|settings| settings.download_height = limit.0)
             }
@@ -204,7 +191,7 @@ impl Settings {
             Message::Ask(asking) => self.asking = asking,
             Message::DeleteAll => {
                 self.asking = false;
-                self.told = Some(match delete_all(library) {
+                self.told = Some(match library.delete_everything() {
                     Ok(()) => Ok(l10n().deleted_everything()),
                     Err(error) => Err(l10n().deleted_not_everything(error.to_string())),
                 });
@@ -280,7 +267,7 @@ impl Settings {
 
     fn privacy<'a>(&'a self, width: f32, library: &Library) -> Element<'a> {
         let settings = library.settings();
-        let start = settings.other.contains_key(START_INCOGNITO);
+        let start = settings.starts_incognito();
         let locked = lock::is_set(library);
         let privacy = column![
             look::heading(l10n().privacy(), 22.0),
@@ -476,7 +463,7 @@ fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
         setting(
             l10n().setting_previews(),
             l10n().setting_previews_details(),
-            switch(preview::is_on(core.library()), true, |on| message(Message::Previews(on))),
+            switch(settings.previews(), true, |on| message(Message::Previews(on))),
         ),
         setting(
             l10n().setting_hide_ai(),
@@ -534,29 +521,6 @@ pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> crate::Message
         button::Style { border, ..style }
     });
     reach::button(button, works.then(|| change(!on)))
-}
-
-fn delete_all(library: &Library) -> Result<(), LibraryError> {
-    library.clear_history()?;
-    library.clear_ai_marks()?;
-    for subscription in library.subscriptions()? {
-        library.unsubscribe(&subscription.creator.site, &subscription.creator.item.id)?;
-    }
-    for playlist in library.playlists()? {
-        if playlist.id != PlaylistId::WATCH_LATER {
-            library.delete_playlist(playlist.id)?;
-            continue;
-        }
-        while let rows = library.playlist(playlist.id, None)?.rows
-            && !rows.is_empty()
-        {
-            for row in rows {
-                let (site, id) = (&row.video.site, &row.video.item.id);
-                library.remove_from_playlist(playlist.id, site, id)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 fn done(

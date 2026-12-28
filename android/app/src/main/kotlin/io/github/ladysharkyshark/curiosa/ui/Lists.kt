@@ -1,10 +1,12 @@
 package io.github.ladysharkyshark.curiosa.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -12,12 +14,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,13 +55,22 @@ import io.github.ladysharkyshark.curiosa.OpenList
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.Picture
 import io.github.ladysharkyshark.curiosa.R
+import io.github.ladysharkyshark.curiosa.attempt
 import io.github.ladysharkyshark.curiosa.core.CreatorView
+import io.github.ladysharkyshark.curiosa.core.HomeTab as CoreTab
 import io.github.ladysharkyshark.curiosa.core.ListKind
+import io.github.ladysharkyshark.curiosa.core.LoginHint
+import io.github.ladysharkyshark.curiosa.core.NoteAction
+import io.github.ladysharkyshark.curiosa.core.Unfinished
+import io.github.ladysharkyshark.curiosa.core.VideoRow
 import io.github.ladysharkyshark.curiosa.kind
 import io.github.ladysharkyshark.curiosa.labels
+import io.github.ladysharkyshark.curiosa.picture
 import io.github.ladysharkyshark.curiosa.share
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** How many rows before the end the next page is loaded. */
 private const val AHEAD = 8
@@ -69,7 +84,12 @@ private enum class HomeTab(val words: String, val kind: ListKind) {
 /** The start page, with a list for each tab. */
 @Composable
 fun HomePage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit) {
-    val pager = rememberPagerState { HomeTab.entries.size }
+    val first = remember { curiosa.core.homeTab().ordinal }
+    val pager = rememberPagerState(first) { HomeTab.entries.size }
+    LaunchedEffect(pager.settledPage) {
+        val tab = CoreTab.entries[pager.settledPage]
+        withContext(Dispatchers.IO) { attempt { curiosa.core.setHomeTab(tab) } }
+    }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -85,6 +105,7 @@ fun HomePage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit) {
             )
             IconAction(R.drawable.settings, labels.settings) { onOpen(Page.Settings) }
         }
+        IncognitoBanner(curiosa)
         PrimaryTabRow(
             pager.currentPage,
             containerColor = MaterialTheme.colorScheme.background,
@@ -101,7 +122,48 @@ fun HomePage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit) {
         }
         HorizontalPager(pager, Modifier.weight(1f), key = { HomeTab.entries[it] }) { place ->
             val tab = HomeTab.entries[place]
-            VideoGrid(curiosa, curiosa.list(tab, tab.kind), below)
+            VideoGrid(
+                curiosa,
+                curiosa.list(tab, tab.kind),
+                below,
+                onLogIn = { onOpen(Page.Site(it)) },
+                onPopular = { scope.launch { pager.animateScrollToPage(HomeTab.Popular.ordinal) } },
+            )
+        }
+    }
+}
+
+/** Instead of recommendations, if no site has any without a login. */
+@Composable
+private fun LoginHintView(hint: LoginHint, onLogIn: (String) -> Unit, onPopular: () -> Unit) {
+    Column(Modifier.padding(EDGE), Arrangement.spacedBy(12.dp)) {
+        Text(hint.title, style = MaterialTheme.typography.headlineSmall)
+        Text(hint.words, style = MaterialTheme.typography.bodyLarge)
+        for (site in hint.sites) BigButton(site.words) { onLogIn(site.id) }
+        BigButton(labels.seePopular, isMain = false, onClick = onPopular)
+    }
+}
+
+/** The videos that someone did not finish. */
+@Composable
+private fun CarryOn(videos: List<Unfinished>, onOpen: (VideoRow) -> Unit) {
+    Column(Modifier.padding(bottom = 20.dp)) {
+        Heading(labels.continueWatching)
+        LazyRow(contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(videos, { "${it.video.site} ${it.video.id}" }) { (video, left, part) ->
+                Column(Modifier.width(200.dp).clickable { onOpen(video) }) {
+                    PictureView(video.picture, Modifier.fillMaxWidth().aspectRatio(16f / 9))
+                    ProgressLine(part)
+                    Text(
+                        video.title,
+                        Modifier.padding(top = 6.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    left?.let { Muted(it) }
+                }
+            }
         }
     }
 }
@@ -163,6 +225,8 @@ fun VideoGrid(
     curiosa: Curiosa,
     list: OpenList,
     below: PaddingValues,
+    onLogIn: (String) -> Unit = {},
+    onPopular: () -> Unit = {},
     head: (@Composable () -> Unit)? = null,
 ) {
     val page by list.page.collectAsStateWithLifecycle()
@@ -192,7 +256,8 @@ fun VideoGrid(
         if (seen[0] !== open && isAtTop) state.requestScrollToItem(0)
         seen[0] = open
     }
-    FollowScroll(list, open, state, if (head == null) 0 else 1)
+    val heads = listOf(head != null, open.view.hint != null, open.view.unfinished.isNotEmpty())
+    FollowScroll(list, open, state, heads.count { it })
     PullToRefreshBox(isRefreshing = isAsked, onRefresh = reload, Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             GridCells.Adaptive(340.dp),
@@ -205,16 +270,26 @@ fun VideoGrid(
                 item(key, { GridItemSpan(maxLineSpan) }) { content() }
             }
             head?.let { wide("head", it) }
+            open.view.hint?.let { hint -> wide("hint") { LoginHintView(hint, onLogIn, onPopular) } }
+            if (open.view.unfinished.isNotEmpty()) {
+                wide("unfinished") {
+                    CarryOn(open.view.unfinished) { curiosa.player.open(it.site, it.id) }
+                }
+            }
             open.view.above.forEachIndexed { place, note ->
-                wide("above $place") { NoteView(note, Modifier.padding(bottom = 12.dp), list::act) }
+                wide("above $place") {
+                    NoteView(note, Modifier.padding(bottom = 12.dp)) {
+                        if (it is NoteAction.LogIn) onLogIn(it.site) else list.act(it)
+                    }
+                }
             }
             items(open.rows, { "${it.site} ${it.id}" }) { video ->
-                VideoCard(video) { curiosa.player.open(video.site, video.id) }
+                VideoCard(video, curiosa.previews) { curiosa.player.open(video.site, video.id) }
             }
             open.view.below.forEachIndexed { place, note ->
                 wide("below $place") { NoteView(note, Modifier.padding(bottom = 12.dp), list::act) }
             }
-            wide("end") {
+            if (open.view.hint == null) wide("end") {
                 Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(EDGE), Alignment.Center) {
                     Muted(open.view.end)
                 }

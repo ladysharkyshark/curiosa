@@ -115,7 +115,7 @@ fun PlaylistPage(curiosa: Curiosa, page: Page.Playlist, below: PaddingValues, on
                 Column {
                     Muted(now.view.facts, Modifier.padding(horizontal = EDGE))
                     FlowRow(
-                        Modifier.padding(start = EDGE, top = 8.dp, end = 4.dp, bottom = 8.dp),
+                        Modifier.padding(start = EDGE, top = 8.dp, end = 4.dp),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (now.rows.any { it.gone == null }) {
@@ -123,8 +123,11 @@ fun PlaylistPage(curiosa: Curiosa, page: Page.Playlist, below: PaddingValues, on
                             LinkButton(labels.shuffle) { playlist.play(shuffled = true) }
                             LinkButton(labels.downloadAll, onClick = playlist::downloadAll)
                         }
-                        // The one for later always stays.
-                        if (now.view.isOwn) {
+                    }
+                    // The one for later always stays.
+                    if (now.view.isOwn) {
+                        // Their words start where the others do.
+                        Row(Modifier.padding(start = 4.dp, bottom = 8.dp)) {
                             LinkButton(labels.rename) { isNaming = true }
                             LinkButton(labels.deleteAsk) { isAsking = true }
                         }
