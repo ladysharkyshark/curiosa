@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,11 +47,16 @@ import kotlinx.coroutines.withContext
 
 private val HEIGHTS: List<UInt?> = listOf(null, 2160u, 1440u, 1080u, 720u, 480u)
 
+private enum class Choice {
+    Quality,
+    DownloadQuality,
+    AtOnce,
+}
 
 @Composable
 fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit, onBack: () -> Unit) {
     var settings by remember { mutableStateOf(curiosa.core.settings()) }
-    var choosesHeight by remember { mutableStateOf(false) }
+    var chooses by rememberSaveable { mutableStateOf<Choice?>(null) }
     val change = { new: Settings ->
         settings = new
         curiosa.changeSettings(new)
@@ -59,7 +65,7 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
         TopBar(labels.settings, onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(below)) {
             Heading(labels.playback)
-            Line(labels.settingQuality, qualityName(settings.maxHeight)) { choosesHeight = true }
+            Line(labels.settingQuality, qualityName(settings.maxHeight)) { chooses = Choice.Quality }
             SwitchLine(
                 labels.settingHideAi,
                 labels.settingHideAiDetails,
@@ -74,6 +80,11 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
             ) {
                 change(settings.copy(historyPaused = !it))
             }
+            Heading(labels.downloads)
+            Line(labels.settingDownloadQuality, qualityName(settings.downloadHeight)) {
+                chooses = Choice.DownloadQuality
+            }
+            Line(labels.settingAtOnce, "${settings.downloadsAtOnce}") { chooses = Choice.AtOnce }
             Heading(labels.sites)
             for (site in settings.sites) {
                 Line(site.name, if (site.on) site.account else labels.siteOff) { onOpen(Page.Site(site.id)) }
@@ -84,13 +95,31 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
             }
         }
     }
-    if (choosesHeight) {
-        Sheet({ choosesHeight = false }) {
-            for (height in HEIGHTS) {
-                ChoiceLine(qualityName(height), height == settings.maxHeight) {
-                    choosesHeight = false
-                    change(settings.copy(maxHeight = height))
-                }
+    val choice = @Composable { words: String, isChosen: Boolean, new: Settings ->
+        ChoiceLine(words, isChosen) {
+            chooses = null
+            change(new)
+        }
+    }
+    chooses?.let {
+        Sheet({ chooses = null }) {
+            when (it) {
+                Choice.Quality ->
+                    for (height in HEIGHTS) {
+                        choice(qualityName(height), height == settings.maxHeight, settings.copy(maxHeight = height))
+                    }
+                Choice.DownloadQuality ->
+                    for (height in HEIGHTS) {
+                        choice(
+                            qualityName(height),
+                            height == settings.downloadHeight,
+                            settings.copy(downloadHeight = height),
+                        )
+                    }
+                Choice.AtOnce ->
+                    for (count in 1u..4u) {
+                        choice("$count", count == settings.downloadsAtOnce, settings.copy(downloadsAtOnce = count))
+                    }
             }
         }
     }

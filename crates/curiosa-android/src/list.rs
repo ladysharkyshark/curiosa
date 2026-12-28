@@ -9,10 +9,11 @@ use curiosa_core::{
     words,
 };
 
-use crate::core::Core;
+use crate::core::{Core, Problem};
 use crate::known::{Known, Person, Rows, VideoRow};
 use crate::run::{Listener, Stop, changed_rows, load, log_problem};
 use crate::search::SearchFor;
+use crate::subscriptions::is_followed;
 
 /// What a list shows.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -23,6 +24,8 @@ pub enum ListKind {
     Popular,
     /// The newest videos.
     Newest,
+    /// What someone likes on the sites where they are logged in.
+    Favorites,
     /// What the sites find.
     Search {
         /// Words and filters.
@@ -94,6 +97,10 @@ pub struct CreatorView {
     pub url: Option<String>,
     /// Whether they count as AI.
     pub ai: bool,
+    /// Whether someone follows them.
+    pub subscribed: bool,
+    /// Whether that can be changed. Nobody new can be followed while incognito.
+    pub can_subscribe: bool,
 }
 
 /// A list on a page. Closing it stops everything that it still loads.
@@ -155,6 +162,7 @@ impl Core {
             ListKind::Recommended => (What::Home(HomeSection::Recommended), None),
             ListKind::Popular => (What::Home(HomeSection::Popular), None),
             ListKind::Newest => (What::Home(HomeSection::Newest), None),
+            ListKind::Favorites => (What::Favourites, None),
             ListKind::Search { search } => (What::Search(search.search()), search.site),
             ListKind::Creator { person: Person { site, id, name } } => {
                 (What::Creator { site, id, name }, None)
@@ -273,6 +281,19 @@ impl VideoList {
             log_problem(self.0.core.library().mark_ai_creator(&creator, ai));
         }
         self.refresh();
+    }
+
+    /// Follows the creator, or stops that. Call [`Subscriptions::check`] after it, because only what
+    /// appears after the first check is new.
+    ///
+    /// [`Subscriptions::check`]: crate::Subscriptions::check
+    pub fn subscribe(&self, follow: bool) -> Result<(), Problem> {
+        let creator = self.0.state().creator.as_ref().map(|about| about.creator.clone());
+        if let Some(creator) = creator {
+            crate::subscriptions::follow(&self.0.core, &creator, follow)?;
+        }
+        self.0.listener.changed();
+        Ok(())
     }
 }
 
@@ -416,6 +437,7 @@ impl Inner {
             details.and_then(|details| details.videos),
             details.and_then(|details| details.subscribers),
         );
+        let subscribed = is_followed(&self.core, site, &item.id);
         CreatorView {
             site: site.clone(),
             name: item.name.clone(),
@@ -424,6 +446,8 @@ impl Inner {
             description: details.and_then(|details| details.description.clone()),
             url: details.map(|details| details.url.clone()),
             ai: self.core.library().is_ai_creator(site, item),
+            subscribed,
+            can_subscribe: subscribed || !self.core.library().incognito(),
         }
     }
 }

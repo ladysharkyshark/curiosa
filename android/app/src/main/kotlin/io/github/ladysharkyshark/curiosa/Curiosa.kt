@@ -30,7 +30,7 @@ val labels: Labels by lazy { labels() }
 
 /** The core, and what is open. */
 class Curiosa(app: CuriosaApp, val core: Core) {
-    private val scope = app.scope
+    val scope = app.scope
     val player = VideoPlayer(app, this)
 
     /** Goes up when the history, the marks or the settings change, so that pages read them again. */
@@ -39,15 +39,24 @@ class Curiosa(app: CuriosaApp, val core: Core) {
 
     fun changed() = _changes.update { it + 1 }
 
+    /** Whether someone sees the app. */
+    val isVisible = MutableStateFlow(false)
+    val subscriptions = OpenSubscriptions(this, scope)
+    val downloads = OpenDownloads(app, this, scope, isVisible)
+
     /** By the page that shows them. They stay while another page is on top. */
     private val lists = HashMap<Any, OpenList>()
     private var history: OpenHistory? = null
     private val sites = HashMap<String, OpenSite>()
+    private val playlists = HashMap<Long, OpenPlaylist>()
 
     fun list(page: Any, kind: ListKind): OpenList =
         lists.getOrPut(page) { OpenList(core, kind, CoroutineScope(scope.coroutineContext + Job()), changes.value) }
 
     fun history(): OpenHistory = history ?: OpenHistory(core.history(), scope).also { history = it }
+
+    fun playlist(id: Long): OpenPlaylist =
+        playlists.getOrPut(id) { OpenPlaylist(this, id, CoroutineScope(scope.coroutineContext + Job())) }
 
     /** The page for logging in is above that of the site, and uses the same. */
     fun site(id: String): OpenSite =
@@ -56,7 +65,15 @@ class Curiosa(app: CuriosaApp, val core: Core) {
     /** For a page that was closed. */
     fun close(page: Any) {
         if (page is Page.Site) sites.remove(page.id)?.close()
+        if (page is Page.Playlist) playlists.remove(page.id)?.close()
         lists.remove(page)?.close()
+    }
+
+    /** After someone followed a creator, or stopped that. */
+    fun subscribed(follows: Boolean) {
+        changed()
+        // Only what appears after the first check is new.
+        if (follows) subscriptions.check()
     }
 
     fun changeSettings(settings: Settings) {
@@ -68,7 +85,7 @@ class Curiosa(app: CuriosaApp, val core: Core) {
 }
 
 /** If the library can't be written, the page still shows what is in it. */
-private fun attempt(action: () -> Unit) {
+fun attempt(action: () -> Unit) {
     try {
         action()
     } catch (problem: Problem) {
@@ -138,6 +155,11 @@ class OpenList(
     fun visible(first: Int, last: Int) = act { visible(first.toUInt(), last.toUInt()) }
 
     fun markCreator(ai: Boolean) = act { markCreator(ai) }
+
+    fun subscribe(follow: Boolean, onDone: () -> Unit) = act {
+        attempt { subscribe(follow) }
+        onDone()
+    }
 
     fun act(action: NoteAction) = act {
         logLine(Level.INFO, "a button in a list: ${action.javaClass.simpleName}")

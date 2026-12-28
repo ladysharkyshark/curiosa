@@ -237,6 +237,19 @@ pub fn site_break(site: &str, until: Timestamp, now: Timestamp) -> String {
     l10n().site_break(site, time)
 }
 
+/// Says which sites are not checked for new videos now.
+pub fn breaks(core: &Core) -> Vec<String> {
+    let sites = core.sites().into_iter().filter_map(|site| {
+        let info = site.info();
+        let until = core.library().break_until(&info.id).unwrap_or_else(|error| {
+            log::warn!("{error}");
+            None
+        })?;
+        Some(site_break(&info.name, until, core.library().now()))
+    });
+    sites.collect()
+}
+
 /// Says why a plugin from a repo isn't used, and what that means.
 pub fn plugin_error(name: &str, error: &PluginError) -> String {
     match error {
@@ -448,6 +461,24 @@ pub fn download(download: &Download) -> String {
     }
 }
 
+/// For the button that downloads a video, and whether pressing it does something.
+pub fn download_button(download: Option<&Download>) -> (String, bool) {
+    let Some(Download { state, file, .. }) = download else { return (l10n().download(), true) };
+    match state {
+        DownloadState::Waiting => (l10n().download_waits(), false),
+        DownloadState::Running { progress: Some(progress), .. } => {
+            (l10n().download_progress((progress * 100.0).round()), false)
+        }
+        DownloadState::Running { .. } => (l10n().download_runs(), false),
+        DownloadState::Finishing => (l10n().download_ends(), false),
+        DownloadState::Paused => (l10n().download_resume(), true),
+        DownloadState::Failed(_) => (l10n().download_again(), true),
+        DownloadState::Done if file.exists() => (l10n().downloaded(), false),
+        // Someone deleted the file.
+        DownloadState::Done => (l10n().download_again(), true),
+    }
+}
+
 /// `640 MB` or `1.9 GB`.
 fn bytes(bytes: u64) -> String {
     const MB: u64 = 1_000_000;
@@ -548,7 +579,7 @@ mod tests {
     #[test]
     fn says_what_a_download_does() {
         let mut download = Download {
-            id: crate::DownloadId::any(),
+            id: crate::DownloadId(0),
             video: crate::SiteVideo { site: "a".into(), item: crate::testing::item("v") },
             at: 0,
             file: "folder/video.mp4".into(),

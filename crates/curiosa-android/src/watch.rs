@@ -1,6 +1,7 @@
 //! A video that someone opened: its page, its comments, and what the player gets.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -11,9 +12,11 @@ use curiosa_core::words::{self, PlayProblem};
 use curiosa_core::{
     CallError, Comments, Playback, SiteCreator, SiteVideo, Source, l10n, masked_url, quality_menu,
 };
+use url::Url;
 
-use crate::core::Core;
+use crate::core::{Core, Problem};
 use crate::known::{Known, Person, Rows, VideoRow};
+use crate::playlists::{self, PlaylistChoice};
 use crate::run::{Listener, Stop, enter, load, log_problem};
 
 /// After that many refusals one after the other, the rest would be refused too, and asking on makes it worse.
@@ -30,6 +33,10 @@ pub struct WatchView {
     pub url: Option<String>,
     /// Who uploaded it.
     pub creator: Option<Person>,
+    /// Whether someone follows them.
+    pub subscribed: bool,
+    /// Whether that can be changed. Nobody new can be followed while incognito.
+    pub can_subscribe: bool,
     /// Who else is in it.
     pub people: Vec<Person>,
     /// Words to search for.
@@ -48,6 +55,12 @@ pub struct WatchView {
     pub state: State,
     /// What someone can choose for the quality.
     pub qualities: Vec<QualityChoice>,
+    /// Whether someone likes it on the site. Only if the site gets to know that.
+    pub liked: Option<bool>,
+    /// Whether it can be added to playlists and downloads. Not while incognito.
+    pub can_keep: bool,
+    /// Why the last change didn't work.
+    pub told: Option<String>,
 }
 
 /// Whether a video can play.
@@ -72,8 +85,8 @@ pub enum State {
 /// A quality in the menu.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct QualityChoice {
-    /// For [`Watch::choose`].
-    pub stream: u32,
+    /// For [`Watch::choose`]. `None` is the downloaded file.
+    pub stream: Option<u32>,
     /// Such as `Automatic` or `1080p`.
     pub name: String,
 }
@@ -83,7 +96,7 @@ pub struct QualityChoice {
 #[derive(Clone, uniffi::Record)]
 pub struct Play {
     /// Which of the [`QualityChoice`]s it is, or one that looks like it.
-    pub stream: u32,
+    pub stream: Option<u32>,
     /// The address of the video, or of its playlist.
     pub url: String,
     /// Whether that is a playlist (HLS).
@@ -166,6 +179,8 @@ pub struct Watch(Arc<Inner>);
 struct Inner {
     core: curiosa_core::Core,
     known: Arc<Known>,
+    /// The folder for downloads.
+    downloads: PathBuf,
     listener: Arc<dyn Listener>,
     site: String,
     video: String,
@@ -183,6 +198,12 @@ struct WatchState {
     problem: Option<PlayProblem>,
     /// How many streams were refused, one after the other.
     refusals: u32,
+    /// Whether the downloaded file didn't play.
+    file_failed: bool,
+    /// Whether it is one of someone's favorites on the site, once that is known.
+    liked: Option<bool>,
+    liking: Option<Stop>,
+    told: Option<String>,
     comments: Comments,
     /// The IDs of the comments with visible replies.
     open: HashSet<String>,
@@ -212,6 +233,10 @@ impl Core {
             playback: Playback::new(&self.core, &site, &id),
             problem: None,
             refusals: 0,
+            file_failed: false,
+            liked: None,
+            liking: None,
+            told: None,
             comments: Comments::default(),
             open: HashSet::new(),
             discussion: Discussion::Waiting,
@@ -219,6 +244,7 @@ impl Core {
         let watch = Arc::new(Inner {
             core: self.core.clone(),
             known: self.known.clone(),
+            downloads: self.downloads.clone(),
             listener,
             site,
             video: id,
@@ -244,6 +270,7 @@ impl Watch {
             state.playback.stop();
             state.problem = None;
             state.refusals = 0;
+            state.file_failed = false;
         }
         self.0.load();
         self.0.listener.changed();
@@ -271,13 +298,63 @@ impl Watch {
     pub fn mark_creator(&self, ai: bool) {
         let mut state = self.0.state();
         state.anyway |= state.playback.source().is_some();
-        let creator = state.item.as_ref().and_then(|item| item.creator.clone());
-        if let Some(item) = creator {
-            let creator = SiteCreator { site: self.0.site.clone(), item };
+        if let Some(creator) = self.0.creator(&state) {
             log_problem(self.0.core.library().mark_ai_creator(&creator, ai));
         }
         drop(state);
         self.0.listener.changed();
+    }
+
+    /// Follows its uploader, or stops that. See [`VideoList::subscribe`](crate::VideoList::subscribe).
+    pub fn subscribe(&self, follow: bool) -> Result<(), Problem> {
+        if let Some(creator) = self.0.creator(&self.0.state()) {
+            crate::subscriptions::follow(&self.0.core, &creator, follow)?;
+        }
+        self.0.listener.changed();
+        Ok(())
+    }
+
+    /// Adds it to someone's favorites on the site, or takes it out.
+    pub fn like(&self, like: bool) {
+        {
+            let mut state = self.0.state();
+            // As if it was done, because waiting for the site would look broken.
+            (state.liked, state.told) = (Some(like), None);
+        }
+        let watch = Arc::downgrade(&self.0);
+        let answer = self.0.core.set_favourite(&self.0.site, &self.0.video, like);
+        let stop = load(answer, move |result: Result<(), CallError>| {
+            let (Some(watch), Err(error)) = (watch.upgrade(), result) else { return };
+            {
+                let mut state = watch.state();
+                state.liked = Some(!like);
+                state.told = Some(words::error(&watch.core.site_name(&watch.site), &error));
+            }
+            watch.listener.changed();
+        });
+        self.0.state().liking = Some(stop);
+        self.0.listener.changed();
+    }
+
+    /// All playlists, and which of them have the video.
+    pub fn playlists(&self) -> Vec<PlaylistChoice> {
+        playlists::choices(&self.0.core, &self.0.site, &self.0.video)
+    }
+
+    /// Adds the video to a playlist, or takes it out.
+    pub fn put(&self, playlist: i64, put: bool) -> Result<(), Problem> {
+        if let Some(video) = self.0.as_item(&self.0.state()) {
+            playlists::put(&self.0.core, playlist, &video, put)?;
+        }
+        Ok(())
+    }
+
+    /// Adds the video to the downloads, or carries on with it there.
+    pub fn download(&self) -> Result<(), Problem> {
+        if let Some(video) = self.0.as_item(&self.0.state()) {
+            self.0.core.download(&video, &self.0.downloads)?;
+        }
+        Ok(())
     }
 
     /// Adds it to the history, and returns what to play first. Nothing if it is not [`State::Ready`].
@@ -288,15 +365,17 @@ impl Watch {
             return None;
         }
         let video = self.0.as_item(&state)?;
-        let first = state.playback.first(false, state.streams())?;
+        let has_file = self.0.file(&state).is_some();
+        let first = state.playback.first(has_file, state.streams())?;
         state.playback.open(&video);
         self.0.play(&mut state, first)
     }
 
-    /// Plays another quality from the menu, at the same position.
-    pub fn choose(&self, stream: u32) -> Option<Play> {
+    /// Plays another quality from the menu, or the file, at the same position.
+    pub fn choose(&self, stream: Option<u32>) -> Option<Play> {
         let _tokio = enter();
-        self.0.play(&mut self.0.state(), Source::Stream(stream as usize))
+        let source = stream.map_or(Source::File, |stream| Source::Stream(stream as usize));
+        self.0.play(&mut self.0.state(), source)
     }
 
     /// Call this when there is a picture.
@@ -314,7 +393,15 @@ impl Watch {
         let stream = state.playback.source();
         log::warn!("{}: {stream:?} failed: {error:?}", self.0.site);
         state.refusals = if error == PlayError::Refused { state.refusals + 1 } else { 0 };
+        state.file_failed |= stream == Some(Source::File);
         let streams = state.streams().to_vec();
+        if state.file_failed && matches!(state.details, Details::Loading(_)) {
+            // The site can still have it.
+            state.playback.stop();
+            drop(state);
+            self.0.listener.changed();
+            return None;
+        }
         if state.refusals >= REFUSALS {
             state.playback.stop();
         } else if let Some(next) = state.playback.failed(&streams) {
@@ -415,6 +502,19 @@ impl Inner {
         Some(SiteVideo { site: self.site.clone(), item })
     }
 
+    /// The finished download, unless it doesn't play.
+    fn file(&self, state: &WatchState) -> Option<PathBuf> {
+        if state.file_failed {
+            return None;
+        }
+        log_problem(self.core.library().downloaded(&self.as_item(state)?)).flatten()
+    }
+
+    fn creator(&self, state: &WatchState) -> Option<SiteCreator> {
+        let item = state.item.as_ref()?.creator.clone()?;
+        Some(SiteCreator { site: self.site.clone(), item })
+    }
+
     fn load(self: &Arc<Self>) {
         let (core, site, video) = (self.core.clone(), self.site.clone(), self.video.clone());
         let call = async move { core.video(&site, video).await };
@@ -449,6 +549,7 @@ impl Inner {
                     Err(error) => log::info!("{}: no streams: {error:?}", self.site),
                 }
                 state.item = Some(details.item.clone());
+                state.liked = details.favourite;
                 state.details = Details::Ready(Arc::new(details));
             }
             Err(error) => {
@@ -461,6 +562,10 @@ impl Inner {
     fn play_state(&self, state: &WatchState) -> State {
         let name = self.core.site_name(&self.site);
         let problem = |error: &CallError| State::Problem { words: words::error(&name, error) };
+        // It doesn't need the site, and someone who downloaded it wants to see it.
+        if state.problem.is_none() && self.file(state).is_some() {
+            return State::Ready;
+        }
         let details = match &state.details {
             Details::Loading(_) => return State::Loading,
             Details::Failed(error) => return problem(error),
@@ -499,7 +604,13 @@ impl Inner {
         // The uploader is often one of the performers.
         let people = details.into_iter().flat_map(|details| &details.performers);
         let people = people.filter(|who| creator.is_none_or(|creator| creator.id != who.id));
-        let qualities = quality_menu(state.streams()).into_iter();
+        let subscribed = creator
+            .is_some_and(|who| crate::subscriptions::is_followed(&self.core, &self.site, &who.id));
+        let file =
+            self.file(&state).map(|_| QualityChoice { stream: None, name: l10n().downloaded() });
+        let qualities = quality_menu(state.streams())
+            .into_iter()
+            .map(|choice| QualityChoice { stream: Some(choice.stream as u32), name: choice.name });
         WatchView {
             title: video.as_ref().map(|video| video.item.title.clone()).unwrap_or_default(),
             facts: video
@@ -508,6 +619,8 @@ impl Inner {
                 .unwrap_or_default(),
             url: details.map(|details| details.url.clone()),
             creator: creator.map(|creator| Person::new(&self.site, creator)),
+            subscribed,
+            can_subscribe: creator.is_some() && (subscribed || !library.incognito()),
             people: people.map(|who| Person::new(&self.site, who)).collect(),
             tags: details.map(|details| details.tags.clone()).unwrap_or_default(),
             description: details.and_then(|details| details.description.clone()),
@@ -516,14 +629,31 @@ impl Inner {
             ai: video.as_ref().is_some_and(|video| library.is_ai(video)),
             creator_ai: creator.is_some_and(|who| library.is_ai_creator(&self.site, who)),
             state: self.play_state(&state),
-            qualities: qualities
-                .map(|choice| QualityChoice { stream: choice.stream as u32, name: choice.name })
-                .collect(),
+            qualities: file.into_iter().chain(qualities).collect(),
+            liked: state.liked.filter(|_| self.core.sends_favourites(&self.site)),
+            can_keep: video.is_some() && !library.incognito(),
+            told: state.told.clone(),
         }
     }
 
     fn play(&self, state: &mut WatchState, source: Source) -> Option<Play> {
-        let Source::Stream(index) = source else { return None };
+        let index = match source {
+            Source::Stream(index) => index,
+            Source::File => {
+                let url = Url::from_file_path(self.file(state)?).ok()?.into();
+                state.problem = None;
+                log::info!("{}: plays the downloaded file", self.site);
+                return Some(Play {
+                    stream: None,
+                    url,
+                    playlist: false,
+                    headers: HashMap::new(),
+                    login: None,
+                    position: state.playback.play(source).as_millis() as u64,
+                    subtitles: vec![],
+                });
+            }
+        };
         let Details::Ready(details) = &state.details else { return None };
         let details = details.clone();
         let media = details.media.as_ref().ok()?;
@@ -555,7 +685,7 @@ impl Inner {
                 .unwrap_or_else(|| l10n().subtitles()),
         });
         Some(Play {
-            stream: index as u32,
+            stream: Some(index as u32),
             url: stream.url.clone(),
             playlist: stream.protocol == Protocol::Hls,
             headers,
@@ -668,7 +798,7 @@ mod tests {
         assert_eq!(qualities, ["Automatic", "1080p", "480p"]);
 
         let first = watch.start().unwrap();
-        assert_eq!((first.stream, first.position), (0, 0));
+        assert_eq!((first.stream, first.position), (Some(0), 0));
         assert_eq!(first.headers["Referer"], "https://alpha.test/");
         assert_eq!(
             first.headers["User-Agent"],
@@ -676,10 +806,10 @@ mod tests {
             "or some servers refuse it"
         );
         let next = watch.failed(PlayError::Refused).unwrap();
-        assert_eq!(next.stream, 1);
+        assert_eq!(next.stream, Some(1));
         watch.works();
         assert!(!watch.at(20_000, Some(60_000), false));
-        assert_eq!(watch.choose(2).unwrap().position, 20_000);
+        assert_eq!(watch.choose(Some(2)).unwrap().position, 20_000);
         watch.works();
         assert!(watch.at(58_000, Some(60_000), true), "now it counts as watched");
         assert_eq!(watch.seek(90_000), 60_000);
@@ -712,8 +842,8 @@ mod tests {
         let core = made_up::core();
         let (watch, _) = open(&core, "a-2", &Changes::default());
         watch.start().unwrap();
-        assert_eq!(watch.failed(PlayError::Refused).unwrap().stream, 1);
-        assert_eq!(watch.failed(PlayError::Refused).unwrap().stream, 2);
+        assert_eq!(watch.failed(PlayError::Refused).unwrap().stream, Some(1));
+        assert_eq!(watch.failed(PlayError::Refused).unwrap().stream, Some(2));
         assert!(watch.failed(PlayError::Refused).is_none(), "although there is a fourth one");
         let words = words::playback(PlayProblem::Refused);
         assert_eq!(watch.read().state, State::Problem { words });
@@ -734,6 +864,18 @@ mod tests {
         watch.mark(true);
         let view = watch.read();
         assert!(view.ai && view.state == State::Ready, "it goes on");
+    }
+
+    #[test]
+    fn a_like_that_the_site_does_not_take_goes_back() {
+        let core = made_up::core();
+        let changes = Changes::default();
+        let (watch, view) = open(&core, "a-3", &changes);
+        assert_eq!(view.liked, None, "the site isn't told");
+        watch.like(true);
+        let told = changes.wait(|| watch.read().told);
+        assert!(told.starts_with("Alpha"), "{told}");
+        assert_eq!(watch.0.state().liked, Some(false));
     }
 
     #[test]

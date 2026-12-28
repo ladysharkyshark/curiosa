@@ -7,6 +7,7 @@ cant-start-because = Curiosa can't start: { $error }.
 library-problem = Curiosa's library on this phone has a problem: { $error }.
 
 share = Share
+library = Library
 show-less = Show less
 show-all = Show all
 show-comments = Show comments
@@ -18,7 +19,28 @@ log = Log
     .details = What Curiosa did, without titles or addresses. You can share it.
     .share = Share the log
 
+## What someone keeps
+
+subscriptions-on-phone = Kept on this phone. The sites don't know about them.
+downloads-on-phone = Kept inside the app on this phone, where other apps don't find them. Uninstalling Curiosa deletes them.
+delete-download-question = Delete this download? Its file is deleted too.
+save-copy = Save a copy
+    .done = Saved.
+    .failed = The copy can't be written there.
+# For the notification.
+# $count (Number)
+downloads-running = { $count ->
+    [0] Downloading
+    [one] Downloading 1 video
+   *[other] Downloading { $count } videos
+}
+
 ## For screen readers: what buttons without words do
+
+drag-handle = Move
+    .up = Move up
+    .down = Move down
+next-video = Next video
 
 clear = Clear
 close = Close

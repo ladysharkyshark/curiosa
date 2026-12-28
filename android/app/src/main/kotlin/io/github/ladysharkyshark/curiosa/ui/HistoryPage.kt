@@ -35,7 +35,7 @@ import io.github.ladysharkyshark.curiosa.labels
 
 /** Everything that was watched, by day. */
 @Composable
-fun HistoryPage(curiosa: Curiosa, below: PaddingValues) {
+fun HistoryPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
     val history = remember { curiosa.history() }
     val page by history.page.collectAsStateWithLifecycle()
     val changes by curiosa.changes.collectAsStateWithLifecycle()
@@ -43,16 +43,8 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues) {
     var words by rememberSaveable { mutableStateOf("") }
     var isAsking by rememberSaveable { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = EDGE, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                labels.history,
-                Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-            )
+    Column(Modifier.fillMaxSize()) {
+        TopBar(labels.history, onBack) {
             if (page?.rows?.isNotEmpty() == true) LinkButton(labels.deleteAsk) { isAsking = true }
         }
         SearchField(
@@ -92,17 +84,7 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues) {
         }
     }
     if (isAsking) {
-        AlertDialog(
-            onDismissRequest = { isAsking = false },
-            text = { Text(labels.deleteHistoryQuestion) },
-            confirmButton = {
-                LinkButton(labels.deleteHistory) {
-                    isAsking = false
-                    history.deleteAll()
-                }
-            },
-            dismissButton = { LinkButton(labels.cancel) { isAsking = false } },
-        )
+        Question(labels.deleteHistoryQuestion, labels.deleteHistory, { isAsking = false }, history::deleteAll)
     }
 }
 

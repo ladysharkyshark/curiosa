@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,7 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -30,14 +36,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,6 +83,118 @@ fun BigButton(
     ) {
         Text(words, style = MaterialTheme.typography.titleMedium)
     }
+}
+
+/** Follows a creator, or stops that. */
+@Composable
+fun SubscribeButton(isSubscribed: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    BigButton(
+        if (isSubscribed) labels.subscribed else labels.subscribe,
+        modifier,
+        isMain = !isSubscribed,
+    ) {
+        onChange(!isSubscribed)
+    }
+}
+
+/** A picture with words, for what someone does with a video. */
+@Composable
+fun IconWords(
+    @DrawableRes icon: Int,
+    words: String,
+    modifier: Modifier = Modifier,
+    isOn: Boolean = false,
+    works: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val color =
+        when {
+            isOn -> MaterialTheme.colorScheme.primary
+            works -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    TextButton(
+        onClick,
+        modifier.heightIn(min = 48.dp),
+        enabled = works,
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.textButtonColors(contentColor = color, disabledContentColor = color),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(22.dp))
+        Text(words, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** The title of a page that is one of the tabs. */
+@Composable
+fun TabTitle(title: String, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = EDGE, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        actions()
+    }
+}
+
+/** Asks before something is deleted. */
+@Composable
+fun Question(words: String, button: String, onClose: () -> Unit, onYes: () -> Unit) {
+    AlertDialog(
+        onClose,
+        text = { Text(words, style = MaterialTheme.typography.bodyLarge) },
+        confirmButton = {
+            LinkButton(button) {
+                onClose()
+                onYes()
+            }
+        },
+        dismissButton = { LinkButton(labels.cancel, onClick = onClose) },
+    )
+}
+
+/** Asks for a name. */
+@Composable
+fun NameDialog(name: String, button: String, onClose: () -> Unit, onDone: (String) -> Unit) {
+    val field = remember { TextFieldState(name) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val done = {
+        if (field.text.isNotBlank()) {
+            onClose()
+            onDone(field.text.toString())
+        }
+    }
+    AlertDialog(
+        onClose,
+        text = {
+            Column {
+                Text(labels.playlistName, style = MaterialTheme.typography.bodyLarge)
+                BasicTextField(
+                    field,
+                    Modifier.fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(12.dp)
+                        .focusRequester(focus)
+                        .semantics { contentDescription = labels.playlistName },
+                    textStyle =
+                        MaterialTheme.typography.bodyLarge.copy(MaterialTheme.colorScheme.onSurface),
+                    keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    onKeyboardAction = { done() },
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                )
+            }
+        },
+        confirmButton = { LinkButton(button, onClick = done) },
+        dismissButton = { LinkButton(labels.cancel, onClick = onClose) },
+    )
 }
 
 /** Pink words that do something. */

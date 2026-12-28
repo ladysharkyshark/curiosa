@@ -207,6 +207,13 @@ private fun Account(site: OpenSite, view: SiteView, onLogIn: () -> Unit) {
                 BigButton(labels.logOut, Modifier.padding(EDGE, 4.dp), isMain = false, onClick = site::logOut)
             }
     }
+    if (account.canCopy && !account.busy) {
+        BigButton(labels.copySubscriptions, Modifier.padding(EDGE, 4.dp), isMain = false, onClick = site::copySubscriptions)
+    }
+    account.copied?.let { Text(it, Modifier.padding(EDGE, 4.dp), style = MaterialTheme.typography.bodyLarge) }
+    account.sendsLikes?.let {
+        SwitchLine(view.tellLikes, labels.sendLikesDetails, it, site::sendLikes)
+    }
     account.sendsWatched?.let {
         SwitchLine(view.tellWatched, labels.tellWatchedDetails, it, site::sendWatched)
     }

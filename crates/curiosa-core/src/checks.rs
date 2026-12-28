@@ -62,6 +62,27 @@ pub enum Look {
     AiVideos,
 }
 
+impl Look {
+    /// What it looked at, for the log.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Creator(_) => "a creator",
+            Self::NewVideos => "the new videos",
+            Self::WatchHistory => "what was watched on the site",
+            Self::AiVideos => "which videos were made with AI",
+        }
+    }
+
+    /// What it finds, for the log.
+    pub fn finds(&self) -> &'static str {
+        match self {
+            Self::Creator(_) | Self::NewVideos => "new videos",
+            Self::WatchHistory => "more videos that were watched on the site",
+            Self::AiVideos => "more videos that were made with AI",
+        }
+    }
+}
+
 /// What to look at next.
 enum Next {
     /// The site's list of the new videos of everyone.

@@ -5,9 +5,9 @@ use curiosa_core::types::Timestamp;
 use curiosa_core::words::{self, PlayProblem};
 
 pub use curiosa_core::words::{
-    about, about_creator, ago, and, blocked, comment, copied, day, download, error, feed_end,
-    hidden_ai, length, missing, not_checked, recommends_with_login, replies, repo_error,
-    setting_error, site_break, split, time, watched,
+    about, about_creator, ago, and, blocked, breaks, comment, copied, day, download,
+    download_button, error, feed_end, hidden_ai, length, missing, not_checked,
+    recommends_with_login, replies, repo_error, setting_error, split, time, watched,
 };
 use curiosa_video::ErrorKind;
 

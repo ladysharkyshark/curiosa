@@ -38,6 +38,11 @@ fn spawn<T: Send + 'static>(call: impl Future<Output = T> + Send + 'static) -> J
     TOKIO.spawn(call)
 }
 
+/// Runs something by itself, until this is dropped.
+pub fn start(call: impl Future<Output = ()> + Send + 'static) -> Stop {
+    Stop(spawn(call).abort_handle())
+}
+
 /// Runs a call until it is done, or until the future is dropped. A panic goes on to UniFFI, which makes an
 /// exception from it.
 pub async fn run<T: Send + 'static>(call: impl Future<Output = T> + Send + 'static) -> T {

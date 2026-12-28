@@ -17,6 +17,8 @@ use crate::run::run;
 pub struct Core {
     pub(crate) core: curiosa_core::Core,
     pub(crate) known: Arc<Known>,
+    /// The folder for downloads.
+    pub(crate) downloads: PathBuf,
 }
 
 /// Where everything is.
@@ -142,6 +144,10 @@ pub struct Settings {
     pub max_height: Option<u32>,
     /// Whether new videos stay out of the history.
     pub history_paused: bool,
+    /// The best quality to download, or `None` for the best that there is.
+    pub download_height: Option<u32>,
+    /// How many downloads run together.
+    pub downloads_at_once: u32,
     /// All sites, by name.
     pub sites: Vec<SiteSwitch>,
 }
@@ -243,7 +249,7 @@ impl Core {
             for (file, error) in core.failed() {
                 log::warn!("{} doesn't work: {error}", file.display());
             }
-            Ok(Arc::new(Self::new(core)))
+            Ok(Arc::new(Self::new(core, data.join("downloads"))))
         })
         .await
     }
@@ -310,6 +316,8 @@ impl Core {
             hide_ai: settings.hide_ai,
             max_height: settings.max_height,
             history_paused: settings.history_paused,
+            download_height: settings.download_height,
+            downloads_at_once: settings.downloads_at_once as u32,
             sites,
         }
     }
@@ -320,6 +328,8 @@ impl Core {
             now.hide_ai = settings.hide_ai;
             now.max_height = settings.max_height;
             now.history_paused = settings.history_paused;
+            now.download_height = settings.download_height;
+            now.downloads_at_once = settings.downloads_at_once as usize;
             for SiteSwitch { id, on, share, .. } in settings.sites {
                 now.sites_off.retain(|off| *off != id);
                 match share {
@@ -337,8 +347,8 @@ impl Core {
 }
 
 impl Core {
-    pub(crate) fn new(core: curiosa_core::Core) -> Self {
-        Self { core, known: Arc::default() }
+    pub(crate) fn new(core: curiosa_core::Core, downloads: PathBuf) -> Self {
+        Self { core, known: Arc::default(), downloads }
     }
 }
 

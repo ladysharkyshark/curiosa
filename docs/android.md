@@ -3,8 +3,9 @@
 The plan, from 2026-12-27, and what is built of it. Browsing and watching work: the start page, search,
 creators, videos with their comments, history, a few settings and the log
 ([#36](https://github.com/ladysharkyshark/curiosa/issues/36)). So do the settings of sites, and logging in with
-a token or the WebView ([#38](https://github.com/ladysharkyshark/curiosa/issues/38)). The rest of "The order" after
-step 3 is missing.
+a token or the WebView ([#38](https://github.com/ladysharkyshark/curiosa/issues/38)), and subscriptions, playlists,
+favorites and downloads ([#37](https://github.com/ladysharkyshark/curiosa/issues/37)). The rest of "The order" is
+missing.
 
 The owner wants it made like [Obelus](https://github.com/ladysharkyshark/obelus), their music player for
 Android, but with the look of our Linux app. Everything about Obelus here comes from its code and documents
@@ -65,8 +66,7 @@ How it is built:
 - Tests of the bindings run on any computer: `CoreTest` uses the real library through JNA. It showed that
   cancelling, typed errors and panics behave as above.
 
-What only Linux has so far, and Android will need, moves into the core first, so that nobody writes it twice:
-the words for downloads and for checks of subscriptions, and when subscriptions are checked.
+What only Linux has so far, and Android will need, moves into the core first, so that nobody writes it twice.
 
 ## Plugins on the phone
 
@@ -137,8 +137,7 @@ Outside the app, it goes on in Android's small window above other apps. The owne
 ## The pages
 
 - At the bottom are Home, Search, Subscriptions and Library, which has playlists, history and downloads. The
-  owner chose that on 2026-12-28, over five tabs with search at the top. Until the others exist, History is
-  there itself.
+  owner chose that on 2026-12-28, over five tabs with search at the top.
 - Home has the tabs Recommended, Popular and New, as on Linux. Back always leads to Home, and from there out of
   the app.
 - Below a video, tabs switch between related videos and comments. Comments are only loaded when someone opens
@@ -148,7 +147,9 @@ Outside the app, it goes on in Android's small window above other apps. The owne
 
 - **Downloads** run as one of Android's jobs for transfers that a person started. These have to start while the
   app is open, and show a notification, which doesn't name the video. Android can stop them at any time. The
-  core already carries on where it was.
+  core already carries on where it was. While the app is open, they also run without the job, such as when
+  someone doesn't allow notifications. A video that is downloaded plays from its file, also when its site
+  doesn't answer.
 - **Logins** open the site in Android's own WebView, because an app can't read another app's cookies. The
   owner chose that on 2026-12-27, over sending the login from the computer, an extension for Firefox,
   and Mozilla's GeckoView, which would make the app much larger.
@@ -168,7 +169,8 @@ Outside the app, it goes on in Android's small window above other apps. The owne
 - **A server at home**, such as someone's own Lewdex, needs Android's permission for the local network since
   Android 17. The app asks when someone enters such an address, and not before. Without it, connections only time
   out.
-- **New videos of subscriptions** are looked for while the app is open, as on Linux.
+- **New videos of subscriptions** are looked for while the app is open, as on Linux. The page also looks when
+  someone opens it.
 - **Moving from Linux** works with the export that exists. It has no logins.
 
 ## The order

@@ -1,5 +1,8 @@
 package io.github.ladysharkyshark.curiosa.ui
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +23,16 @@ import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
@@ -36,13 +43,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.OpenVideo
 import io.github.ladysharkyshark.curiosa.Page
+import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.CommentRow
 import io.github.ladysharkyshark.curiosa.core.CommentsView
 import io.github.ladysharkyshark.curiosa.core.Person
+import io.github.ladysharkyshark.curiosa.core.PlaylistChoice
 import io.github.ladysharkyshark.curiosa.core.WatchView
 import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.page
 import io.github.ladysharkyshark.curiosa.share
+import kotlinx.coroutines.launch
 
 /** What is below a large video. */
 @Composable
@@ -59,7 +69,7 @@ fun VideoPage(curiosa: Curiosa, video: OpenVideo, page: WatchView, onOpen: (Page
             rememberLazyListState(),
         ) {
             // Without a title there is nothing to say yet, or the video says what the problem is.
-            if (page.title.isNotEmpty()) item("about") { About(video, page, onOpen) }
+            if (page.title.isNotEmpty()) item("about") { About(curiosa, video, page, onOpen) }
             // The site answers with the address and all the rest at once.
             if (page.url == null) return@LazyColumn
             item("tabs") {
@@ -135,8 +145,7 @@ private fun CommentText(comment: CommentRow, modifier: Modifier) {
 
 /** The title, the people and what someone can do with the video. */
 @Composable
-private fun About(video: OpenVideo, page: WatchView, onOpen: (Page) -> Unit) {
-    val context = LocalContext.current
+private fun About(curiosa: Curiosa, video: OpenVideo, page: WatchView, onOpen: (Page) -> Unit) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Text(
@@ -145,12 +154,35 @@ private fun About(video: OpenVideo, page: WatchView, onOpen: (Page) -> Unit) {
             style = MaterialTheme.typography.titleLarge,
         )
         Muted(page.facts, Modifier.padding(EDGE, 2.dp, EDGE, 10.dp))
-        val people = listOfNotNull(page.creator) + page.people
-        if (people.isNotEmpty()) {
-            Chips(people, Person::name, isPink = true) { onOpen(it.page()) }
+        page.creator?.let { creator ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = EDGE),
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                Text(
+                    creator.name,
+                    Modifier.weight(1f).clickable { onOpen(creator.page()) }.padding(vertical = 12.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (page.canSubscribe) SubscribeButton(page.subscribed, onChange = video::subscribe)
+            }
+        }
+        Actions(curiosa, video, page)
+        page.told?.let {
+            Text(
+                it,
+                Modifier.padding(horizontal = EDGE, vertical = 4.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+        if (page.people.isNotEmpty()) {
+            Chips(page.people, Person::name, isPink = true) { onOpen(it.page()) }
         }
         Row(Modifier.padding(horizontal = 4.dp)) {
-            page.url?.let { url -> LinkButton(labels.share) { context.share(url) } }
             LinkButton(if (page.ai) labels.notAi else labels.markAi) { video.mark(!page.ai) }
             if (page.creator != null) {
                 LinkButton(if (page.creatorAi) labels.uploaderNotAi else labels.markUploaderAi) {
@@ -185,6 +217,70 @@ private fun About(video: OpenVideo, page: WatchView, onOpen: (Page) -> Unit) {
 }
 
 private const val FEW_TAGS = 8
+
+/** What someone can keep of the video, or tell others. */
+@Composable
+private fun Actions(curiosa: Curiosa, video: OpenVideo, page: WatchView) {
+    val context = LocalContext.current
+    var choosesPlaylist by rememberSaveable { mutableStateOf(false) }
+    val downloads by curiosa.downloads.rows.collectAsStateWithLifecycle()
+    val download = downloads?.find { it.video.site == video.site && it.video.id == video.id }?.button
+    // The download goes on without it, and Android asks at most twice.
+    val ask = rememberLauncherForActivityResult(RequestPermission()) {}
+    FlowRow(Modifier.padding(horizontal = 4.dp)) {
+        if (page.canKeep) {
+            IconWords(R.drawable.add, labels.addToPlaylist) { choosesPlaylist = true }
+        }
+        if (page.canKeep || download != null) {
+            IconWords(
+                R.drawable.downloads,
+                download?.words ?: labels.download,
+                works = download?.works != false,
+            ) {
+                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                video.download()
+            }
+        }
+        page.liked?.let {
+            IconWords(
+                if (it) R.drawable.liked else R.drawable.like,
+                if (it) labels.liked else labels.like,
+                isOn = it,
+            ) {
+                video.like(!it)
+            }
+        }
+        page.url?.let { url -> IconWords(R.drawable.share, labels.share) { context.share(url) } }
+    }
+    if (choosesPlaylist) PlaylistChoices(video) { choosesPlaylist = false }
+}
+
+/** Which playlists have the video. */
+@Composable
+private fun PlaylistChoices(video: OpenVideo, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var choices by remember { mutableStateOf<List<PlaylistChoice>?>(null) }
+    var isNaming by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { choices = video.playlists() }
+    // It would open too low, and grow.
+    val now = choices ?: return
+    val change = { action: suspend () -> Unit ->
+        scope.launch {
+            action()
+            choices = video.playlists()
+        }
+        Unit
+    }
+    Sheet(onClose) {
+        for (choice in now) {
+            ChoiceLine(choice.name, choice.has) { change { video.put(choice.id, !choice.has) } }
+        }
+        ChoiceLine(labels.newPlaylist, isChosen = false) { isNaming = true }
+    }
+    if (isNaming) {
+        NameDialog("", labels.create, { isNaming = false }) { change { video.putInNew(it) } }
+    }
+}
 
 @Composable
 private fun <T> Chips(things: List<T>, name: (T) -> String, isPink: Boolean = false, onClick: (T) -> Unit) {

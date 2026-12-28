@@ -16,15 +16,7 @@ const DONE: i64 = 3;
 
 /// Which download.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct DownloadId(i64);
-
-#[cfg(test)]
-impl DownloadId {
-    /// For tests of something else.
-    pub(crate) fn any() -> Self {
-        Self(0)
-    }
-}
+pub struct DownloadId(pub i64);
 
 /// A video that someone downloads, or has downloaded.
 #[derive(Clone, Debug, PartialEq)]

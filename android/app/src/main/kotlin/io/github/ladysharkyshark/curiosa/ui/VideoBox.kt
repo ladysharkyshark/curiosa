@@ -139,6 +139,7 @@ private fun BoxScope.Controls(
     onFull: (Boolean) -> Unit,
 ) {
     val carried by video.carried.collectAsStateWithLifecycle()
+    val hasNext by video.hasNext.collectAsStateWithLifecycle()
     var isVisible by remember(video) { mutableStateOf(true) }
     var isMenuOpen by remember { mutableStateOf(false) }
     // Counts what someone does with them, because each time starts the wait again.
@@ -227,6 +228,7 @@ private fun BoxScope.Controls(
                 Alignment.CenterVertically,
             ) {
                 Seeker(video, playing.length, Modifier.weight(1f)) { isSliding = it }
+                if (hasNext) IconAction(R.drawable.skip_next, labels.nextVideo, onClick = video::next)
                 if (isFull) {
                     IconAction(R.drawable.leave_fullscreen, labels.leaveFullscreen) { onFull(false) }
                 } else {
@@ -236,14 +238,13 @@ private fun BoxScope.Controls(
         }
     }
     carried?.let {
-        Text(
-            it,
-            Modifier.align(Alignment.BottomStart)
-                .padding(start = EDGE, bottom = 52.dp)
-                .background(shade)
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.titleSmall,
-        )
+        Row(
+            Modifier.align(Alignment.BottomStart).padding(start = EDGE, bottom = 52.dp).background(shade),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
+            LinkButton(labels.startOver) { video.seek(0) }
+        }
     }
     if (isMenuOpen) Menu(video, page, playing) { isMenuOpen = false }
 }
@@ -298,7 +299,7 @@ private fun Menu(video: OpenVideo, page: WatchView, playing: Playing, onClose: (
     Sheet(onClose) {
         MenuHeading(labels.quality)
         for (quality in page.qualities) {
-            ChoiceLine(quality.name, quality.stream.toInt() == playing.stream) {
+            ChoiceLine(quality.name, quality.stream?.toInt() == playing.stream) {
                 onClose()
                 video.choose(quality.stream)
             }

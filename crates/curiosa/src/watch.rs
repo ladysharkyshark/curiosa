@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use curiosa_core::types::{self, Stream, VideoItem};
 use curiosa_core::{
-    CallError, Core, DownloadState, LibraryError, Playback, Playlist, PlaylistId, SiteCreator,
+    CallError, Core, Download, LibraryError, Playback, Playlist, PlaylistId, SiteCreator,
     SiteVideo, Source, l10n,
 };
 use curiosa_video::{Event, State, Video, VideoBuilder};
@@ -103,7 +103,7 @@ pub struct Watch {
     liked: Option<bool>,
     playlists: Option<Playlists>,
     /// What the download of this video does, if there is one.
-    download: Option<DownloadState>,
+    download: Option<Download>,
     /// The finished download.
     pub file: Option<PathBuf>,
     pub discussion: Discussion,
@@ -318,7 +318,7 @@ impl Watch {
         let mut same = all.filter(|download| {
             download.video.site == self.site && download.video.item.id == self.video
         });
-        self.download = same.next().map(|download| download.state);
+        self.download = same.next();
         let file = self.as_item().map(|video| self.core.library().downloaded(&video));
         self.file = log_problem(file.transpose()).flatten().flatten();
     }
@@ -674,22 +674,9 @@ impl Watch {
         });
         let copy = look::action(Icon::Link, l10n().copy_link())
             .on_press(crate::Message::Copy(details.url.clone()));
-        let (words, works) = match &self.download {
-            None => (l10n().download(), keeps),
-            Some(DownloadState::Waiting) => (l10n().download_waits(), false),
-            Some(DownloadState::Running { progress: Some(progress), .. }) => {
-                (l10n().download_progress((progress * 100.0).round()), false)
-            }
-            Some(DownloadState::Running { .. }) => (l10n().download_runs(), false),
-            Some(DownloadState::Finishing) => (l10n().download_ends(), false),
-            Some(DownloadState::Paused) => (l10n().download_resume(), keeps),
-            Some(DownloadState::Failed(_)) => (l10n().download_again(), keeps),
-            // Someone deleted the file.
-            Some(DownloadState::Done) if self.file.is_none() => (l10n().download_again(), keeps),
-            Some(DownloadState::Done) => (l10n().downloaded(), false),
-        };
+        let (words, works) = words::download_button(self.download.as_ref());
         let download = look::action(Icon::Downloads, words)
-            .on_press_maybe(works.then_some(watch(Message::Download)));
+            .on_press_maybe((works && keeps).then_some(watch(Message::Download)));
         let actions = row![creator.map(|creator| person(creator, look::BOLD)), subscribe]
             .push(playlists)
             .push(download)

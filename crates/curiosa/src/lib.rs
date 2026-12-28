@@ -908,12 +908,7 @@ impl App {
         match result {
             Ok(0) => {}
             Ok(new) => {
-                let what = match looked_at {
-                    Look::WatchHistory => "more videos that were watched on the site",
-                    Look::AiVideos => "more videos that were made with AI",
-                    Look::Creator(_) | Look::NewVideos => "new videos",
-                };
-                log::info!("{site}: {new} {what}");
+                log::info!("{site}: {new} {}", looked_at.finds());
                 match self.pages.last_mut() {
                     // Its lists can have some of them.
                     _ if *looked_at == Look::AiVideos => self.refresh(),
@@ -923,13 +918,7 @@ impl App {
             }
             Err(error) => {
                 let why = words::not_checked(&self.core.site_name(site), looked_at, error);
-                let what = match looked_at {
-                    Look::Creator(_) => "a creator",
-                    Look::NewVideos => "the new videos",
-                    Look::WatchHistory => "what was watched on the site",
-                    Look::AiVideos => "which videos were made with AI",
-                };
-                log::info!("{site}: could not check {what}: {error}");
+                log::info!("{site}: could not check {}: {error}", looked_at.name());
                 let about_new = *looked_at != Look::AiVideos;
                 if about_new && matches!(self.pages.last(), Some(Page::Subscriptions(_))) {
                     self.notices = vec![why];
@@ -941,13 +930,7 @@ impl App {
 
     /// Says which sites are not checked for now.
     fn show_breaks(&mut self) {
-        for site in self.core.sites() {
-            let info = site.info();
-            let until = watch::log_problem(self.core.library().break_until(&info.id)).flatten();
-            if let Some(until) = until {
-                self.notices.push(words::site_break(&info.name, until, words::now()));
-            }
-        }
+        self.notices.extend(words::breaks(&self.core));
     }
 
     /// The ID of a site with its name.

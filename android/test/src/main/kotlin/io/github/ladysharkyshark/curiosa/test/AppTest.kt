@@ -114,7 +114,7 @@ class AppTest {
         assertFalse(device.hasObject(By.text("Related")))
         assertFalse(device.hasObject(By.text("Mark as AI")))
         device.pressBack()
-        find(By.text("History"))
+        find(By.text("Library"))
         device.waitForIdle()
         assertFalse(device.hasObject(By.desc("Close")))
     }
@@ -165,6 +165,60 @@ class AppTest {
         screenshot("window")
         val windows = device.executeShellCommand("dumpsys activity activities")
         assertTrue("there is no small window", "pinned" in windows)
+    }
+
+    /** Follows a creator, and puts one video into a playlist and into the downloads. */
+    @Test
+    fun keeping() {
+        watch()
+        press("Subscribe")
+        find(By.text("Subscribed"))
+        press("Add to playlist")
+        press("New playlist")
+        find(By.clazz("android.widget.EditText").focused(true))
+        device.executeShellCommand("input text Evening")
+        press("Create")
+        find(By.text("Evening"))
+        screenshot("playlists")
+        device.pressBack()
+        device.wait(Until.gone(By.text("Evening")), 5_000)
+        press("Download")
+        // Android's question about notifications.
+        find(By.res("com.android.permissioncontroller:id/permission_allow_button")).click()
+        find(By.text("Downloaded"), 60)
+        screenshot("kept")
+        device.pressBack()
+        pressIcon("Close")
+
+        press("Subscriptions")
+        find(By.textStartsWith("Ann of Alpha"))
+        screenshot("subscriptions")
+        press("1 creator")
+        find(By.text("Kept on this phone. The sites don't know about them."))
+        screenshot("creators")
+
+        press("Library")
+        find(By.text("Evening"))
+        screenshot("library")
+        press("Evening")
+        press("Play all")
+        find(By.res("playing"), 30)
+        device.pressBack()
+        pressIcon("Close")
+        screenshot("playlist")
+        pressIcon("Remove")
+        find(By.textStartsWith("This playlist is empty."))
+        press("Delete…")
+        press("Delete playlist")
+        find(By.text("New playlist"))
+        assertTrue(device.wait(Until.gone(By.text("Evening")), 5_000))
+
+        press("Downloads")
+        find(By.text("Save a copy"))
+        screenshot("downloads")
+        press("Delete…")
+        press("Delete the file")
+        find(By.text("The page of every video has a button to download it."))
     }
 
     private fun type(words: String) {
@@ -226,6 +280,7 @@ class AppTest {
         device.pressBack()
         find(By.desc("Close")).click()
         find(By.desc("Watched"))
+        press("Library")
         press("History")
         find(By.text("Today"))
         screenshot("history")

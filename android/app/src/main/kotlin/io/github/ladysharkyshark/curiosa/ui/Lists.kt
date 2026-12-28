@@ -106,6 +106,15 @@ fun HomePage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit) {
     }
 }
 
+/** What someone likes on the sites. */
+@Composable
+fun FavoritesPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar(labels.favorites, onBack)
+        VideoGrid(curiosa, curiosa.list(Page.Favorites, ListKind.Favorites), below)
+    }
+}
+
 /** Someone's videos. */
 @Composable
 fun CreatorPage(curiosa: Curiosa, page: Page.Creator, below: PaddingValues, onBack: () -> Unit) {
@@ -120,18 +129,25 @@ fun CreatorPage(curiosa: Curiosa, page: Page.Creator, below: PaddingValues, onBa
             }
         }
         VideoGrid(curiosa, list, below) {
-            creator?.let { CreatorHead(it) { ai -> list.markCreator(ai) } }
+            creator?.let {
+                CreatorHead(it, { ai -> list.markCreator(ai) }) { follow ->
+                    list.subscribe(follow) { curiosa.subscribed(follow) }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CreatorHead(creator: CreatorView, onMark: (Boolean) -> Unit) {
+private fun CreatorHead(creator: CreatorView, onMark: (Boolean) -> Unit, onSubscribe: (Boolean) -> Unit) {
     Column(Modifier.padding(EDGE, 8.dp, EDGE, 12.dp), Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             creator.picture?.let { PictureView(Picture.Person(creator.site, it), Modifier.size(88.dp)) }
             Column(Modifier.weight(1f).align(Alignment.CenterVertically)) {
                 Muted(creator.facts)
+                if (creator.canSubscribe) {
+                    SubscribeButton(creator.subscribed, Modifier.padding(top = 8.dp), onSubscribe)
+                }
                 // Its words start where the other ones do.
                 val words = if (creator.ai) labels.notAi else labels.markAi
                 LinkButton(words, Modifier.offset(x = (-12).dp)) { onMark(!creator.ai) }

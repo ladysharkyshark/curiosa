@@ -29,6 +29,7 @@ class OpenSite(private val curiosa: Curiosa, site: String, private val scope: Co
                 val sameAccount = before.account.loggedIn == now.account.loggedIn
                 // The site can show something else now.
                 if (!sameAccount || before.settings != now.settings) curiosa.changed()
+                if (before.account.copied == null && now.account.copied != null) curiosa.subscribed(true)
             }
         }
     }
@@ -51,6 +52,13 @@ class OpenSite(private val curiosa: Curiosa, site: String, private val scope: Co
         }
 
     fun sendWatched(on: Boolean) = act { sendWatched(on) }
+
+    fun sendLikes(on: Boolean) = act {
+        sendLikes(on)
+        curiosa.changed()
+    }
+
+    fun copySubscriptions() = act { copySubscriptions() }
 
     fun logIn(cookies: List<SiteCookies>) = act { logIn(cookies) }
 

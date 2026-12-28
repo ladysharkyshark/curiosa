@@ -26,9 +26,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.github.ladysharkyshark.curiosa.core.CommentsView
 import io.github.ladysharkyshark.curiosa.core.Level
 import io.github.ladysharkyshark.curiosa.core.Play
+import io.github.ladysharkyshark.curiosa.core.PlaylistChoice
 import io.github.ladysharkyshark.curiosa.core.PlayError
 import io.github.ladysharkyshark.curiosa.core.State
 import io.github.ladysharkyshark.curiosa.core.VideoCodec
+import io.github.ladysharkyshark.curiosa.core.VideoRow
 import io.github.ladysharkyshark.curiosa.core.Watch
 import io.github.ladysharkyshark.curiosa.core.WatchView
 import io.github.ladysharkyshark.curiosa.core.logLine
@@ -72,14 +74,45 @@ class VideoPlayer(private val app: CuriosaApp, private val curiosa: Curiosa) {
     private val _isLarge = MutableStateFlow(false)
     val isLarge: StateFlow<Boolean> = _isLarge
 
+    /** What plays after the open one. */
+    private val queue = ArrayDeque<VideoRow>()
+    private val _hasNext = MutableStateFlow(false)
+    val hasNext: StateFlow<Boolean> = _hasNext
+
     fun open(site: String, id: String) {
+        setQueue(emptyList())
+        show(site, id)
+        _isLarge.value = true
+    }
+
+    private fun setQueue(videos: List<VideoRow>) {
+        queue.clear()
+        queue.addAll(videos)
+        _hasNext.value = queue.isNotEmpty()
+    }
+
+    /** One after the other. */
+    fun playAll(videos: List<VideoRow>) {
+        val first = videos.firstOrNull() ?: return
+        logLine(Level.INFO, "plays ${videos.size} videos")
+        open(first.site, first.id)
+        setQueue(videos.drop(1))
+    }
+
+    /** Plays the next one in the same place, small or large. */
+    fun next() {
+        val video = queue.removeFirstOrNull() ?: return
+        _hasNext.value = queue.isNotEmpty()
+        show(video.site, video.id)
+    }
+
+    private fun show(site: String, id: String) {
         val now = _open.value
         if (now == null || now.site != site || now.id != id) {
             now?.close()
             logLine(Level.INFO, "$site: opens a video")
             _open.value = OpenVideo(app, curiosa, site, id)
         }
-        _isLarge.value = true
     }
 
     fun setLarge(large: Boolean) {
@@ -93,6 +126,7 @@ class VideoPlayer(private val app: CuriosaApp, private val curiosa: Curiosa) {
         _open.value?.let { logLine(Level.INFO, "${it.site}: closes the video") }
         _open.value?.close()
         _open.value = null
+        setQueue(emptyList())
         _isLarge.value = false
     }
 }
@@ -108,6 +142,7 @@ data class Playing(
     val shape: Float = 16f / 9,
     val length: Long = 0,
     val speed: Float = 1f,
+    /** `null` is the downloaded file. */
     val stream: Int? = null,
     val subtitles: List<SubtitleChoice> = emptyList(),
     /** What the subtitles say now. */
@@ -140,6 +175,12 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
     val player: ExoPlayer = buildPlayer(context, requests)
     private var isStarted = false
 
+    /** Whether another one follows. */
+    val hasNext: StateFlow<Boolean>
+        get() = curiosa.player.hasNext
+
+    fun next() = curiosa.player.next()
+
     /** Whether there is a problem, and there never was a picture. */
     val hasFailed: Boolean
         get() = _page.value.state is State.Problem && !_playing.value.hasPicture
@@ -151,7 +192,9 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
                 val (page, comments) = withContext(thread) { watch.read() to watch.comments() }
                 _page.value = page
                 _comments.value = comments
-                if (page.state == State.Ready && !isStarted) {
+                // A file that doesn't play can be followed by what the site has.
+                if (page.state != State.Ready) isStarted = false
+                else if (!isStarted) {
                     isStarted = true
                     play(withContext(thread) { watch.start() })
                     curiosa.changed()
@@ -203,7 +246,7 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
         player.setMediaItem(item, play.position.toLong())
         player.prepare()
         player.play()
-        _playing.update { it.copy(stream = play.stream.toInt()) }
+        _playing.update { it.copy(stream = play.stream?.toInt()) }
     }
 
     fun togglePlay() {
@@ -232,7 +275,7 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
 
     fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
 
-    fun choose(stream: UInt) {
+    fun choose(stream: UInt?) {
         logLine(Level.INFO, "$site: chooses another quality")
         scope.launch { withContext(thread) { watch.choose(stream) }?.let(::play) }
     }
@@ -262,6 +305,28 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
     fun moreComments() = act { moreComments() }
 
     fun toggleReplies(comment: String) = act { toggleReplies(comment) }
+
+    fun subscribe(follow: Boolean) = act {
+        attempt { subscribe(follow) }
+        curiosa.subscribed(follow)
+    }
+
+    fun like(like: Boolean) = act { like(like) }
+
+    fun download() = act { attempt { download() } }
+
+    /** All playlists, and which of them have the video. */
+    suspend fun playlists(): List<PlaylistChoice> = withContext(thread) { watch.playlists() }
+
+    suspend fun put(playlist: Long, put: Boolean) {
+        withContext(thread) { attempt { watch.put(playlist, put) } }
+        curiosa.changed()
+    }
+
+    suspend fun putInNew(name: String) {
+        withContext(thread) { attempt { watch.put(curiosa.core.createPlaylist(name), true) } }
+        curiosa.changed()
+    }
 
     fun mark(ai: Boolean) = act {
         mark(ai)
@@ -313,6 +378,8 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
                     else -> return
                 }
             logLine(Level.INFO, "$site: the player $words at ${player.currentPosition / 1000} s")
+            // Not here, because that closes the player.
+            if (state == Player.STATE_ENDED) scope.launch { curiosa.player.next() }
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {

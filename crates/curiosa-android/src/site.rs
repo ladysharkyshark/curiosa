@@ -25,6 +25,8 @@ pub struct SiteView {
     pub videos_from: String,
     /// The name of the switch for [`SitePage::send_watched`].
     pub tell_watched: String,
+    /// The name of the switch for [`SitePage::send_likes`].
+    pub tell_likes: String,
 }
 
 /// A setting of a plugin.
@@ -114,6 +116,12 @@ pub struct AccountView {
     pub kept: Option<String>,
     /// Whether to tell the site what someone watches. Only if that is possible.
     pub sends_watched: Option<bool>,
+    /// The same for what someone likes.
+    pub sends_likes: Option<bool>,
+    /// Whether [`SitePage::copy_subscriptions`] is possible.
+    pub can_copy: bool,
+    /// What came of it.
+    pub copied: Option<String>,
 }
 
 /// How someone logs in.
@@ -148,6 +156,7 @@ struct Inner {
 struct Login {
     asking: Option<Stop>,
     problem: Option<String>,
+    copied: Option<String>,
 }
 
 /// The browser that the web view has to look like, because the core uses its login as this one.
@@ -197,6 +206,7 @@ impl SitePage {
             account: self.0.account(),
             videos_from: l10n().videos_from(core.site_name(site)),
             tell_watched: l10n().tell_watched(core.site_name(site)),
+            tell_likes: l10n().send_likes(core.site_name(site)),
         }
     }
 
@@ -234,6 +244,29 @@ impl SitePage {
         Ok(())
     }
 
+    /// Whether the site gets to know what someone likes.
+    pub fn send_likes(&self, on: bool) -> Result<(), Problem> {
+        let site = &self.0.site;
+        self.0.core.library().change_settings(|settings| {
+            settings.send_favourites.retain(|other| other != site);
+            if on {
+                settings.send_favourites.push(site.clone());
+            }
+        })?;
+        self.0.listener.changed();
+        Ok(())
+    }
+
+    /// Follows everyone here that someone follows on the site.
+    pub fn copy_subscriptions(&self) {
+        let answer = self.0.core.copy_subscriptions(&self.0.site);
+        self.0.ask(
+            answer,
+            |name| l10n().logged_out(name),
+            |name, copied| Some(words::copied(name, &copied)),
+        );
+    }
+
     /// Logs in with the cookies of the web view, once the site has confirmed them. They are as
     /// `CookieManagerCompat.getCookieInfo` returns them, for each address.
     pub fn log_in(&self, cookies: Vec<SiteCookies>) {
@@ -254,13 +287,13 @@ impl SitePage {
         let names: Vec<_> = all.iter().map(|cookie| cookie.name.as_str()).collect();
         log::info!("{}: a login with the cookies {}", self.0.site, names.join(" "));
         let answer = self.0.core.log_in(&self.0.site, all, Engine::Chromium);
-        self.0.ask(answer, |name| l10n().nobody_logged_in_there(name));
+        self.0.ask(answer, |name| l10n().nobody_logged_in_there(name), |_, _| None);
     }
 
     /// Logs in with a token, once the site has confirmed it.
     pub fn log_in_with_token(&self, token: String) {
         let answer = self.0.core.log_in_with_token(&self.0.site, &token);
-        self.0.ask(answer, |name| l10n().token_refused(name));
+        self.0.ask(answer, |name| l10n().token_refused(name), |_, _| None);
     }
 
     /// Deletes the login.
@@ -286,25 +319,28 @@ impl Inner {
         self.login.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn ask(
+    /// Waits for an answer of the site. `nobody` says that nobody is logged in there, and `done` what came of it.
+    fn ask<T: Send + 'static>(
         self: &Arc<Self>,
-        answer: impl Future<Output = Result<curiosa_core::types::Account, LoginError>> + Send + 'static,
+        answer: impl Future<Output = Result<T, LoginError>> + Send + 'static,
         nobody: fn(&str) -> String,
+        done: fn(&str, T) -> Option<String>,
     ) {
         let page = Arc::downgrade(self);
         let mut login = self.login();
-        login.problem = None;
+        (login.problem, login.copied) = (None, None);
         login.asking = Some(load(answer, move |result| {
             let Some(page) = page.upgrade() else { return };
             let name = page.core.site_name(&page.site);
-            let problem = result.err().map(|error| match error {
-                LoginError::NotLoggedIn => nobody(&name),
-                LoginError::Site(error) => words::error(&name, &error),
-                error => l10n().not_saved(error.to_string()),
-            });
+            let (problem, copied) = match result {
+                Ok(answer) => (None, done(&name, answer)),
+                Err(LoginError::NotLoggedIn) => (Some(nobody(&name)), None),
+                Err(LoginError::Site(error)) => (Some(words::error(&name, &error)), None),
+                Err(error) => (Some(l10n().not_saved(error.to_string())), None),
+            };
             let result = if problem.is_some() { "failed" } else { "worked" };
-            log::info!("{}: the login {result}", page.site);
-            *page.login() = Login { asking: None, problem };
+            log::info!("{}: asking about the account {result}", page.site);
+            *page.login() = Login { asking: None, problem, copied };
             page.listener.changed();
         }));
         drop(login);
@@ -382,7 +418,11 @@ impl Inner {
             };
             format!("{needed} {kept}")
         });
-        let can_send = logged_in && features.contains(Features::REPORT_WATCHED);
+        let settings = core.library().settings();
+        let sends = |feature, sites: &[String]| {
+            let can = logged_in && features.contains(feature);
+            can.then(|| sites.iter().any(|on| on == id))
+        };
         let login = self.login();
         AccountView {
             words: if login.asking.is_some() { l10n().asking_site(name.as_str()) } else { words },
@@ -391,8 +431,12 @@ impl Inner {
             busy: login.asking.is_some(),
             problem: login.problem.clone(),
             kept,
-            sends_watched: can_send
-                .then(|| core.library().settings().send_watched.iter().any(|on| on == id)),
+            sends_watched: sends(Features::REPORT_WATCHED, &settings.send_watched),
+            sends_likes: sends(Features::SET_FAVOURITE, &settings.send_favourites),
+            can_copy: logged_in
+                && features.contains(Features::SUBSCRIPTIONS)
+                && !core.library().incognito(),
+            copied: login.copied.clone(),
         }
     }
 }
@@ -442,6 +486,16 @@ mod tests {
         assert_eq!(account.sends_watched, Some(false));
         page.send_watched(true).unwrap();
         assert_eq!(page.read().account.sends_watched, Some(true));
+        assert_eq!(account.sends_likes, Some(false));
+        page.send_likes(true).unwrap();
+        assert!(core.core.sends_favourites("alpha"));
+
+        assert!(account.can_copy);
+        page.copy_subscriptions();
+        let copied = wait(&page, &changes);
+        assert_eq!(copied.copied.as_deref(), Some("You follow 3 more creators here now."));
+        assert_eq!(core.core.library().subscriptions().unwrap().len(), 3);
+
         // The web view had this browser's name, so everything else needs it too.
         assert_eq!(core.core.user_agent("alpha"), browser().user_agent);
 

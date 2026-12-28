@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use curiosa_core::types::{
-    Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, Error, Features,
-    Header, HomeSection, Info, Link, Media, NumberSetting, Protocol, Quality, Query, RequestError,
-    Setting, SettingKind, SettingOption, Sort, Stream, Video, VideoItem, VideoPage,
+    Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
+    Features, Header, HomeSection, Info, Link, Media, NumberSetting, Protocol, Quality, Query,
+    RequestError, Setting, SettingKind, SettingOption, Sort, Stream, Video, VideoItem, VideoPage,
 };
-use curiosa_core::{Answer, CallError, Cookies, SettingValue, SettingValues, Site};
+use curiosa_core::{Answer, CallError, Cookies, Response, SettingValue, SettingValues, Site};
 use url::Url;
 
 const PAGE: usize = 12;
@@ -49,6 +49,8 @@ struct MadeUp {
     /// Only Gamma has one.
     server: Option<String>,
     login: Option<Cookies>,
+    /// How often someone asked for the videos of Bea.
+    asked: Arc<AtomicUsize>,
 }
 
 /// What Gamma can be set to.
@@ -95,14 +97,21 @@ impl MadeUp {
                 | Features::MAX_DURATION
                 | Features::UPLOADED_AFTER
                 | match id {
-                    "alpha" => Features::MIN_HEIGHT | Features::ACCOUNT | Features::REPORT_WATCHED,
+                    "alpha" => {
+                        Features::MIN_HEIGHT
+                            | Features::ACCOUNT
+                            | Features::REPORT_WATCHED
+                            | Features::SUBSCRIPTIONS
+                            | Features::FAVOURITES
+                            | Features::SET_FAVOURITE
+                    }
                     "gamma" => Features::ACCOUNT,
                     _ => Features::empty(),
                 },
             sorts: vec![Sort::Newest, Sort::MostViewed, Sort::TopRated, Sort::Longest],
             filters: vec![],
         };
-        Self { info, server: None, login: None }
+        Self { info, server: None, login: None, asked: Arc::default() }
     }
 
     fn id(&self) -> &str {
@@ -159,8 +168,12 @@ pub fn item(site: &str, words: &str, number: usize) -> VideoItem {
 
 fn ann(site: &str) -> CreatorItem {
     let name = if site == "alpha" { "Ann of Alpha" } else { "Ann of Beta" };
+    creator(site, "ann", name)
+}
+
+fn creator(site: &str, id: &str, name: &str) -> CreatorItem {
     let avatar = Some(format!("https://{site}.test/7"));
-    CreatorItem { id: "ann".into(), name: name.into(), avatar, ai: false }
+    CreatorItem { id: id.into(), name: name.into(), avatar, ai: false }
 }
 
 /// Counts when it is dropped before the end.
@@ -261,13 +274,12 @@ impl Site for MadeUp {
                 stream("h264-480", Quality::Height(480)),
             ],
         };
-        let bea = CreatorItem { id: "bea".into(), name: "Bea".into(), avatar: None, ai: false };
         self.after(Ok(Video {
             item: item(site, words, number),
             url: format!("https://{site}.test/video/{id}"),
             description: Some("What the uploader wrote, in a sentence or two.".into()),
-            favourite: None,
-            performers: vec![ann(site), bea],
+            favourite: Some(false),
+            performers: vec![ann(site), creator(site, "bea", "Bea")],
             tags: ["window", "morning", "slow", "one more tag"].map(Into::into).into(),
             related: (100..108).map(|number| item(site, "related", number)).collect(),
             media: match number {
@@ -281,7 +293,7 @@ impl Site for MadeUp {
         let site = self.id();
         self.after(Ok(Creator {
             url: format!("https://{site}.test/creator/{id}"),
-            item: CreatorItem { id, ..ann(site) },
+            item: if id == "bea" { creator(site, "bea", "Bea") } else { ann(site) },
             description: Some("What they say about themselves.".into()),
             videos: Some(VIDEOS),
             subscribers: Some(212_345),
@@ -289,7 +301,31 @@ impl Site for MadeUp {
     }
 
     fn creator_videos(&self, id: String, cursor: Option<String>) -> Answer<'_, VideoPage> {
-        self.page(&id, cursor)
+        if id != "bea" || cursor.is_some() {
+            return self.page(&id, cursor);
+        }
+        // There is a new one every time.
+        let first = 1000 - self.asked.fetch_add(1, Ordering::SeqCst);
+        let items = (first..first + PAGE).map(|number| VideoItem {
+            creator: Some(creator(self.id(), "bea", "Bea")),
+            ..item(self.id(), "bea", number)
+        });
+        self.after(Ok(VideoPage { items: items.collect(), next: None }))
+    }
+
+    fn favourites(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        self.page("favorite", cursor)
+    }
+
+    fn set_favourite(&self, _: String, _: bool) -> Answer<'_, ()> {
+        self.after(Ok(()))
+    }
+
+    fn subscriptions(&self, _: Option<String>) -> Answer<'_, CreatorPage> {
+        let site = self.id();
+        let names = [("ann", "Ann of Alpha"), ("bea", "Bea"), ("cleo", "Cleo and friends")];
+        let items = names.map(|(id, name)| creator(site, id, name)).into();
+        self.after(Ok(CreatorPage { items, next: None, missing: vec![] }))
     }
 
     fn comments(&self, _: String, cursor: Option<String>) -> Answer<'_, CommentPage> {
@@ -309,6 +345,35 @@ impl Site for MadeUp {
         ];
         let next = cursor.is_none().then(|| "second".into());
         self.after(Ok(CommentPage { items, next }))
+    }
+
+    /// The parts of a short video, whatever someone asks for. The ones in the app can't be read here.
+    fn open<'a>(
+        &'a self,
+        url: &'a str,
+        _: &'a [Header],
+    ) -> Answer<'a, (String, Response), RequestError> {
+        let parts: [&[u8]; 3] = [
+            include_bytes!("../../curiosa-core/src/download/testdata/ts0.ts"),
+            include_bytes!("../../curiosa-core/src/download/testdata/ts1.ts"),
+            include_bytes!("../../curiosa-core/src/download/testdata/ts2.ts"),
+        ];
+        let name = url.rsplit('/').next().unwrap_or_default();
+        let body = match name {
+            "index.m3u8" => {
+                let parts = (0..3).map(|part| format!("#EXTINF:1,\n{part}.ts\n"));
+                let end = "#EXT-X-ENDLIST\n".to_owned();
+                let head = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n".to_owned();
+                Some([head].into_iter().chain(parts).chain([end]).collect::<String>().into_bytes())
+            }
+            "0.ts" | "1.ts" | "2.ts" => {
+                Some(parts[usize::from(name.as_bytes()[0] - b'0')].to_vec())
+            }
+            _ => None,
+        };
+        let status = if body.is_some() { 200 } else { 404 };
+        let body = body.unwrap_or_default().into();
+        self.after(Ok((url.into(), Response { status, body, ..Response::default() })))
     }
 
     fn image<'a>(&'a self, url: &'a str) -> Answer<'a, Vec<u8>, RequestError> {
@@ -379,7 +444,11 @@ mod tests {
     /// The core with the made-up sites, and an empty library.
     pub fn core() -> crate::core::Core {
         let library = Library::in_memory().unwrap();
-        crate::core::Core::new(curiosa_core::Core::with_sites(sites(), library))
+        static NUMBER: AtomicUsize = AtomicUsize::new(0);
+        let number = NUMBER.fetch_add(1, Ordering::SeqCst);
+        let name = format!("curiosa-android-{}-{number}", std::process::id());
+        let downloads = std::env::temp_dir().join(name);
+        crate::core::Core::new(curiosa_core::Core::with_sites(sites(), library), downloads)
     }
 
     /// Waits for what a listener is told.
@@ -407,7 +476,7 @@ mod tests {
 
         /// Tries again after every change, until there is something.
         pub fn wait<T>(&self, mut read: impl FnMut() -> Option<T>) -> T {
-            let end = Instant::now() + Duration::from_secs(10);
+            let end = Instant::now() + Duration::from_secs(30);
             loop {
                 if let Some(value) = read() {
                     return value;
