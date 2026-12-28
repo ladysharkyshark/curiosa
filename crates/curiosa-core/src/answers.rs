@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 
 use crate::core::log_problem;
 use crate::library::{Asked, Permit, Question};
-use crate::types::{CommentPage, Creator, VideoPage};
+use crate::types::{CommentPage, Creator, VideoItem, VideoPage};
 use crate::{Answer, Core, LibraryError, What};
 
 /// An answer that can be kept.
@@ -16,6 +16,11 @@ pub(crate) trait Keep: Clone + Serialize + DeserializeOwned + Send + 'static {
     /// plugin, and asking again is better than showing it for an hour. `server` is the one that someone
     /// entered in the plugin's settings.
     fn to_keep(&self, server: Option<&str>) -> Option<Self>;
+
+    /// The videos in it, which can say that they were made with AI.
+    fn videos(&self) -> &[VideoItem] {
+        &[]
+    }
 }
 
 impl Keep for VideoPage {
@@ -30,6 +35,10 @@ impl Keep for VideoPage {
             item.thumbnail.take_if(|url| has_ip(url));
         }
         (!page.items.is_empty()).then_some(page)
+    }
+
+    fn videos(&self) -> &[VideoItem] {
+        &self.items
     }
 }
 
@@ -67,6 +76,7 @@ impl Core {
         ask: impl FnOnce() -> Answer<'static, T>,
     ) -> Answer<'static, T> {
         let Some(asked) = self.asked(site, question, cursor) else { return ask() };
+        let site_id = asked.site.clone();
         if let Some(answer) = or_log(self.library().answer(&asked)).flatten() {
             log::debug!("{site}: answered from the library");
             return Box::pin(async { Ok(answer) });
@@ -75,6 +85,7 @@ impl Core {
         let (core, answer) = (self.clone(), ask());
         Box::pin(async move {
             let answer = answer.await?;
+            log_problem(core.library().found_ai(&site_id, answer.videos()).map(drop));
             core.keep(pending, &answer);
             Ok(answer)
         })

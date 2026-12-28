@@ -17,6 +17,21 @@ pub fn recommends_with_login(site: &str) -> String {
 pub const NO_RECOMMENDATIONS: &str = "No recommendations yet. Sites recommend videos to people who \
      are logged in. Once you log in to one, its recommendations appear here.";
 
+/// Says that a list hides videos that were made with AI, or nothing if it hides none.
+pub fn hidden_ai(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 AI video is hidden.".into()),
+        count => Some(format!("{count} AI videos are hidden.")),
+    }
+}
+
+/// Instead of the videos of a creator who is hidden.
+pub const HIDDEN_AI_CREATOR: &str = "Their videos are hidden. This uploader is marked as AI.";
+
+/// Instead of a video that someone opened, for example with its address.
+pub const HIDDEN_AI_VIDEO: &str = "This video was made with AI. Your settings hide such videos.";
+
 /// Explains an error of a site, and what helps.
 pub fn error(site: &str, error: &CallError) -> String {
     use types::{Block, Error, RequestError};

@@ -166,7 +166,7 @@ fn creator(card: ElementRef) -> Option<CreatorItem> {
     let name = name.or_else(|| links.clone().find_map(text));
     let name = name.or_else(|| title(image?, "alt").or_else(|| title(image?, "title")))?;
     let avatar = image.and_then(|image| image.attr("src")).map(Into::into);
-    Some(CreatorItem { id: id.clone(), name, avatar })
+    Some(CreatorItem { id: id.clone(), name, avatar, ai: false })
 }
 
 #[cfg(test)]

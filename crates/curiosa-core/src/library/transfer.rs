@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     Library, LibraryError, PlaylistId, Result, find_video, put_video, read_video, video_columns,
 };
-use super::{playlists, subscriptions};
+use super::{ai, playlists, subscriptions};
 use crate::types::{CreatorItem, VideoItem};
 use crate::{SiteCreator, SiteVideo};
 
@@ -34,6 +34,18 @@ struct Export {
     subscriptions: Vec<ExportedSubscription>,
     #[serde(default)]
     playlists: Vec<ExportedPlaylist>,
+    /// What someone marked as AI, or as not AI. Files from before this existed don't have it.
+    #[serde(default)]
+    ai_marks: Vec<ExportedAiMark>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedAiMark {
+    site: String,
+    /// Whether it is about a creator, and not a video.
+    of_creator: bool,
+    id: String,
+    ai: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -83,14 +95,14 @@ struct ExportedCreator {
 }
 
 impl From<CreatorItem> for ExportedCreator {
-    fn from(CreatorItem { id, name, avatar }: CreatorItem) -> Self {
+    fn from(CreatorItem { id, name, avatar, .. }: CreatorItem) -> Self {
         Self { id, name, avatar }
     }
 }
 
 impl From<ExportedCreator> for CreatorItem {
     fn from(ExportedCreator { id, name, avatar }: ExportedCreator) -> Self {
-        Self { id, name, avatar }
+        Self { id, name, avatar, ai: false }
     }
 }
 
@@ -117,13 +129,14 @@ impl From<ExportedVideo> for SiteVideo {
             rating: None,
             uploaded: video.uploaded,
             creator: video.creator.map(Into::into),
+            ai: false,
         };
         Self { site: video.site, item }
     }
 }
 
 impl Library {
-    /// The history, subscriptions and playlists as JSON, without the settings and pictures.
+    /// The history, subscriptions, playlists and marks for AI as JSON, without the settings and pictures.
     pub fn export(&self) -> Result<String> {
         let mut state = self.lock();
         // All of it from the same moment.
@@ -165,7 +178,13 @@ impl Library {
             Ok(ExportedPlaylist { name, watch_later, videos })
         });
         let playlists = playlists.collect::<Result<_>>()?;
-        let export = Export { curiosa_library: VERSION, history, subscriptions, playlists };
+        let sql = "SELECT site, of_creator, id, by_hand FROM ai_marks WHERE by_hand IS NOT NULL";
+        let ai_marks = collect(&db, sql, [], |row| {
+            let (site, of_creator) = (row.get(0)?, row.get(1)?);
+            Ok(ExportedAiMark { site, of_creator, id: row.get(2)?, ai: row.get(3)? })
+        })?;
+        let export =
+            Export { curiosa_library: VERSION, history, subscriptions, playlists, ai_marks };
         // Only fails for types that JSON cannot have.
         serde_json::to_string_pretty(&export).map_err(LibraryError::NotAnExport)
     }
@@ -216,6 +235,9 @@ impl Library {
                     imported.playlist_videos +=
                         u32::from(playlists::add(change, playlist, video)?);
                 }
+            }
+            for ExportedAiMark { site, of_creator, id, ai } in export.ai_marks {
+                ai::mark_by_hand(change, &site, of_creator, &id, ai)?;
             }
             Ok(imported)
         })

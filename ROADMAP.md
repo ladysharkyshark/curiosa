@@ -77,6 +77,11 @@ Android will call the same core, so it is shaped for that from the start:
   - Logging in or out, or removing a plugin, deletes everything of the site. A plugin whose file changed
     is asked again. Deleting the history deletes all of it.
   - It is at most 20 MB, and the oldest goes first.
+- Videos that were made with AI are hidden in the core (`library/ai.rs`), so that all apps do the same. A
+  `Feed` and the library's own lists leave them out and count them. The app only asks `Library::hides`
+  for what isn't in a list. The answers of sites are kept with them, so the setting works at once.
+- A site with the feature `ai-videos` has a list of them, which `checks.rs` reads once a day, because the
+  site's other lists don't say which ones they are. At most 10 pages, with 10 seconds between them.
 
 ## Tests
 

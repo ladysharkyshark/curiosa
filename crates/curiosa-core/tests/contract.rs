@@ -37,6 +37,8 @@ enum Mood {
     Fine,
     Offline,
     Status(u16),
+    /// Refuses everything after so many requests.
+    RefusesAfter(usize),
     /// Every page has only this.
     Says(&'static str),
     /// Pages end after so many thousandths.
@@ -73,7 +75,11 @@ impl Fetch for Saved {
             || request.cookies.header(&request.url).contains("test-login=1");
         let mut pages = self.pages.iter().filter(|page| logged_in || !page.login);
         let page = pages.find(|page| request.url.as_str().starts_with(&page.url));
-        self.requests.lock().unwrap().push(request.url);
+        let before = {
+            let mut requests = self.requests.lock().unwrap();
+            requests.push(request.url);
+            requests.len() - 1
+        };
         let refused = !logged_in && self.tokens.load(Ordering::Relaxed);
         let found = page.map_or(if refused { 401 } else { 404 }, |page| page.status);
         let page = page.filter(|page| page.status == 200).map(|page| page.body.as_str());
@@ -82,9 +88,10 @@ impl Fetch for Saved {
                 return Box::pin(async { Err(RequestError::Network("offline".into())) });
             }
             (Mood::Status(status), _) => (status, String::new()),
+            (Mood::RefusesAfter(count), _) if before >= count => (403, String::new()),
             (Mood::Says(text), _) => (200, text.into()),
             (_, None) => (found, String::new()),
-            (Mood::Fine, Some(page)) => (200, page.into()),
+            (Mood::Fine | Mood::RefusesAfter(_), Some(page)) => (200, page.into()),
             (Mood::Cut(part), Some(page)) => {
                 (200, page[..page.floor_char_boundary(page.len() * part / 1000)].into())
             }
@@ -110,6 +117,7 @@ enum List {
     Favourites,
     NewVideos,
     WatchHistory,
+    AiVideos,
 }
 
 struct Site {
@@ -147,6 +155,7 @@ impl Site {
             (List::Favourites, Features::FAVOURITES),
             (List::NewVideos, Features::NEW_VIDEOS),
             (List::WatchHistory, Features::WATCH_HISTORY),
+            (List::AiVideos, Features::AI_VIDEOS),
         ];
         lists.into_iter().filter(|(_, feature)| self.has(*feature)).map(|(list, _)| list)
     }
@@ -160,6 +169,7 @@ impl Site {
             List::Favourites => self.with_login("1").favourites(cursor).await,
             List::NewVideos => self.with_login("1").new_videos(cursor).await,
             List::WatchHistory => self.with_login("1").watch_history(cursor).await,
+            List::AiVideos => self.plugin.ai_videos(cursor).await,
         }
     }
 
@@ -209,6 +219,7 @@ impl Site {
                 List::Home(_) => "home",
                 List::Search => "search",
                 List::Creator => "creator_videos",
+                List::AiVideos => "ai_videos",
                 // Below, with the rest of the account.
                 List::OwnHome | List::Favourites | List::NewVideos | List::WatchHistory => continue,
             };
@@ -363,6 +374,9 @@ async fn lists_videos() {
         for list in site.lists() {
             let first = site.list(list, None).await.unwrap();
             check_page(&first);
+            if let List::AiVideos = list {
+                assert!(first.items.iter().all(|item| item.ai));
+            }
             let asked = site.requests();
             if let Some(cursor) = first.next {
                 let second = site.list(list, Some(cursor.clone())).await.unwrap();
@@ -671,6 +685,21 @@ async fn says_when_the_site_does_not_work() {
                 assert!(missing, "{name}: {result:?}");
             }
         }
+    }
+}
+
+/// Nobody asked for this list just now, so it isn't worth another request.
+#[tokio::test]
+async fn stops_reading_ai_videos_at_a_refusal() {
+    for site in sites().await.iter().filter(|site| site.has(Features::AI_VIDEOS)) {
+        site.plugin.ai_videos(None).await.unwrap();
+        for count in 0..site.requests().len() {
+            site.set(Mood::RefusesAfter(count));
+            let result = site.plugin.ai_videos(None).await;
+            assert!(matches!(result, Err(CallError::Site(Error::Request(_)))), "{result:?}");
+            assert_eq!(site.requests().len(), count + 1);
+        }
+        site.set(Mood::Fine);
     }
 }
 

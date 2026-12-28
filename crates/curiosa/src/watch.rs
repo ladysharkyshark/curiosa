@@ -70,6 +70,10 @@ pub enum Message {
     Download,
     /// Adds the video to the favourites on the site, or takes it out.
     Like(bool),
+    /// Says whether the video was made with AI.
+    MarkAi(bool),
+    /// Plays it although it was made with AI.
+    WatchAnyway,
 }
 
 pub struct Watch {
@@ -84,6 +88,12 @@ pub struct Watch {
     pub item: Option<VideoItem>,
     pub details: Details,
     related: Vec<Arc<SiteVideo>>,
+    /// How many of the related ones are hidden.
+    hidden: usize,
+    /// Whether the video counts as AI, and whether its creator does.
+    ai: (bool, bool),
+    /// Whether someone wants to watch it although it is AI.
+    anyway: bool,
     pub player: Option<Player>,
     /// Where to start, and later where the video is.
     pub position: Duration,
@@ -154,6 +164,9 @@ impl Watch {
             item,
             details,
             related: vec![],
+            hidden: 0,
+            ai: (false, false),
+            anyway: false,
             player: None,
             position: Duration::ZERO,
             saved: Duration::ZERO,
@@ -220,26 +233,30 @@ impl Watch {
             }
             Err(error) => log::info!("{}: no streams: {error:?}", self.site),
         }
-        let related = details
-            .related
-            .iter()
-            .map(|item| Arc::new(SiteVideo { site: self.site.clone(), item: item.clone() }));
-        self.related = related.collect();
         self.item = Some(details.item.clone());
         self.liked = details.favourite;
-        let stream = details.media.as_ref().map_or(0, |media| {
-            best_stream(&media.streams, self.core.library().settings().max_height)
-        });
-        let plays = details.media.is_ok();
         self.details = Details::Ready(details);
         self.refresh(core);
+        self.start(sound, core)
+    }
+
+    /// Plays the video once its details are there, unless it plays already or is hidden.
+    pub fn start(&mut self, sound: Sound, core: &Core) -> Task<crate::Message> {
+        let Details::Ready(details) = &self.details else { return Task::none() };
+        if self.is_hidden() {
+            return Task::none();
+        }
+        let stream =
+            details.media.as_ref().ok().map(|media| {
+                best_stream(&media.streams, self.core.library().settings().max_height)
+            });
         if self.player.is_none() {
             self.play_file(sound);
         }
         // There is no file, or it didn't work.
-        if self.player.is_none() && plays {
+        if self.player.is_none() && stream.is_some() {
             self.open_in_library();
-            self.play(Some(stream), sound);
+            self.play(stream, sound);
         }
         if self.discussion.is_new() {
             return self.discussion.more(self.id, &self.site, &self.video, core);
@@ -278,9 +295,31 @@ impl Watch {
         }
     }
 
-    /// Asks the library about the creator and the playlists.
+    /// Whether not to play it, because it was made with AI. Someone who downloaded it wants to see it.
+    pub fn is_hidden(&self) -> bool {
+        self.ai.0 && !self.anyway && self.file.is_none() && self.core.library().settings().hide_ai
+    }
+
+    /// Asks the library about the creator, the playlists and what was made with AI.
     pub fn refresh(&mut self, core: &Core) {
         self.refresh_download(core);
+        let library = self.core.library();
+        let video = self.as_item();
+        let creator = video.as_ref().and_then(|video| video.item.creator.as_ref());
+        self.ai = (
+            video.as_ref().is_some_and(|video| library.is_ai(video)),
+            creator.is_some_and(|creator| library.is_ai_creator(&self.site, creator)),
+        );
+        // Someone who marks a video doesn't have to stop watching it.
+        self.anyway |= self.player.is_some();
+        if let Details::Ready(details) = &self.details {
+            let related = details.related.iter();
+            let related =
+                related.map(|item| SiteVideo { site: self.site.clone(), item: item.clone() });
+            let (hidden, related): (Vec<_>, Vec<_>) = related.partition(|item| library.hides(item));
+            self.hidden = hidden.len();
+            self.related = related.into_iter().map(Arc::new).collect();
+        }
         let subscribed = self
             .creator()
             .map(|creator| self.core.library().is_subscribed(&creator.site, &creator.item.id));
@@ -440,6 +479,16 @@ impl Watch {
                     crate::Message::Liked(id, like, result.map_err(Arc::new))
                 });
             }
+            Message::MarkAi(ai) => {
+                let Some(video) = self.as_item() else { return Task::none() };
+                log_problem(self.core.library().mark_ai(&video, ai));
+                self.refresh(core);
+                return self.start(*sound, core);
+            }
+            Message::WatchAnyway => {
+                self.anyway = true;
+                return self.start(*sound, core);
+            }
             message => self.control(message, sound),
         }
         Task::none()
@@ -540,7 +589,9 @@ impl Watch {
             | Message::MoreComments
             | Message::Replies(_)
             | Message::Download
-            | Message::Like(_) => {}
+            | Message::Like(_)
+            | Message::MarkAi(_)
+            | Message::WatchAnyway => {}
         }
     }
 
@@ -595,9 +646,10 @@ impl Watch {
         let two_columns = width >= TWO_COLUMNS;
         let right = if two_columns { (width * 0.36).round() } else { width };
         let left = if two_columns { width - right - 32.0 } else { width };
-        let related = (!self.related.is_empty()).then(|| {
+        let related = (!self.related.is_empty() || self.hidden > 0).then(|| {
             let title = text("Related").size(22).font(look::BOLD).line_height(1.1);
-            column![title, card::grid(&self.related, left, names, pictures)]
+            let hidden = look::hidden_ai(self.hidden as u32);
+            column![title, hidden, card::grid(&self.related, left, names, pictures)]
                 .spacing(12)
                 .padding(padding::top(24))
         });
@@ -671,6 +723,17 @@ impl Watch {
             .wrap();
 
         let facts = text(words::about(&self.site_name, &details.item)).style(text::secondary);
+        // As high as the text beside it.
+        let mark = |words, message| {
+            iced::widget::button(text(words)).padding(0).style(look::link).on_press(message)
+        };
+        let words = if self.ai.0 { "Not AI" } else { "Mark as AI" };
+        let mark_video = keeps.then(|| mark(words, watch(Message::MarkAi(!self.ai.0))));
+        let mark_creator = self.creator().filter(|_| keeps).map(|creator| {
+            let words = if self.ai.1 { "Uploader isn't AI" } else { "Mark uploader as AI" };
+            mark(words, crate::Message::MarkAiCreator(creator, !self.ai.1))
+        });
+        let facts = row![facts, mark_video, mark_creator].spacing(18).wrap();
         let with = others.peek().is_some().then(|| {
             let with = container(text("With").style(text::secondary)).center_y(look::HEIGHT);
             row![with].extend(others.map(|who| person(who, look::MEDIUM).into())).spacing(14).wrap()

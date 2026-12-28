@@ -4,8 +4,8 @@ use curiosa_core::types::{Timestamp, VideoItem};
 use std::time::Duration;
 
 pub use curiosa_core::words::{
-    NO_RECOMMENDATIONS, ago, blocked, copied, count, error, recommends_with_login, repo_error,
-    setting_error, site_break, time,
+    HIDDEN_AI_CREATOR, HIDDEN_AI_VIDEO, NO_RECOMMENDATIONS, ago, blocked, copied, count, error,
+    hidden_ai, recommends_with_login, repo_error, setting_error, site_break, time,
 };
 use curiosa_video::ErrorKind;
 

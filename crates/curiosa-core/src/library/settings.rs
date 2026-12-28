@@ -20,6 +20,8 @@ pub struct Settings {
     pub max_height: Option<u32>,
     /// Whether new videos stay out of the history.
     pub history_paused: bool,
+    /// Whether videos that were made with AI stay out of all lists.
+    pub hide_ai: bool,
     /// Where downloads go, or `None` for the usual folder.
     pub download_folder: Option<PathBuf>,
     /// The best quality to download, such as 1080, or `None` for the best that there is.
@@ -50,6 +52,7 @@ impl Default for Settings {
             muted: false,
             max_height: None,
             history_paused: false,
+            hide_ai: true,
             download_folder: None,
             download_height: None,
             downloads_at_once: 2,

@@ -25,6 +25,9 @@ const RARELY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const FEED_PAGES: usize = 3;
 /// How many pages of what someone watched on the site to read the first time. Later, usually one.
 const HISTORY_PAGES: usize = 50;
+/// How often to read a site's list of videos that were made with AI, and at most how many pages.
+const AI_AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
+const AI_PAGES: usize = 10;
 /// How long a site is left alone after someone opened something on it.
 const QUIET: Duration = Duration::from_secs(5);
 
@@ -35,7 +38,7 @@ pub struct Checked {
     pub site: String,
     /// What it looked at.
     pub what: Look,
-    /// How many videos are new, or newly known as watched.
+    /// How many videos are new, or newly known as watched or as made with AI.
     pub result: Result<u32, CallError>,
 }
 
@@ -48,6 +51,8 @@ pub enum Look {
     NewVideos,
     /// What someone watched on the site itself.
     WatchHistory,
+    /// The site's list of videos that were made with AI.
+    AiVideos,
 }
 
 /// What to look at next.
@@ -56,6 +61,8 @@ enum Next {
     Feed,
     /// What someone watched on the site.
     History,
+    /// The videos that the site says were made with AI.
+    Ai,
     Creator(SiteCreator),
 }
 
@@ -123,7 +130,8 @@ impl Core {
     /// reads that instead, and only checks the creators in it once a week.
     ///
     /// It also reads which videos someone watched on the sites that have a history, see
-    /// [`Library::seen`](crate::Library::seen).
+    /// [`Library::seen`](crate::Library::seen). And once a day, it reads the newest pages of the lists
+    /// of videos that were made with AI, if those are hidden.
     ///
     /// This takes long, because it only asks each site once in some seconds, and what someone opens
     /// goes first. Dropping it stops it. If a site is being checked already, that check goes on with
@@ -154,7 +162,7 @@ impl Core {
                 let checked = core.check_next(&site, &mut last).await?;
                 let goes_on = match checked.what {
                     Look::Creator(_) => is_about_one_creator,
-                    Look::NewVideos | Look::WatchHistory => is_about_one_list,
+                    Look::NewVideos | Look::WatchHistory | Look::AiVideos => is_about_one_list,
                 };
                 let stop = checked.result.as_ref().is_err_and(|error| !goes_on(error));
                 Some((checked, (core, site, last, stop)))
@@ -205,6 +213,14 @@ impl Core {
                     let result = result.transpose()?;
                     return Some(Checked { site: site.into(), what: Look::WatchHistory, result });
                 }
+                Next::Ai => {
+                    let result = self.read_ai_list(site).await;
+                    **last = Some(Instant::now());
+                    if result.as_ref().is_err_and(is_about_one_list) {
+                        log_problem(library.tried_ai_list(site, false));
+                    }
+                    return Some(Checked { site: site.into(), what: Look::AiVideos, result });
+                }
             };
             let id = creator.item.id.clone();
             let pending = self.pending_check(site, &id);
@@ -214,6 +230,7 @@ impl Core {
                 Ok(page) => {
                     **last = Some(Instant::now());
                     log_problem(library.accepted(site));
+                    log_problem(library.found_ai(site, &page.items).map(drop));
                     match library.checked(&creator, &page.items) {
                         Ok(new) => {
                             // Otherwise their page could be older than this check.
@@ -261,6 +278,7 @@ impl Core {
                 break;
             }
         }
+        log_problem(library.found_ai(site, &videos).map(drop));
         // This doesn't end a break, because the site can still refuse the pages of creators.
         let new = library.feed_read(site, &videos);
         if new.as_ref().is_ok_and(|new| *new > 0) {
@@ -298,6 +316,30 @@ impl Core {
         Ok(new.inspect_err(|error| log::warn!("could not save what was watched: {error}")).ok())
     }
 
+    /// Reads the newest videos that the site says were made with AI, up to what is known. Each page
+    /// is saved right away, and returns how many we didn't know.
+    async fn read_ai_list(&self, site: &str) -> Result<u32, CallError> {
+        let (library, mut new, mut cursor) = (self.library(), 0, None);
+        let worked = library.ai_list_tried(site).is_ok_and(|tried| tried.is_some_and(|(_, ok)| ok));
+        for number in 0..AI_PAGES {
+            if number > 0 {
+                tokio::time::sleep(PAUSE).await;
+            }
+            let page = self.ask(site, |site| async move { site.ai_videos(cursor).await }).await?;
+            // A page can be from several lists of the site, of which only one goes on with new videos.
+            let known = page.items.iter().filter(|item| library.knows_ai(site, &item.id)).count();
+            let up_to_date = worked && known * 10 >= page.items.len() * 9;
+            let found = library.found_ai(site, &page.items);
+            new += found.inspect_err(|error| log::warn!("could not save it: {error}")).unwrap_or(0);
+            cursor = page.next;
+            if up_to_date || cursor.is_none() {
+                break;
+            }
+        }
+        log_problem(library.tried_ai_list(site, true));
+        Ok(new)
+    }
+
     /// Whether a site has a list of the new videos of everyone that someone follows there.
     fn has_feed(&self, site: &str) -> bool {
         self.has_own(site, Features::NEW_VIDEOS)
@@ -323,6 +365,16 @@ impl Core {
                 && library.watched_there_tried(site)?.is_none_or(|tried| tried <= before)
             {
                 return Ok(Some(Next::History));
+            }
+            let has_list = |site: Arc<dyn Site>| site.info().features.contains(Features::AI_VIDEOS);
+            if library.settings().hide_ai
+                && self.site(site).is_some_and(has_list)
+                && !self.has_break(site)
+                && library.ai_list_tried(site)?.is_none_or(|(tried, _)| {
+                    tried <= library.now().saturating_sub(AI_AGAIN.as_secs())
+                })
+            {
+                return Ok(Some(Next::Ai));
             }
             // Nobody to look for.
             let Some(_) = library.unchecked(site, Timestamp::MAX, Timestamp::MAX)? else {

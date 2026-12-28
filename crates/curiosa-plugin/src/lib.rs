@@ -222,6 +222,13 @@ pub trait Plugin {
         unsupported(cursor)
     }
 
+    /// The videos that the site says were made with AI, the newest first. For sites where not every list
+    /// says so in [`VideoItem::ai`]. The app reads the first pages now and then, and hides these videos
+    /// wherever they are.
+    fn ai_videos(cursor: Option<String>) -> impl Future<Output = Result<VideoPage>> {
+        unsupported(cursor)
+    }
+
     /// Tells the site how far they watched a video, in seconds. The app calls it while it plays and at
     /// the end, if they turned that on.
     fn report_watched(
@@ -380,6 +387,11 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
         P::watch_history(cursor).await
     }
 
+    async fn ai_videos(cursor: Option<String>) -> Result<VideoPage> {
+        start::<P>();
+        P::ai_videos(cursor).await
+    }
+
     async fn report_watched(video: String, position: u32, duration: Option<u32>) -> Result<()> {
         start::<P>();
         P::report_watched(video, position, duration).await
@@ -501,6 +513,7 @@ impl VideoItem {
             uploaded: None,
             creator: None,
             watched: None,
+            ai: false,
         }
     }
 }

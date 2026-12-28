@@ -44,7 +44,12 @@ fn read(id: String, url: String, page: &Value) -> Result<Creator> {
         (name, &top["siteLogoURL"], &top["videoCount"], &channel["subscribeButtonsProps"])
     };
     Ok(Creator {
-        item: CreatorItem { id, name: text(name).or_changed("no name")?, avatar: text(avatar) },
+        item: CreatorItem {
+            id,
+            name: text(name).or_changed("no name")?,
+            avatar: text(avatar),
+            ai: false,
+        },
         url,
         description: text(&page["aboutMeComponent"]["text"]).map(|html| plain(&html)),
         videos: number(videos),
@@ -61,6 +66,7 @@ fn user(id: String, url: String, html: &str) -> Result<Creator> {
             id,
             name: text(&user["name"]).or_changed("no name")?,
             avatar: text(&user["thumbURL"]),
+            ai: false,
         },
         url,
         description: None,

@@ -59,6 +59,9 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Watched videos have a check mark in the top right corner of their picture, everywhere. As in Lewdex, a
   video counts as watched once it was at 90% of its length, also after skipping there, and stays so
   until it is deleted from the history. A video also has the mark if its site says that it was watched.
+- Videos that were made with AI are hidden in every list, unless a setting says otherwise. Only what a site
+  says and what someone marks by hand counts. Titles and names don't, because the owner finds that too
+  fragile. Lewdex needs nothing for it. Nothing is deleted, and downloads stay visible.
 - A video that is partly scrolled out of the window is cut off, not shrunk. A patched GStreamer is fine
   for that. Our own video sink isn't.
 - Incognito exists, but nobody should put more work into it.
@@ -78,7 +81,10 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - History has one entry per video, and the last time counts.
 - Incognito refuses to add anything, but allows deleting. It is off at every start. Downloads are
   refused while it is on.
-- Exports leave out settings and logins.
+- Marks for AI: what someone says about a video counts most, then what the site says about the video, then
+  the same for its uploader. One AI video says nothing about its uploader. A list says how many it hides,
+  and those from the sites can show them. Deleting the history also deletes what the sites said.
+- Exports leave out settings and logins, and have the marks that someone made by hand.
 - The first check of a new subscription marks all present videos as old.
 - Downloads: the best quality by default, 2 at once. At the same height, a file comes before HLS, and
   AV1 before H.264.

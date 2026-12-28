@@ -104,17 +104,24 @@ fn video(card: ElementRef, now: Timestamp) -> Option<VideoItem> {
         duration: text("var.duration").and_then(|text| duration(&text)),
         views: text(".views var").and_then(|text| count(&text)),
         uploaded: text("var.added").and_then(|text| ago(&text, now)),
-        creator: first(card, ".usernameWrap a[href]").and_then(creator),
+        creator: first(card, ".usernameWrap a[href]")
+            .and_then(creator)
+            .map(|creator| CreatorItem { ai: has_ai_icon(card, ""), ..creator }),
         // Only for someone who is logged in. It doesn't say how far they watched.
         watched: first(card, ".watchedVideo").map(|_| Watched { position: None, finished: true }),
         ..VideoItem::new(id, link.attr("title")?)
     })
 }
 
+/// Whether something in here says that a creator "was generated using AI".
+pub fn has_ai_icon(element: ElementRef, inside: &str) -> bool {
+    first(element, &format!("{inside} i.ph-icon-ai")).is_some()
+}
+
 /// From a link to a model, pornstar, channel or user. The ID is the path.
 pub fn creator(link: ElementRef) -> Option<CreatorItem> {
     let id = creator_id(link.attr("href")?)?;
-    Some(CreatorItem { id, name: text(link)?, avatar: None })
+    Some(CreatorItem { id, name: text(link)?, avatar: None, ai: false })
 }
 
 /// The first two parts of a path, such as `model/name`.
@@ -213,7 +220,10 @@ mod tests {
         assert_eq!(creator, ("pornstar/sample-pornstar-1", "Sample Name 1"));
         assert_eq!(items[1].duration, Some(5064));
         assert_eq!(items[1].views, Some(813));
-        assert_eq!(items[1].creator.as_ref().unwrap().id, "channels/sample-channel-1");
+        let second = items[1].creator.as_ref().unwrap();
+        assert_eq!(second.id, "channels/sample-channel-1");
+        // The icon beside the name.
+        assert!(!items[0].creator.as_ref().unwrap().ai && second.ai);
     }
 
     #[test]

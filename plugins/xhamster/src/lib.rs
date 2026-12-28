@@ -24,7 +24,7 @@ impl Plugin for XHamster {
         Info {
             id: "xhamster".into(),
             name: "xHamster".into(),
-            version: 2,
+            version: 3,
             site_hosts: vec!["xhamster.com".into()],
             // MP4 files redirect to the last one.
             media_hosts: ["*.xhcdn.com", "*.xhmediacdn.com", "*.ahcdn.com"].map(Into::into).into(),
@@ -44,7 +44,8 @@ impl Plugin for XHamster {
                 | Features::ACCOUNT
                 | Features::FAVOURITES
                 | Features::SUBSCRIPTIONS
-                | Features::WATCH_HISTORY,
+                | Features::WATCH_HISTORY
+                | Features::AI_VIDEOS,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -129,6 +130,22 @@ impl Plugin for XHamster {
 
     async fn watch_history(cursor: Option<String>) -> Result<VideoPage> {
         account::watch_history(cursor).await
+    }
+
+    /// Nobody waits for this, so it asks for one section after another, and stops when one fails: the
+    /// site may have had enough.
+    async fn ai_videos(cursor: Option<String>) -> Result<VideoPage> {
+        let (number, sections) = read_cursor(cursor.as_deref()).ok_or(Error::NotFound)?;
+        let page = if number == 1 { String::new() } else { format!("/{number}") };
+        let mut pages = Vec::new();
+        for section in sections {
+            let url = format!("{SITE}{}/categories/ai/newest{page}", SECTIONS[section]);
+            let (mut items, more) = list::page(&read(Request::get(url).without_login()).await?)?;
+            // The videos in this list don't say it themselves.
+            items.iter_mut().for_each(|item| item.ai = true);
+            pages.push((section, Ok((items, more))));
+        }
+        mix(number, pages)
     }
 
     async fn video(id: String) -> Result<Video> {

@@ -3,7 +3,7 @@
 ///
 /// Every change here needs a new minor version, because plugins that are already compiled can stop
 /// working. See "Format" in `docs/plugin-repos.md`. There is no promise of stability yet.
-package curiosa:plugin@0.3.0;
+package curiosa:plugin@0.4.0;
 
 /// Everything that both sides talk about.
 interface types {
@@ -52,6 +52,8 @@ interface types {
         /// Someone can let the app tell the site what they watch, and which videos they like. Both are
         /// off until they turn them on.
         report-watched, set-favourite,
+        /// The site has a list of videos that were made with AI, which `ai-videos` reads.
+        ai-videos,
     }
 
     /// An option of the plugin. The app shows it, and the core only takes values that fit.
@@ -138,6 +140,9 @@ interface types {
         creator: option<creator-item>,
         /// What the site's own history says about it, if someone is logged in.
         watched: option<watched>,
+        /// Whether the site itself says that the video was made with AI, such as with a category. Never a
+        /// guess from the title.
+        ai: bool,
     }
     /// Someone started to watch a video on the site. If the site only has a mark for such videos,
     /// `finished` is true and there is no position.
@@ -147,7 +152,13 @@ interface types {
         /// Whether the site counts it as watched to the end.
         finished: bool,
     }
-    record creator-item { id: string, name: string, avatar: option<string> }
+    record creator-item {
+        id: string,
+        name: string,
+        avatar: option<string>,
+        /// Whether the site itself says that they were made with AI.
+        ai: bool,
+    }
 
     record video-page { items: list<video-item>, next: option<string> }
     record creator-page {
@@ -324,6 +335,10 @@ interface site {
     /// The videos that they watched on the site, the last one first. For sites where not every list
     /// says so in `watched`. The app reads it now and then, and marks these videos wherever they are.
     watch-history: async func(cursor: option<string>) -> result<video-page, error>;
+    /// The videos that the site says were made with AI, the newest first. For sites where not every
+    /// list says so in `ai`. The app reads the first pages now and then, and hides these videos
+    /// wherever they are.
+    ai-videos: async func(cursor: option<string>) -> result<video-page, error>;
     /// Tells the site how far they watched a video, in seconds. Called while it plays, and at the end.
     report-watched: async func(
         video: string, position: u32, duration: option<u32>

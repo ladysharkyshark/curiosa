@@ -22,7 +22,7 @@ impl Plugin for PornHub {
         Info {
             id: "pornhub".into(),
             name: "PornHub".into(),
-            version: 2,
+            version: 3,
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],
@@ -132,7 +132,16 @@ impl Plugin for PornHub {
     async fn creator_videos(id: String, cursor: Option<String>) -> Result<VideoPage> {
         let page = page_number(cursor)?;
         let (url, selector) = creator::videos_page(&id, page)?;
-        let (items, more) = list(url, selector).await?;
+        let Some(html) = list_page(url).await? else {
+            return Ok(VideoPage { items: vec![], next: None });
+        };
+        let html = Html::parse_document(&html);
+        let (mut items, more) = list::videos(&html, selector, now())?;
+        // The cards of a channel don't say whose they are, and so not that they are AI either.
+        let whose = creator::marked_as_ai(&html, id);
+        for item in items.iter_mut().filter(|item| item.creator.is_none()) {
+            item.creator.clone_from(&whose);
+        }
         Ok(VideoPage { items, next: more.then(|| (page + 1).to_string()) })
     }
 
@@ -260,6 +269,14 @@ async fn both(
 
 /// Fetches a list of videos, and whether there are more.
 async fn list(url: String, list: &str) -> Result<(Vec<VideoItem>, bool)> {
+    match list_page(url).await? {
+        Some(page) => list::videos(&Html::parse_document(&page), list, now()),
+        None => Ok((vec![], false)),
+    }
+}
+
+/// Fetches a page with a list, or `None` if the list is empty.
+async fn list_page(url: String) -> Result<Option<String>> {
     let response = Request::get(url).send_any().await?;
     let status = response.status;
     let page = response.text();
@@ -267,11 +284,11 @@ async fn list(url: String, list: &str) -> Result<(Vec<VideoItem>, bool)> {
         return Err(Error::Blocked(block));
     }
     match status {
-        200 => list::videos(&Html::parse_document(&page), list, now()),
+        200 => Ok(Some(page)),
         // Nothing found, or past the last page.
         404 => {
             log::debug!("a 404 means an empty list here");
-            Ok((vec![], false))
+            Ok(None)
         }
         status => Err(RequestError::Status(status).into()),
     }

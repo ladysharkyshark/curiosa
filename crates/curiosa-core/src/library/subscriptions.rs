@@ -71,15 +71,21 @@ impl Library {
         Ok(self.lock().db.prepare_cached(sql)?.exists([site, creator])?)
     }
 
-    /// Everyone that someone follows, by name.
+    /// Everyone that someone follows, by name. Hidden videos don't count as new.
     pub fn subscriptions(&self) -> Result<Vec<Subscription>> {
-        let sql = "SELECT site, id, name, avatar, checked,
-                       (SELECT count(*) FROM subscription_videos
-                        WHERE creator = creators.key AND state = 1) AS new
-                   FROM subscriptions JOIN creators ON creators.key = creator
-                   ORDER BY lowercase(name), creators.key";
+        let sql = format!(
+            "SELECT followed.site AS site, followed.id AS id, followed.name AS name,
+                 followed.avatar AS avatar, checked,
+                 (SELECT count(*) FROM subscription_videos JOIN videos ON videos.key = video
+                  LEFT JOIN creators ON creators.key = videos.creator
+                  WHERE subscription_videos.creator = followed.key AND state = 1{}{}) AS new
+             FROM subscriptions JOIN creators AS followed ON followed.key = creator
+             ORDER BY lowercase(followed.name), followed.key",
+            self.ai_filter(),
+            self.ai_creator_filter()
+        );
         let state = self.lock();
-        let mut query = state.db.prepare_cached(sql)?;
+        let mut query = state.db.prepare_cached(&sql)?;
         let rows = query.query_map([], |row| {
             let checked = row.get::<_, Option<i64>>("checked")?.map(timestamp);
             Ok(Subscription { creator: read_creator(row)?, new: row.get("new")?, checked })
@@ -122,6 +128,11 @@ impl Library {
     /// Takes the first page of a creator's videos, which are sorted by age, and returns how many are
     /// new.
     pub(crate) fn checked(&self, creator: &SiteCreator, videos: &[VideoItem]) -> Result<u32> {
+        let hidden = if self.hides_creator(&creator.site, &creator.item) {
+            vec![true; videos.len()]
+        } else {
+            self.hidden(&creator.site, videos)
+        };
         self.write(|change, now| {
             let Some(key) = find_creator(change, &creator.site, &creator.item.id)? else {
                 return Ok(0);
@@ -143,21 +154,22 @@ impl Library {
                 None => 0,
                 Some(_) => known.iter().rposition(|known| *known).unwrap_or(videos.len()),
             };
-            let mut new = 0;
+            let (mut new, mut found) = (0, false);
             for (index, (item, known)) in videos.iter().zip(known).enumerate() {
                 if known {
                     continue;
                 }
                 let state = if index < end { NEW } else { OLD };
-                new += u32::from(state == NEW);
+                found |= state == NEW;
+                new += u32::from(state == NEW && !hidden[index]);
                 let video = SiteVideo { site: creator.site.clone(), item: item.clone() };
                 add_video(change, key, &video, now - index as i64, state)?;
             }
             // The site's list of new videos should have had them first.
             let sql = "UPDATE subscriptions SET checked = ?2, tried = ?2,
-                           in_feed = CASE WHEN ?3 > 0 THEN 0 ELSE in_feed END
+                           in_feed = CASE WHEN ?3 THEN 0 ELSE in_feed END
                        WHERE creator = ?1";
-            change.prepare_cached(sql)?.execute([key, now, new.into()])?;
+            change.prepare_cached(sql)?.execute(params![key, now, found])?;
             Ok(new)
         })
     }
@@ -194,6 +206,7 @@ impl Library {
     /// Takes a site's list of the new videos of everyone that someone follows there, the newest first,
     /// and returns how many are new. Those of creators that nobody follows here are left out.
     pub(crate) fn feed_read(&self, site: &str, videos: &[VideoItem]) -> Result<u32> {
+        let hidden = self.hidden(site, videos);
         self.write(|change, now| {
             let known = known(change, site, videos)?;
             // As for a single creator: what comes after the last one that we know is older.
@@ -218,7 +231,8 @@ impl Library {
                 // Only what appears after a creator's first check is new.
                 let state = if index < end && checked { NEW } else { OLD };
                 let video = SiteVideo { site: site.into(), item: item.clone() };
-                if add_video(change, key, &video, now - index as i64, state)? && state == NEW {
+                let added = add_video(change, key, &video, now - index as i64, state)?;
+                if added && state == NEW && !hidden[index] {
                     new += 1;
                 }
             }
@@ -237,20 +251,22 @@ impl Library {
         cursor: Option<Cursor>,
     ) -> Result<Page<NewVideo>> {
         // Two creators can have the same video.
-        let sql = concat!(
-            "SELECT found.rank, found.video, found.state = 1 AS new, ",
+        let sql = format!(
+            "SELECT found.rank, found.video, found.state = 1 AS new, {}
+             FROM (SELECT video, max(rank) AS rank, min(state) AS state FROM subscription_videos
+                   WHERE state > 0 AND (?4 IS NULL OR creator =
+                       (SELECT key FROM creators WHERE site = ?4 AND id = ?5)){of_creators}
+                   GROUP BY video) AS found
+             JOIN videos ON videos.key = found.video
+             LEFT JOIN creators ON creators.key = videos.creator
+             WHERE (found.rank, found.video) < (?1, ?2){ai}
+             ORDER BY found.rank DESC, found.video DESC LIMIT ?3",
             video_columns!(),
-            " FROM (SELECT video, max(rank) AS rank, min(state) AS state FROM subscription_videos
-                    WHERE state > 0 AND (?4 IS NULL OR creator =
-                        (SELECT key FROM creators WHERE site = ?4 AND id = ?5))
-                    GROUP BY video) AS found
-              JOIN videos ON videos.key = found.video
-              LEFT JOIN creators ON creators.key = videos.creator
-              WHERE (found.rank, found.video) < (?1, ?2)
-              ORDER BY found.rank DESC, found.video DESC LIMIT ?3"
+            of_creators = self.ai_creator_filter(),
+            ai = self.ai_filter()
         );
         let (site, id) = creator.unzip();
-        self.page(sql, cursor, &[&site, &id], |row| {
+        self.page(&sql, cursor, &[&site, &id], |row| {
             let (video, gone) = read_video(row)?;
             Ok(NewVideo { video, new: row.get("new")?, gone })
         })
@@ -325,7 +341,11 @@ pub fn add(change: &Connection, creator: &SiteCreator, since: i64) -> Result<boo
 }
 
 pub fn read_creator(row: &Row) -> rusqlite::Result<SiteCreator> {
-    let item =
-        CreatorItem { id: row.get("id")?, name: row.get("name")?, avatar: row.get("avatar")? };
+    let item = CreatorItem {
+        id: row.get("id")?,
+        name: row.get("name")?,
+        avatar: row.get("avatar")?,
+        ai: false,
+    };
     Ok(SiteCreator { site: row.get("site")?, item })
 }

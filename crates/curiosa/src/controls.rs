@@ -81,6 +81,15 @@ impl Watch {
             let content = column![heading.center(), more, retry].spacing(18).align_x(Center);
             return black(content.max_width(520).into()).into();
         }
+        if self.player.is_none() && self.is_hidden() {
+            let (heading, more) = words::split(words::HIDDEN_AI_VIDEO);
+            let watch = look::filled("Watch anyway", look::BOLD)
+                .style(look::primary)
+                .on_press(watch(Message::WatchAnyway));
+            let heading = text(heading.to_owned()).size(26).font(look::BOLD).line_height(1.15);
+            let content = column![heading, text(more.to_owned()).size(18).center(), watch];
+            return black(content.spacing(18).align_x(Center).max_width(520).into()).into();
+        }
         let Some(player) = &self.player else { return black(text("Loading…").into()).into() };
 
         let state = player.video.state();

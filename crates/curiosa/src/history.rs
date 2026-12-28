@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use curiosa_core::types::Timestamp;
-use curiosa_core::{Cursor, Library, Progress, SiteVideo, Watched};
+use curiosa_core::{Cursor, HidingList, Library, Progress, SiteVideo, Watched};
 use iced::widget::{column, container, row, sensor, space, text, text_input};
 use iced::{Center, Fill, padding};
 use jiff::ZonedDateTime;
@@ -34,6 +34,8 @@ pub struct History {
     words: String,
     rows: Vec<Row>,
     next: Option<Cursor>,
+    /// How many videos are hidden, because they were made with AI.
+    hidden: u32,
     asking: bool,
     paused: bool,
 }
@@ -59,6 +61,7 @@ impl History {
         self.paused = library.settings().history_paused;
         self.rows.clear();
         self.next = None;
+        self.hidden = watch::log_problem(library.hidden_in(HidingList::History)).unwrap_or(0);
         self.load(library);
         while self.rows.len() < count && self.next.is_some() {
             self.load(library);
@@ -149,7 +152,8 @@ impl History {
                 .anticipate(1000)
                 .on_show(|_| crate::Message::History(Message::More))
         });
-        let empty = self.rows.is_empty().then(|| {
+        let hidden = look::hidden_ai(self.hidden);
+        let empty = (self.rows.is_empty() && hidden.is_none()).then(|| {
             let words = if self.words.is_empty() {
                 "Videos that you watch appear here."
             } else {
@@ -157,7 +161,7 @@ impl History {
             };
             container(text(words).style(text::secondary)).padding(padding::top(18))
         });
-        column![head, asking, paused, field]
+        column![head, asking, paused, field, hidden]
             .extend(rows)
             .push(empty)
             .push(more)

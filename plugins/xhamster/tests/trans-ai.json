@@ -1,0 +1,37 @@
+{
+ "pagesCategoryComponent": {
+  "trendingVideoListProps": {
+   "videoThumbProps": [
+    {
+     "id": 61000005,
+     "duration": 1082,
+     "created": 1798397000,
+     "title": "Sample AI Video 5",
+     "videoType": "video",
+     "pageURL": "https://xhamster.com/videos/sample-ai-video-5-xhAi05",
+     "thumbURL": "https://ic-vt-nss.xhcdn.com/a/B/s(w:526,h:298),webp/061/324/546/v2/526x298.230.webp",
+     "icon": null,
+     "trailerURL": "https://thumb-nss.xhcdn.com/a/F/526x298.t.av1.mp4",
+     "trailerFallbackUrl": "https://thumb-nss.xhcdn.com/a/E/526x298.t.mp4",
+     "views": 438438,
+     "isUHD": true,
+     "landing": null
+    }
+   ]
+  },
+  "crossListingThumbsProps": {
+   "photos": [
+    {
+     "id": 1,
+     "created": 1798400000
+    }
+   ]
+  },
+  "paginationProps": {
+   "currentPageNumber": 1,
+   "lastPageNumber": 1,
+   "pageLinkTemplate": "https://xhamster.com/shemale/categories/ai/newest/{#}",
+   "pageLinkFirst": "https://xhamster.com/shemale/categories/ai/newest"
+  }
+ }
+}

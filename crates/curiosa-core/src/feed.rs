@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::types::{HomeSection, VideoPage};
-use crate::{CallError, Search, SiteVideo};
+use crate::types::{CreatorItem, HomeSection, VideoPage};
+use crate::{CallError, Library, Search, SiteVideo};
 
 /// How many pages of a site in a row may have nothing to show. Without a limit, it could go on
 /// forever.
@@ -33,12 +33,20 @@ pub enum What {
 /// It does no work by itself. Send what [`more`](Self::more) returns to [`Core::page`], and give the
 /// answers to [`loaded`](Self::loaded), in any order.
 ///
+/// It leaves out videos that were made with AI, see [`Library::hides`], and counts them.
+///
 /// [`Core::page`]: crate::Core::page
-#[derive(Debug)]
 pub struct Feed {
     what: What,
+    library: Library,
     sites: Vec<FeedSite>,
-    videos: Vec<Arc<SiteVideo>>,
+    /// All of them, also the hidden ones.
+    all: Vec<Arc<SiteVideo>>,
+    visible: Vec<Arc<SiteVideo>>,
+    /// Whether the creator is hidden, on their own page.
+    hides_creator: bool,
+    /// Whether someone wants to see the hidden ones in this list.
+    shows_ai: bool,
     /// Sites repeat videos when new ones push them to the next page.
     known: HashSet<(String, String)>,
     /// Where the pages that were loaded last begin.
@@ -53,6 +61,8 @@ struct FeedSite {
     /// Of the page that comes next, or that is loading or failed.
     cursor: Option<String>,
     empty_pages: u32,
+    /// Whether it ended because there were only hidden videos for some pages.
+    gave_up: bool,
     state: FeedState,
 }
 
@@ -80,14 +90,33 @@ pub struct PageRequest {
 
 impl Feed {
     /// An empty list with these sites, by ID.
-    pub fn new(what: What, sites: impl IntoIterator<Item = String>) -> Self {
+    pub fn new(what: What, sites: impl IntoIterator<Item = String>, library: Library) -> Self {
         let wanted = |id: &String| match &what {
             What::Creator { site, .. } => id == site,
             _ => true,
         };
-        let site = |id| FeedSite { id, cursor: None, empty_pages: 0, state: FeedState::More };
+        let site = |id| FeedSite {
+            id,
+            cursor: None,
+            empty_pages: 0,
+            gave_up: false,
+            state: FeedState::More,
+        };
         let sites = sites.into_iter().filter(wanted).map(site).collect();
-        Self { what, sites, videos: vec![], known: HashSet::new(), round: 0, seen: 0 }
+        let mut feed = Self {
+            what,
+            library,
+            sites,
+            all: vec![],
+            visible: vec![],
+            hides_creator: false,
+            shows_ai: false,
+            known: HashSet::new(),
+            round: 0,
+            seen: 0,
+        };
+        feed.refresh();
+        feed
     }
 
     /// What it shows.
@@ -95,9 +124,47 @@ impl Feed {
         &self.what
     }
 
-    /// The videos so far.
+    /// The videos so far, without the hidden ones.
     pub fn videos(&self) -> &[Arc<SiteVideo>] {
-        &self.videos
+        &self.visible
+    }
+
+    /// How many videos so far are hidden, because they were made with AI.
+    pub fn hidden(&self) -> usize {
+        self.all.len() - self.visible.len()
+    }
+
+    /// Whether this is the page of a creator who is hidden. Then it asks the site for nothing.
+    pub fn hides_creator(&self) -> bool {
+        self.hides_creator
+    }
+
+    /// Shows the hidden videos too, only in this list. Then there can be [`more`](Self::more).
+    pub fn show_ai(&mut self) {
+        self.shows_ai = true;
+        self.refresh();
+    }
+
+    /// Hides and shows videos again. Call it when the settings or marks of the library changed.
+    pub fn refresh(&mut self) {
+        let library = &self.library;
+        let hides = !self.shows_ai && library.settings().hide_ai;
+        self.hides_creator = hides
+            && matches!(&self.what, What::Creator { site, id, name } if {
+                let (id, name) = (id.clone(), name.clone());
+                library.is_ai_creator(site, &CreatorItem { id, name, avatar: None, ai: false })
+            });
+        let shown = |video: &&Arc<SiteVideo>| !hides || !library.is_ai(video);
+        self.visible = if self.hides_creator {
+            vec![]
+        } else {
+            self.all.iter().filter(shown).cloned().collect()
+        };
+        if !hides {
+            for site in self.sites.iter_mut().filter(|site| site.gave_up) {
+                (site.gave_up, site.empty_pages, site.state) = (false, 0, FeedState::More);
+            }
+        }
     }
 
     /// The IDs of the sites, and what they do.
@@ -117,7 +184,10 @@ impl Feed {
     /// The next page of every site that has one. Call it at the start, and when someone gets close to
     /// the end.
     pub fn more(&mut self) -> Vec<PageRequest> {
-        self.round = self.videos.len();
+        if self.hides_creator {
+            return vec![];
+        }
+        self.round = self.all.len();
         let ready = self.sites.iter_mut().filter(|site| matches!(site.state, FeedState::More));
         ready.map(FeedSite::load).collect()
     }
@@ -153,21 +223,24 @@ impl Feed {
             .filter(|item| fits(item) && known.insert((site.id.clone(), item.id.clone())))
             .map(|item| Arc::new(SiteVideo { site: site.id.clone(), item }))
             .collect();
-        site.empty_pages = if new.is_empty() { site.empty_pages + 1 } else { 0 };
+        let hides = |video: &Arc<SiteVideo>| !self.shows_ai && self.library.hides(video);
+        site.empty_pages = if new.iter().all(hides) { site.empty_pages + 1 } else { 0 };
         // The same page forever would be a bug of the plugin.
-        let more =
-            page.next.is_some() && page.next != site.cursor && site.empty_pages < EMPTY_PAGES;
+        let has_next = page.next.is_some() && page.next != site.cursor;
+        let more = has_next && site.empty_pages < EMPTY_PAGES;
         site.state = if more { FeedState::More } else { FeedState::End };
+        site.gave_up = has_next && !more && !new.is_empty();
         site.cursor = page.next;
 
         let start = if at_top { self.round } else { self.round.max(self.seen) };
-        let others = self.videos.split_off(start.min(self.videos.len()));
-        self.videos.extend(mix(others, new));
+        let others = self.all.split_off(start.min(self.all.len()));
+        self.all.extend(mix(others, new));
+        self.refresh();
     }
 
     /// Remembers that a video was visible.
     pub fn shown(&mut self, video: &Arc<SiteVideo>) {
-        if let Some(index) = self.videos.iter().position(|other| Arc::ptr_eq(other, video)) {
+        if let Some(index) = self.all.iter().position(|other| Arc::ptr_eq(other, video)) {
             self.seen = self.seen.max(index + 1);
         }
     }
@@ -215,7 +288,7 @@ mod tests {
     }
 
     fn feed(what: What) -> Feed {
-        Feed::new(what, ["a".to_owned(), "b".to_owned()])
+        Feed::new(what, ["a".to_owned(), "b".to_owned()], Library::in_memory().unwrap())
     }
 
     #[test]
@@ -277,6 +350,67 @@ mod tests {
         }
         assert_eq!(asked, 2 * EMPTY_PAGES as usize);
         assert!(feed.videos().is_empty());
+    }
+
+    #[test]
+    fn ai_videos_are_hidden_and_counted() {
+        let mut feed = feed(What::Home(HomeSection::Recommended));
+        let library = feed.library.clone();
+        feed.more();
+        let mut items: Vec<_> = (0..4).map(|id| item(&id.to_string())).collect();
+        items[1].ai = true;
+        feed.loaded("a", Ok(VideoPage { items, next: Some("2".into()) }), true);
+        let ids = |feed: &Feed| {
+            feed.videos().iter().map(|video| video.item.id.as_str()).collect::<String>()
+        };
+        assert_eq!((ids(&feed), feed.hidden()), ("023".into(), 1));
+
+        // Someone's own marks work at once, and count more than the site.
+        let mark = |id: &str, ai| {
+            library.mark_ai(&SiteVideo { site: "a".into(), item: item(id) }, ai).unwrap();
+        };
+        mark("2", true);
+        mark("1", false);
+        feed.refresh();
+        assert_eq!((ids(&feed), feed.hidden()), ("013".into(), 1));
+        library.change_settings(|settings| settings.hide_ai = false).unwrap();
+        feed.refresh();
+        assert_eq!((ids(&feed), feed.hidden()), ("0123".into(), 0));
+        library.change_settings(|settings| settings.hide_ai = true).unwrap();
+        feed.show_ai();
+        assert_eq!((ids(&feed), feed.hidden()), ("0123".into(), 0));
+    }
+
+    #[test]
+    fn a_list_that_only_had_ai_videos_goes_on_if_they_are_shown() {
+        let what = What::Creator { site: "a".into(), id: "1".into(), name: "A".into() };
+        let mut feed = feed(what);
+        let mut asked = 0;
+        while let [_] = feed.more()[..] {
+            asked += 1;
+            let mut ai = item(&asked.to_string());
+            ai.ai = true;
+            let next = Some((asked + 1).to_string());
+            feed.loaded("a", Ok(VideoPage { items: vec![ai], next }), true);
+        }
+        assert_eq!((asked, feed.hidden()), (EMPTY_PAGES, 5));
+        feed.refresh();
+        assert!(feed.more().is_empty());
+        feed.show_ai();
+        assert_eq!((feed.more().len(), feed.videos().len()), (1, 5));
+    }
+
+    #[test]
+    fn asks_for_no_videos_of_a_hidden_creator() {
+        let what = What::Creator { site: "b".into(), id: "1".into(), name: "B".into() };
+        let mut feed = feed(what);
+        let item = CreatorItem { id: "1".into(), name: "B".into(), avatar: None, ai: false };
+        let creator = crate::SiteCreator { site: "b".into(), item };
+        feed.library.mark_ai_creator(&creator, true).unwrap();
+        feed.refresh();
+        assert!(feed.hides_creator() && feed.more().is_empty());
+        feed.show_ai();
+        assert_eq!(feed.more().len(), 1);
     }
 
     #[test]

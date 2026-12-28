@@ -34,7 +34,7 @@ fn url(server: &str, value: &Value) -> Option<String> {
 fn creators(names: &Value, kind: Kind) -> impl Iterator<Item = CreatorItem> {
     texts(names).map(move |name| {
         let creator = Creator { kind, name };
-        CreatorItem { id: creator.id(), name: creator.name, avatar: None }
+        CreatorItem { id: creator.id(), name: creator.name, avatar: None, ai: false }
     })
 }
 

@@ -63,6 +63,7 @@ pub enum Message {
     LockAway(bool),
     MaxHeight(Limit),
     Previews(bool),
+    HideAi(bool),
     DownloadHeight(Limit),
     AtOnce(usize),
     /// Asks for the folder of the downloads.
@@ -172,6 +173,7 @@ impl Settings {
                 watch::log_problem(lock::set_away(library, away));
             }
             Message::MaxHeight(limit) => change(&|settings| settings.max_height = limit.0),
+            Message::HideAi(on) => change(&|settings| settings.hide_ai = on),
             Message::Previews(on) => change(&|settings| preview::set_on(settings, on)),
             Message::DownloadHeight(limit) => {
                 change(&|settings| settings.download_height = limit.0)
@@ -323,7 +325,7 @@ impl Settings {
             look::heading("Backup", 22.0),
             setting(
                 "Export",
-                "Subscriptions, playlists and history in one file, which everyone can read who \
+                "Subscriptions, playlists, history and AI marks in one file, which everyone can read who \
                  gets it",
                 button("Export", Message::Export),
             ),
@@ -336,7 +338,7 @@ impl Settings {
             container(look::heading("Delete", 22.0)).padding(padding::top(14)),
             setting(
                 "Everything Curiosa remembers",
-                "History, playlists and subscriptions, with their pictures",
+                "History, playlists, subscriptions, and what you marked as AI",
                 button("Delete…", Message::Ask(true)),
             ),
             asking,
@@ -473,6 +475,11 @@ fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
             "Play a bit of a video without sound while the mouse is over it",
             switch(preview::is_on(core.library()), true, |on| message(Message::Previews(on))),
         ),
+        setting(
+            "Hide AI videos",
+            "In every list, if the site says so or you marked them. Nothing is deleted",
+            switch(settings.hide_ai, true, |on| message(Message::HideAi(on))),
+        ),
         container(look::heading("Downloads", 22.0)).padding(padding::top(14)),
         setting("Folder", downloads::folder(core).display().to_string(), folder),
         setting(
@@ -528,6 +535,7 @@ pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> crate::Message
 
 fn delete_all(library: &Library) -> Result<(), LibraryError> {
     library.clear_history()?;
+    library.clear_ai_marks()?;
     for subscription in library.subscriptions()? {
         library.unsubscribe(&subscription.creator.site, &subscription.creator.item.id)?;
     }

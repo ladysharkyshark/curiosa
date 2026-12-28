@@ -493,6 +493,14 @@ impl Plugin {
         Ok(page)
     }
 
+    /// The videos that the site says were made with AI, the newest first.
+    pub async fn ai_videos(&self, cursor: Option<String>) -> Result<VideoPage, CallError> {
+        self.needs(Features::AI_VIDEOS)?;
+        let mut page = call!(self, call_ai_videos, cursor)?;
+        self.check_items(&mut page.items);
+        Ok(page)
+    }
+
     /// Tells the site how far someone watched a video, in seconds.
     pub async fn report_watched(
         &self,

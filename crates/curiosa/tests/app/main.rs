@@ -56,6 +56,7 @@ fn main() {
     test.browse_while_it_plays();
     test.explain_problems();
     test.filter();
+    test.hide_ai();
     test.look_at_library();
     test.download(folder.path());
     test.change_settings();
@@ -365,6 +366,33 @@ impl Test {
         self.expect("filtered", |p| has(p, is_blue) && has(p, is_red));
     }
 
+    fn hide_ai(&mut self) {
+        self.run("wtype", &["/"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["robots", "-k", "Return"]);
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("search with hidden AI videos", |p| has(p, is_blue) && has(p, is_red));
+        self.run("wtype", &["/"]);
+        std::thread::sleep(Duration::from_millis(300));
+        self.run("wtype", &["https://alpha.test/video/ai-4", "-k", "Return"]);
+        // The button to watch it is where the video would be.
+        let asks = |p: &image::RgbImage| {
+            (100..500).any(|y| is_pink(p.get_pixel(925, y).0)) && !has(p, is_green)
+        };
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("AI video doesn't play", asks);
+        self.click(742, 346);
+        self.expect("AI video plays anyway", |p| share(p, is_green) > 0.3);
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("search with hidden AI videos again", |p| has(p, is_blue));
+        // "Show them", after which nothing says that some are hidden.
+        self.click(421, 215);
+        std::thread::sleep(Duration::from_millis(500));
+        self.expect("search with AI videos", |p| !is_pink(p.get_pixel(484, 268).0));
+        // The video still plays in the corner.
+        self.click(1238, 750);
+    }
+
     /// The page in the menu that is at this height.
     fn open(&mut self, y: i32, what: &str) {
         self.click(100, y);
@@ -381,8 +409,8 @@ impl Test {
             (440..465).any(|x| (150..350).any(|y| is_pink(p.get_pixel(x, y).0)))
         };
         self.expect("history without a check mark", |p| !is_marked(p));
-        // To its end.
-        self.click(500, 190);
+        // To its end. Above it is a line that says that the AI video is hidden.
+        self.click(500, 256);
         self.expect("video to watch", |p| share(p, is_green) > 0.3);
         self.run("wtype", &["-k", "Right", "-k", "Right", "-k", "Right"]);
         self.run("wtype", &["-k", "Right", "-k", "Right", "-k", "Right"]);
@@ -411,7 +439,7 @@ impl Test {
         self.open(270, "no downloads");
         // From the history.
         self.open(226, "history before the download");
-        self.click(500, 190);
+        self.click(500, 256);
         self.expect("video to download", |p| share(p, is_green) > 0.3);
         self.run("wtype", &["d"]);
         std::thread::sleep(Duration::from_secs(1));
