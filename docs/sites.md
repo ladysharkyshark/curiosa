@@ -10,9 +10,9 @@ the real sites. Someone who reports a problem can send the log, which the [READM
 
 If a real request is needed:
 
-- Ask the owner first. It uses their connection, and with a login also their account. Cloud machines
-  usually can't reach the sites at all.
-- Go slowly, and stop for good at the first refusal, robot check or age check. PornHub refused everything
+- Ask the owner first if it needs a login, because that uses their account. Without one, tests may run on their
+  computer as often as needed (2026-12-28). Cloud machines usually can't reach the sites at all.
+- Go slowly, and stop at the first refusal, robot check or age check. Find out why before you try again. PornHub refused everything
   after some dozens of quick requests.
 - Only read. Never open an address that changes something in an account.
 - Report no titles, names, addresses or numbers from an account, and not which section it uses.
@@ -21,7 +21,7 @@ These tools keep to that, and print nothing private:
 
 | Tool | For |
 |---|---|
-| `--example check` | Every function of the plugins |
+| `--example check` | Every function of the plugins. With `--shorts`, only what the page with shorts needs |
 | `--example login` | Everything that needs a login. The pause and the number of loads can be set |
 | `--example ai` | The daily look at the lists of AI videos, and what a search hides then |
 | `--example outline` | How a page is built, for writing plugins. Only tags, classes and keys |
@@ -145,6 +145,22 @@ a browser. Requests without a login start without any, and look like Firefox.
 - With all of that, one slow run on the real site with a login on 2026-12-27 was not refused: the list of
   new videos, the page of a creator and a video. It was too short to say what happens with more requests.
 
+### Shorties
+
+Looked at on 2026-12-28, without a login. The plugin worked then on the site itself, with 5 seconds between
+requests.
+
+- `/shorties` has the first ones as JSON in a script (`JSON_SHORTIES`), with their streams. They are ordinary
+  videos: their IDs work on the page of a video, and with comments.
+- More come from `/shorties/get` with `orientation`, `token`, `offset` and `seed`. The token is in `data-token` on
+  the page, and the numbers in `ddOffset` and `ddSeed`. It wants the page's cookies. A request without them got a
+  403, so the plugin loads the page first in every call.
+- The first answer after the page often has the same offset that was sent. That isn't the end, and the next page
+  has other videos. Only `isEmpty` and an answer without videos are.
+- `orientation=gay` has the gay section, with the token of the same page. Trans has no list of its own.
+- All pages had only tall videos. Some entries say that an MP4 file is wide, which is wrong, so the plugin doesn't
+  look at that. Many are longer than a minute.
+
 ## xHamster
 
 - The addresses of videos are scrambled. The constants come from yt-dlp and change now and then. If all
@@ -213,6 +229,21 @@ never refused, and showed no robot check or age check.
   days, and page 9 has older ones.
 - With a filter or by date, the category also has ordinary videos: of 27 on a page, up to 10 had no AI in their
   title or uploader this week, and by date 19 of 24. Of six such videos that were opened, one had the mark.
+
+## RedGIFs
+
+Looked at on 2026-12-28, without a login. The plugin worked then on the site itself.
+
+- Everything comes from a JSON API at `api.redgifs.com/v2`. It wants a token from `auth/temporary`, which lasts 24
+  hours. The plugin keeps it for 23, and gets a new one at a 401.
+- `gifs/search` with `type=g` and `order=trending` goes on without words to search for. `users/NAME/search` has a
+  creator's videos, and `order=new` the newest first. A second page of `trending` repeats some of the first, and
+  the core leaves those out.
+- Lists have the size of each video, its length, its files and who made it. So playing one needs no more requests.
+  Many are wide, and the plugin leaves those out.
+- The HD files are H.264 with up to 1080 x 1920. The plugin has the SD file only if there is no other.
+- Most videos have no title. The plugin uses the description, the tags or the name of the creator.
+- No page with terms could be read, so it isn't known what they say about apps.
 
 ## Lewdex
 

@@ -72,6 +72,7 @@ pub fn feed_end(core: &Core, feed: &Feed) -> String {
         let all_off = core.sites().iter().all(|site| off.contains(&site.info().id));
         match feed.what() {
             What::Favourites => l10n().log_in_for_favorites(),
+            What::Shorts if !all_off => l10n().no_site_has_shorts(),
             What::Home(_) if !all_off => l10n().no_site_has_this(),
             _ => l10n().all_sites_off(),
         }

@@ -1,6 +1,7 @@
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use url::Url;
 use wasmtime::component::{Accessor, Component, HasData, Linker};
@@ -14,7 +15,7 @@ use crate::plugin_settings::{self, SettingValues};
 use crate::stream;
 use crate::types::{
     Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, HomeSection,
-    Info, Link, Method, Query, RequestError, Video, VideoItem, VideoPage,
+    Info, Link, Media, Method, Query, RequestError, ShortPage, Video, VideoItem, VideoPage,
 };
 
 #[allow(missing_docs, unsafe_code, clippy::undocumented_unsafe_blocks)]
@@ -201,6 +202,7 @@ impl Runtime {
             build: build.finish(),
             settings: Arc::new(settings),
             login: None,
+            memory: Arc::default(),
         })
     }
 }
@@ -223,6 +225,7 @@ pub struct Plugin {
     /// Goes to `site_hosts` with every request, and with those for pictures and streams if the plugin
     /// has `MEDIA_LOGIN`.
     login: Option<Cookies>,
+    memory: Arc<Mutex<Memory>>,
 }
 
 /// What it takes to run a plugin.
@@ -276,9 +279,11 @@ impl Code {
         hosts: Arc<Hosts>,
         settings: Arc<SettingValues>,
         login: Option<Cookies>,
+        memory: Option<Arc<Mutex<Memory>>>,
         log: Call,
     ) -> Store<State> {
         let state = State {
+            memory,
             fetch: self.fetch.clone(),
             login: login.as_ref().map(|login| login.values(&self.login_values)),
             anonymous: Cookies::of(
@@ -311,7 +316,7 @@ impl Code {
     async fn info(&self) -> Result<Info, CallError> {
         let _running = self.clock.run();
         let log = Call::new(self.target.clone());
-        let mut store = self.store(Arc::default(), Arc::default(), None, log);
+        let mut store = self.store(Arc::default(), Arc::default(), None, None, log);
         let instance = self.component.instantiate_async(&mut store).await?;
         Ok(instance.curiosa_plugin_site().call_get_info(&mut store).await?)
     }
@@ -349,11 +354,15 @@ impl Plugin {
         let mut build = DefaultHasher::new();
         (self.build, &settings).hash(&mut build);
         let hosts = |hosts: &Hosts| Arc::new(hosts.clone().with_server(server));
+        // What it kept can be from another server.
+        let same = settings == *self.settings;
+        let memory = if same { self.memory.clone() } else { Arc::default() };
         Self {
             hosts: hosts(&self.hosts),
             media: hosts(&self.media),
             build: build.finish(),
             settings: Arc::new(settings),
+            memory,
             ..self.clone()
         }
     }
@@ -369,7 +378,8 @@ impl Plugin {
     }
 
     fn store(&self, login: Option<Cookies>, log: Call) -> Store<State> {
-        self.code.store(self.hosts.clone(), self.settings.clone(), login, log)
+        let memory = login.is_none().then(|| self.memory.clone());
+        self.code.store(self.hosts.clone(), self.settings.clone(), login, memory, log)
     }
 
     /// Lists for someone who isn't looking for anything yet. `cursor` is the `next` of the page before.
@@ -407,8 +417,7 @@ impl Plugin {
         self.check_items(&mut video.related);
         video.performers.iter_mut().for_each(|creator| self.check_creator(creator));
         if let Ok(media) = &mut video.media {
-            media.streams.retain(|stream| self.is_allowed(&stream.url));
-            media.subtitles.retain(|subtitle| self.is_allowed(&subtitle.url));
+            self.check_media(media);
             adaptive::add(&*self.code.fetch, &self.media, &mut media.streams).await;
             stream::sort(&mut media.streams);
             if media.streams.is_empty() {
@@ -416,6 +425,21 @@ impl Plugin {
             }
         }
         Ok(video)
+    }
+
+    /// Short videos to swipe through. If one has no streams, ask [`video`](Self::video) for them.
+    pub async fn shorts(&self, cursor: Option<String>) -> Result<ShortPage, CallError> {
+        self.needs(Features::SHORTS)?;
+        let mut page = call!(self, call_shorts, cursor)?;
+        for short in &mut page.items {
+            self.check_items(std::slice::from_mut(&mut short.item));
+            if let Some(media) = &mut short.media {
+                self.check_media(media);
+                stream::sort(&mut media.streams);
+            }
+            short.media.take_if(|media| media.streams.is_empty());
+        }
+        Ok(page)
     }
 
     /// Details of a creator.
@@ -596,6 +620,11 @@ impl Plugin {
         allowed
     }
 
+    fn check_media(&self, media: &mut Media) {
+        media.streams.retain(|stream| self.is_allowed(&stream.url));
+        media.subtitles.retain(|subtitle| self.is_allowed(&subtitle.url));
+    }
+
     fn check(&self, url: &mut Option<String>) {
         url.take_if(|url| !self.is_allowed(url));
     }
@@ -623,8 +652,38 @@ pub fn site_address(info: &Info, server: Option<&str>) -> Option<String> {
     server.map(str::to_owned).or_else(|| Some(format!("https://{}", host?)))
 }
 
+/// What a plugin keeps between calls. Never on disk.
+#[derive(Default)]
+struct Memory(HashMap<String, (String, Instant)>);
+
+impl Memory {
+    const MAX_NAMES: usize = 16;
+    const MAX_NAME: usize = 32;
+    const MAX_VALUE: usize = 8000;
+
+    fn remember(&mut self, name: String, value: String, time: Duration) {
+        let now = Instant::now();
+        self.0.retain(|other, (_, until)| *other != name && *until > now);
+        let fits = name.len() <= Self::MAX_NAME && value.len() <= Self::MAX_VALUE;
+        // The system's clock may not go that far.
+        if let Some(until) = now.checked_add(time)
+            && fits
+            && self.0.len() < Self::MAX_NAMES
+        {
+            self.0.insert(name, (value, until));
+        }
+    }
+
+    fn recall(&self, name: &str) -> Option<String> {
+        let (value, until) = self.0.get(name)?;
+        (*until > Instant::now()).then(|| value.clone())
+    }
+}
+
 /// What belongs to one call.
 struct State {
+    /// None with someone's login, so that nothing of one account gets into another.
+    memory: Option<Arc<Mutex<Memory>>>,
     fetch: Arc<dyn Fetch>,
     cookies: Cookies,
     /// For the requests without someone's login.
@@ -751,6 +810,18 @@ impl wit::host::Host for State {
 
     fn now(&mut self) -> u64 {
         SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
+    }
+
+    fn remember(&mut self, name: String, value: String, seconds: u32) {
+        if let Some(memory) = &self.memory {
+            let mut memory = memory.lock().unwrap_or_else(PoisonError::into_inner);
+            memory.remember(name, value, Duration::from_secs(seconds.into()));
+        }
+    }
+
+    fn recall(&mut self, name: String) -> Option<String> {
+        let memory = self.memory.as_ref()?.lock();
+        memory.unwrap_or_else(PoisonError::into_inner).recall(&name)
     }
 }
 

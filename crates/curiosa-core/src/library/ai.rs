@@ -13,6 +13,8 @@ use crate::{SiteCreator, SiteVideo};
 pub enum HidingList {
     /// See [`Library::history`].
     History,
+    /// See [`Library::shorts_history`].
+    ShortsHistory,
     /// See [`Library::new_videos`].
     NewVideos,
     /// See [`Library::playlist`].
@@ -81,7 +83,12 @@ impl Library {
             return Ok(0);
         }
         let (rows, playlist) = match list {
-            HidingList::History => ("SELECT video FROM history WHERE ?1 IS NULL", None),
+            HidingList::History => {
+                ("SELECT video FROM history WHERE NOT short AND ?1 IS NULL", None)
+            }
+            HidingList::ShortsHistory => {
+                ("SELECT video FROM history WHERE short AND ?1 IS NULL", None)
+            }
             HidingList::NewVideos => {
                 ("SELECT video FROM subscription_videos WHERE state > 0 AND ?1 IS NULL", None)
             }

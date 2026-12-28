@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::types::Error;
-use crate::{Answer, Core, LibraryError, What};
+use crate::{Answer, Core, LibraryError, SiteVideo, What};
 
 /// Between two messages about a video that plays. The core gets the position more often.
 const PAUSE: Duration = Duration::from_secs(15);
@@ -63,6 +63,21 @@ impl Core {
             self.report(site, video, (position, length), stopped);
         }
         watched
+    }
+
+    /// Remembers in the library that someone watched a short to the end, and tells the site if someone
+    /// wants that.
+    pub(crate) fn watched_short(
+        &self,
+        video: &SiteVideo,
+        length: Option<Duration>,
+    ) -> Result<(), LibraryError> {
+        let result = self.library().watched_short(video, length);
+        if !self.library().settings().history_paused && self.sends_watched(&video.site) {
+            let end = length.unwrap_or_default();
+            self.report(&video.site, &video.item.id, (end, length), true);
+        }
+        result
     }
 
     fn report(

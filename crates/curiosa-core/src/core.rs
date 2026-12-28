@@ -12,6 +12,7 @@ use crate::plugin_settings::has_server;
 use crate::plugins::Loaded;
 use crate::repo::OWN_KEY;
 use crate::sends::Sends;
+use crate::shorts::ShortStreams;
 use crate::types::{Codec, CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
 use crate::{
     Answer, Browser, CallError, Cookies, Library, LibraryError, PluginError, Search, Setup, Site,
@@ -37,7 +38,8 @@ pub(crate) struct Inner {
     pub(crate) sends: Sends,
     /// Those of the sites that someone is logged in to, by ID.
     pub(crate) cookies: Mutex<HashMap<String, Cookies>>,
-    slow_codecs: Vec<Codec>,
+    pub(crate) slow_codecs: Vec<Codec>,
+    pub(crate) short_streams: ShortStreams,
     /// While a site is asked for the new address of a picture.
     looking_up: tokio::sync::Mutex<()>,
 }
@@ -82,6 +84,7 @@ impl Core {
             sends: Sends::default(),
             cookies: Mutex::default(),
             slow_codecs,
+            short_streams: ShortStreams::default(),
             looking_up: tokio::sync::Mutex::default(),
         }))
     }
@@ -128,7 +131,9 @@ impl Core {
             let has = match &what {
                 What::Home(section) => info.features.contains(section.feature()),
                 What::Favourites => info.features.contains(Features::FAVOURITES),
-                What::Search(_) | What::Creator { .. } => true,
+                What::Search(_) => info.features.contains(Features::SEARCH),
+                What::Shorts => info.features.contains(Features::SHORTS),
+                What::Creator { .. } => true,
             };
             let needs_login = favourites || info.features.contains(Features::NEEDS_ACCOUNT);
             !off.contains(&info.id)
@@ -150,7 +155,7 @@ impl Core {
     pub fn page(&self, what: &What, request: PageRequest) -> Answer<'static, VideoPage> {
         let PageRequest { site, cursor } = request;
         let size = match what {
-            What::Home(_) | What::Search(_) => self.size(&site),
+            What::Home(_) | What::Search(_) | What::Shorts => self.size(&site),
             What::Favourites | What::Creator { .. } => None,
         };
         let page = self.page_only(what, &site, cursor);
@@ -207,6 +212,7 @@ impl Core {
             What::Favourites => self.kept(site, Question::Favourites, cursor.clone(), || {
                 self.call_logged_in(site, |site| async move { site.favourites(cursor).await })
             }),
+            What::Shorts => self.shorts_page(site, cursor),
             What::Creator { id, .. } => self.creator_videos(site, id.clone(), cursor),
         }
     }
@@ -358,7 +364,11 @@ impl Core {
     }
 
     /// For what someone opened.
-    fn call<T, F>(&self, site: &str, call: impl FnOnce(Arc<dyn Site>) -> F) -> Answer<'static, T>
+    pub(crate) fn call<T, F>(
+        &self,
+        site: &str,
+        call: impl FnOnce(Arc<dyn Site>) -> F,
+    ) -> Answer<'static, T>
     where
         T: Send + 'static,
         F: Future<Output = Result<T, CallError>> + Send + 'static,

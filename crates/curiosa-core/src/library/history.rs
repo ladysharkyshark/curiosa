@@ -83,7 +83,7 @@ impl Library {
             if !paused {
                 let key = put_video(change, video)?;
                 let sql = "INSERT INTO history (video, at) VALUES (?1, ?2)
-                           ON CONFLICT (video) DO UPDATE SET at = excluded.at";
+                           ON CONFLICT (video) DO UPDATE SET at = excluded.at, short = 0";
                 change.prepare_cached(sql)?.execute([key, now])?;
             }
             super::subscriptions::see(change, &video.site, &video.item.id)
@@ -109,8 +109,7 @@ impl Library {
         if self.settings().history_paused {
             return Ok(false);
         }
-        let known = length.filter(|length| !length.is_zero());
-        let watched = known.is_some_and(|length| position >= length.mul_f64(WATCHED));
+        let watched = Self::is_watched_at(position, length);
         let near_end = length.is_some_and(|length| {
             !length.is_zero() && length.saturating_sub(position) <= length.mul_f64(END).min(MAX_END)
         });
@@ -134,6 +133,32 @@ impl Library {
         })
     }
 
+    /// Adds a short that someone watched to the end. It gets into a part of the history of its own, see
+    /// [`shorts_history`](Self::shorts_history), unless it is in the history as an ordinary video.
+    ///
+    /// Does nothing incognito, or if the history is paused.
+    pub fn watched_short(&self, video: &SiteVideo, length: Option<Duration>) -> Result<()> {
+        if self.settings().history_paused {
+            return Ok(());
+        }
+        self.unless_incognito(|change, now| {
+            let key = put_video(change, video)?;
+            let sql = "INSERT INTO history (video, at, position, state, watched, short)
+                       VALUES (?1, ?2, ?3, ?4, 1, 1)
+                       ON CONFLICT (video) DO UPDATE SET
+                           watched = 1, at = iif(short, excluded.at, at)";
+            let values = [key, now, millis(length.unwrap_or_default()), FINISHED];
+            change.prepare_cached(sql)?.execute(values)?;
+            super::subscriptions::see(change, &video.site, &video.item.id)
+        })
+    }
+
+    /// Whether a position is so far that the video counts as watched.
+    pub(crate) fn is_watched_at(position: Duration, length: Option<Duration>) -> bool {
+        let known = length.filter(|length| !length.is_zero());
+        known.is_some_and(|length| position >= length.mul_f64(WATCHED))
+    }
+
     /// How far a video was watched, if it is in the history.
     pub fn progress(&self, site: &str, id: &str) -> Result<Option<Progress>> {
         let sql = "SELECT position, state FROM history JOIN videos ON videos.key = video
@@ -144,13 +169,27 @@ impl Library {
     }
 
     /// The videos that someone opened, the last one first. With words, only the ones that have all of
-    /// them in the title or the creator's name.
+    /// them in the title or the creator's name. Without [shorts](Self::shorts_history).
     pub fn history(&self, words: &str, cursor: Option<Cursor>) -> Result<Page<Watched>> {
+        self.search_history(false, words, cursor)
+    }
+
+    /// The same for the shorts that someone watched to the end.
+    pub fn shorts_history(&self, words: &str, cursor: Option<Cursor>) -> Result<Page<Watched>> {
+        self.search_history(true, words, cursor)
+    }
+
+    fn search_history(
+        &self,
+        shorts: bool,
+        words: &str,
+        cursor: Option<Cursor>,
+    ) -> Result<Page<Watched>> {
         let words = words.to_lowercase();
         let words = serde_json::Value::from_iter(words.split_whitespace()).to_string();
-        let filter = "NOT EXISTS (SELECT 1 FROM json_each(?4) WHERE
+        let filter = "short = ?5 AND NOT EXISTS (SELECT 1 FROM json_each(?4) WHERE
                       instr(lowercase(title || ' ' || coalesce(name, '')), value) = 0)";
-        self.watched(filter, &[&words], cursor)
+        self.watched(filter, &[&words, &shorts], cursor)
     }
 
     /// The videos to carry on with, the last one first.
@@ -190,7 +229,15 @@ impl Library {
         })
     }
 
-    /// Deletes the whole history, and everything that was kept from the answers of sites.
+    /// Deletes all shorts from the history.
+    pub fn clear_shorts_history(&self) -> Result<()> {
+        self.delete(|change| {
+            change.execute_batch("DELETE FROM history WHERE short")?;
+            Ok(())
+        })
+    }
+
+    /// Deletes the whole history, also the shorts, and everything that was kept from the answers of sites.
     pub fn clear_history(&self) -> Result<()> {
         self.delete(|change| {
             change.execute_batch("DELETE FROM history")?;

@@ -59,6 +59,9 @@ struct ExportedWatched {
     /// Files from before this existed don't have it.
     #[serde(default)]
     watched: bool,
+    /// The same.
+    #[serde(default)]
+    short: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -143,7 +146,7 @@ impl Library {
         // All of it from the same moment.
         let db = state.db.transaction()?;
         let sql = concat!(
-            "SELECT at, position, state, watched, ",
+            "SELECT at, position, state, watched, short, ",
             video_columns!(),
             " FROM history JOIN videos ON videos.key = video
               LEFT JOIN creators ON creators.key = videos.creator ORDER BY at, video"
@@ -155,6 +158,7 @@ impl Library {
                 position: row.get("position")?,
                 state: row.get("state")?,
                 watched: row.get("watched")?,
+                short: row.get("short")?,
             })
         })?;
         let sql = "SELECT site, id, name, avatar, since FROM subscriptions
@@ -206,16 +210,18 @@ impl Library {
 
         self.write(|change, now| {
             let mut imported = Imported::default();
-            for ExportedWatched { video, at, position, state, watched } in export.history {
+            for ExportedWatched { video, at, position, state, watched, short } in export.history {
                 let video = keep_known(change, &video.into())?;
-                let sql = "INSERT INTO history (video, at, position, state, watched)
-                           VALUES (?1, ?2, ?3, ?4, ?5)
+                let sql = "INSERT INTO history (video, at, position, state, watched, short)
+                           VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                            ON CONFLICT (video) DO UPDATE SET
                                at = excluded.at, position = excluded.position, state = excluded.state,
-                               watched = watched OR excluded.watched
+                               watched = watched OR excluded.watched,
+                               short = short AND excluded.short
                            WHERE excluded.at > at";
                 let (position, state) = (position.max(0), state.clamp(0, 2));
-                let values = [video, at.clamp(0, now), position, state, i64::from(watched)];
+                let at = at.clamp(0, now);
+                let values = [video, at, position, state, i64::from(watched), i64::from(short)];
                 imported.history += change.prepare_cached(sql)?.execute(values)? as u32;
             }
             for ExportedSubscription { site, creator, since } in export.subscriptions {

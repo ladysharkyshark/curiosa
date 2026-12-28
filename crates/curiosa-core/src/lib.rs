@@ -49,6 +49,7 @@ mod plugins;
 mod repo;
 pub mod search;
 mod sends;
+mod shorts;
 mod site;
 mod stream;
 #[cfg(test)]
@@ -86,6 +87,7 @@ pub use repo::{
     MAX_PLUGIN, OWN_KEY, OWN_REPO, PluginError, Release, RepoAddress, file_name, is_id,
 };
 pub use search::{Criterion, Search};
+pub use shorts::{ShortDetails, Shorts};
 pub use site::{Answer, Site, SiteCreator, SiteVideo};
 pub use stream::{QualityChoice, best_stream, quality_menu};
 

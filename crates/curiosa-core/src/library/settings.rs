@@ -31,6 +31,8 @@ pub struct Settings {
     pub volume: f64,
     /// Separate, so that the volume is the same again afterwards.
     pub muted: bool,
+    /// The same for shorts, which play by themselves. So they start without sound.
+    pub shorts_muted: bool,
     /// The best quality to play, such as 720, or `None` to choose it automatically.
     pub max_height: Option<u32>,
     /// Whether new videos stay out of the history.
@@ -67,6 +69,7 @@ impl Default for Settings {
         Self {
             volume: 1.0,
             muted: false,
+            shorts_muted: true,
             max_height: None,
             history_paused: false,
             hide_ai: true,

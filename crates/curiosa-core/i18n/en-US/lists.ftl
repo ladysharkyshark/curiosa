@@ -23,6 +23,7 @@ time-left = { $time } left
 no-sites = There are no plugins, so there are no sites to show.
 log-in-for-favorites = Log in to a site in the settings to see your favorites.
 no-site-has-this = None of your sites has this list.
+no-site-has-shorts = None of your sites has shorts. Plugins can add them, such as those for PornHub and RedGIFs. If you have those, update them in the settings.
 all-sites-off = All sites are turned off in the settings.
 # $sites (String)
 loading-sites = Loading { $sites }…

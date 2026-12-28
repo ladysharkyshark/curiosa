@@ -4388,6 +4388,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-redgifs"
+version = "0.0.0"
+dependencies = [
+ "curiosa-plugin",
+ "serde_json",
+]
+
+[[package]]
 name = "plugin-xhamster"
 version = "0.0.0"
 dependencies = [

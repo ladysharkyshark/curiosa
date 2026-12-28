@@ -5,7 +5,7 @@ use crate::plugin::site_address;
 use crate::plugin_settings::SettingValues;
 use crate::types::{
     Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, Header, HomeSection,
-    Info, Link, Query, RequestError, Video, VideoItem, VideoPage,
+    Info, Link, Query, RequestError, ShortPage, Video, VideoItem, VideoPage,
 };
 use crate::{CallError, Cookies, Plugin, Response};
 
@@ -130,6 +130,11 @@ pub trait Site: Send + Sync {
         unsupported(())
     }
 
+    /// Short videos to swipe through. If one has no streams, [`video`](Self::video) has them.
+    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        unsupported(cursor)
+    }
+
     /// Tells the site how far someone watched a video, in seconds.
     fn report_watched(
         &self,
@@ -252,6 +257,10 @@ impl Site for Plugin {
 
     fn library_size(&self) -> Answer<'_, u64> {
         Box::pin(self.library_size())
+    }
+
+    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        Box::pin(self.shorts(cursor))
     }
 
     fn report_watched(

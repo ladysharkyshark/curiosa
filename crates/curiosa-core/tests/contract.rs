@@ -121,6 +121,7 @@ enum List {
     NewVideos,
     WatchHistory,
     AiVideos,
+    Shorts,
 }
 
 struct Site {
@@ -159,6 +160,7 @@ impl Site {
             (List::NewVideos, Features::NEW_VIDEOS),
             (List::WatchHistory, Features::WATCH_HISTORY),
             (List::AiVideos, Features::AI_VIDEOS),
+            (List::Shorts, Features::SHORTS),
         ];
         lists.into_iter().filter(|(_, feature)| self.has(*feature)).map(|(list, _)| list)
     }
@@ -173,6 +175,12 @@ impl Site {
             List::NewVideos => self.with_login("1").new_videos(cursor).await,
             List::WatchHistory => self.with_login("1").watch_history(cursor).await,
             List::AiVideos => self.plugin.ai_videos(cursor).await,
+            List::Shorts => {
+                let page = self.plugin.shorts(cursor).await?;
+                assert!(page.items.iter().all(|short| short.url.starts_with("https://")));
+                let items = page.items.into_iter().map(|short| short.item).collect();
+                Ok(VideoPage { items, next: page.next })
+            }
         }
     }
 
@@ -223,6 +231,7 @@ impl Site {
                 List::Search => "search",
                 List::Creator => "creator_videos",
                 List::AiVideos => "ai_videos",
+                List::Shorts => "shorts",
                 // Below, with the rest of the account.
                 List::OwnHome | List::Favourites | List::NewVideos | List::WatchHistory => continue,
             };
@@ -387,7 +396,8 @@ async fn lists_videos() {
                 let again = |url: &Url| asked.contains(url);
                 // An account may have to be switched to a section of the site before each page.
                 let same = match list {
-                    List::OwnHome => site.requests().iter().all(again),
+                    // And PornHub only gives more Shorties to someone who has just loaded their page.
+                    List::OwnHome | List::Shorts => site.requests().iter().all(again),
                     _ => site.requests().iter().any(again),
                 };
                 assert!(!same && second.next != Some(cursor), "the first page of {list:?} again");

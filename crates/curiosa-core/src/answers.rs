@@ -131,6 +131,8 @@ impl Core {
             What::Home(section) => library.ask_again(None, &Question::Home(*section)),
             What::Search(search) => library.ask_again(None, &Question::Search(search.clone())),
             What::Favourites => library.ask_again(None, &Question::Favourites),
+            // These are never kept.
+            What::Shorts => Ok(()),
             What::Creator { site, id, .. } => library
                 .ask_again(Some(site), &Question::Creator(id.clone()))
                 .and_then(|()| library.ask_again(Some(site), &Question::CreatorVideos(id.clone()))),

@@ -11,7 +11,7 @@ use curiosa_core::types::{
     Block, Error, Header, HomeSection, Link, Query, RequestError, VideoPage,
 };
 use curiosa_core::{
-    CallError, Core, Fetch, Library, LoadError, Plugin, Request, Response, Runtime, Setup,
+    CallError, Cookies, Core, Fetch, Library, LoadError, Plugin, Request, Response, Runtime, Setup,
 };
 
 /// Answers without network, and counts.
@@ -108,6 +108,22 @@ async fn keeps_nothing_between_calls() {
     let (plugin, _) = load().await;
     assert_eq!(title(&plugin, "count calls").await, "0");
     assert_eq!(title(&plugin, "count calls").await, "0");
+}
+
+#[tokio::test]
+async fn keeps_what_a_plugin_remembers_but_not_from_a_login() {
+    let (plugin, _) = load().await;
+    let logged_in = plugin.logged_in(Cookies::default());
+    title(&logged_in, "remember").await;
+    assert_eq!(title(&plugin, "recall").await, "");
+    title(&plugin, "remember").await;
+    assert_eq!(title(&plugin, "recall").await, "a value");
+    assert_eq!(title(&plugin.with_settings(&Default::default()), "recall").await, "a value");
+    assert_eq!(title(&logged_in, "recall").await, "");
+    title(&plugin, "remember too much").await;
+    assert_eq!(title(&plugin, "recall").await, "", "the old value is gone too");
+    title(&plugin, "remember briefly").await;
+    assert_eq!(title(&plugin, "recall").await, "");
 }
 
 #[tokio::test]

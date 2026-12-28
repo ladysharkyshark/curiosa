@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::types::Stream;
-use crate::{Core, LibraryError, SiteVideo, best_stream};
+use crate::{Core, Library, LibraryError, SiteVideo, best_stream};
 
 /// How far a video moves before the library remembers it. Pausing and closing do that too.
 const SAVE: Duration = Duration::from_secs(5);
@@ -36,6 +36,8 @@ pub struct Playback {
     saved: Duration,
     watched: bool,
     carried: Option<Duration>,
+    /// If it is watched as a short.
+    short: Option<SiteVideo>,
 }
 
 impl Playback {
@@ -52,7 +54,16 @@ impl Playback {
             saved: Duration::ZERO,
             watched: false,
             carried: None,
+            short: None,
         }
+    }
+
+    /// Of a short. It only gets into the history once someone watched it to the end, and always starts
+    /// at its beginning.
+    pub fn short(core: &Core, video: &SiteVideo) -> Self {
+        let mut playback = Self::new(core, &video.site, &video.item.id);
+        playback.short = Some(video.clone());
+        playback
     }
 
     /// What to play first: the downloaded file if there is one, or else the best stream that the
@@ -68,6 +79,9 @@ impl Playback {
     /// Adds the video to the history, and finds out where to carry on. Call it before the first
     /// [`play`](Self::play).
     pub fn open(&mut self, video: &SiteVideo) {
+        if self.short.is_some() {
+            return;
+        }
         let Some(position) = log_problem(self.core.library().open_video(video)).flatten() else {
             return;
         };
@@ -118,6 +132,9 @@ impl Playback {
         self.position = position;
         self.length = length;
         self.carried = self.carried.filter(|carried| position < *carried + CARRIED);
+        if self.short.is_some() {
+            return Library::is_watched_at(position, length) && self.ended();
+        }
         // At once if it stopped, because nothing may follow.
         let change = position.abs_diff(self.saved);
         let save = change >= SAVE || stopped && !change.is_zero();
@@ -125,6 +142,16 @@ impl Playback {
             self.save(stopped);
         }
         save
+    }
+
+    /// Call this when a short is at its end or starts again, because it can be so short that
+    /// [`at`](Self::at) misses the end. Returns whether the library remembered that.
+    pub fn ended(&mut self) -> bool {
+        let Some(short) = self.short.as_ref().filter(|_| self.worked && !self.watched) else {
+            return false;
+        };
+        self.watched = true;
+        log_problem(self.core.watched_short(short, self.length)).is_some()
     }
 
     /// Goes to another place in the video, but not behind its end. Returns where the player should go.
@@ -136,7 +163,7 @@ impl Playback {
 
     /// Remembers where the video is. Call this when the player closes.
     pub fn stop(&mut self) {
-        if self.worked {
+        if self.worked && self.short.is_none() {
             self.save(true);
         }
         (self.source, self.worked) = (None, false);
@@ -294,5 +321,27 @@ mod tests {
         assert_eq!(playback.carried(), None);
         playback.at(seconds(560), LENGTH, false);
         assert!(playback.is_watched());
+    }
+
+    #[test]
+    fn a_short_gets_into_the_history_only_at_its_end() {
+        let core = core();
+        let shorts = || core.library().shorts_history("", None).unwrap().rows.len();
+        let length = Some(seconds(20));
+        let mut playback = Playback::short(&core, &video());
+        playback.open(&video());
+        playback.play(Source::Stream(0));
+        assert!(!playback.ended(), "there was no picture yet");
+        playback.works();
+        assert!(!playback.at(seconds(17), length, true));
+        playback.stop();
+        assert_eq!(shorts(), 0);
+        playback.play(Source::Stream(0));
+        playback.works();
+        assert!(playback.at(seconds(18), length, false));
+        assert!(!playback.at(seconds(19), length, false), "once is enough");
+        assert_eq!(shorts(), 1);
+        drop(playback);
+        assert!(core.library().history("", None).unwrap().rows.is_empty());
     }
 }

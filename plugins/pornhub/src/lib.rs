@@ -4,6 +4,7 @@ mod account;
 mod comment;
 mod creator;
 mod list;
+mod shorties;
 mod video;
 
 use std::collections::HashSet;
@@ -15,14 +16,22 @@ const SITE: &str = "https://www.pornhub.com";
 
 struct PornHub;
 
+/// What someone sets for this plugin.
+#[derive(Settings)]
+struct Options {
+    /// Shorts leaves out Shorties that are longer.
+    #[setting(name = "Longest Shorties")]
+    longest_shorties: shorties::Longest,
+}
+
 impl Plugin for PornHub {
-    type Settings = ();
+    type Settings = Options;
 
     fn info() -> Info {
         Info {
             id: "pornhub".into(),
             name: "PornHub".into(),
-            version: 3,
+            version: 4,
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],
@@ -41,7 +50,8 @@ impl Plugin for PornHub {
                 | Features::FAVOURITES
                 | Features::SUBSCRIPTIONS
                 | Features::NEW_VIDEOS
-                | Features::LIBRARY_SIZE,
+                | Features::LIBRARY_SIZE
+                | Features::SHORTS,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -62,9 +72,13 @@ impl Plugin for PornHub {
         if let Some(id) = list::creator_id(&format!("/{path}")) {
             return Some(Link::Creator(id));
         }
-        let (_, id) = path.strip_prefix("view_video.php?")?.split_once("viewkey=")?;
-        let id = id.split(['&', '#']).next()?;
-        is_id(id).then(|| Link::Video(id.into()))
+        let id = match path.strip_prefix("shorties/") {
+            Some(id) => id,
+            None => path.strip_prefix("view_video.php?")?.split_once("viewkey=")?.1,
+        };
+        let id = id.split(['&', '#', '?']).next()?;
+        // `get` is where more of them come from.
+        (is_id(id) && id != "get").then(|| Link::Video(id.into()))
     }
 
     async fn home(section: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
@@ -114,7 +128,7 @@ impl Plugin for PornHub {
         if !is_id(&id) {
             return Err(Error::NotFound);
         }
-        let url = format!("{SITE}/view_video.php?viewkey={id}");
+        let url = video::url(&id);
         let page = page(&url).await?;
         let settings = video::settings(&page)?;
         // The MP4 files are in a list of their own. If that fails, HLS can still work.
@@ -167,11 +181,15 @@ impl Plugin for PornHub {
         account::new_videos(page_number(cursor)?).await
     }
 
+    async fn shorts(cursor: Option<String>) -> Result<ShortPage> {
+        shorties::shorts(cursor, Self::settings().longest_shorties).await
+    }
+
     async fn comments(video: String, _: Option<String>) -> Result<CommentPage> {
         if !is_id(&video) {
             return Err(Error::NotFound);
         }
-        let page = page(&format!("{SITE}/view_video.php?viewkey={video}")).await?;
+        let page = page(&video::url(&video)).await?;
         let number = video::number_of(&page).or_changed("no number for the comments")?;
         // All of them at once, the newest first.
         let url = format!("{SITE}/comment/show?id={number}&popular=0&what=video");
@@ -343,6 +361,8 @@ mod tests {
             id("https://de.pornhub.com/view_video.php?a=b&viewkey=ph5f0c1a2b3d4e5&c"),
             found
         );
+        assert_eq!(id("https://www.pornhub.com/shorties/ph5f0c1a2b3d4e5"), found);
+        assert_eq!(id("https://www.pornhub.com/shorties/get?token=a"), None);
         assert_eq!(id("https://notpornhub.com/view_video.php?viewkey=ph5f0c1a2b3d4e5"), None);
         assert_eq!(id("https://www.pornhub.com/view_video.php?viewkey="), None);
         assert_eq!(id("https://www.pornhub.com/"), None);

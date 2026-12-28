@@ -14,7 +14,8 @@ use crate::plugin::CallError;
 use crate::plugin::bindings::curiosa::plugin::host::Level;
 use crate::plugin::bindings::curiosa::plugin::http::Response as Answer;
 use crate::types::{
-    Account, CommentPage, Creator, CreatorPage, Error, Method, RequestError, Video, VideoPage,
+    Account, CommentPage, Creator, CreatorPage, Error, Method, RequestError, ShortPage, Video,
+    VideoPage,
 };
 
 /// For each call. So a plugin can't fill the disk.
@@ -325,6 +326,13 @@ fn page(count: usize, what: &str, next: Option<&String>) -> String {
 impl Summary for VideoPage {
     fn summary(&self) -> String {
         page(self.items.len(), "videos", self.next.as_ref())
+    }
+}
+
+impl Summary for ShortPage {
+    fn summary(&self) -> String {
+        let with = self.items.iter().filter(|short| short.media.is_some()).count();
+        page(self.items.len(), &format!("shorts, {with} with streams"), self.next.as_ref())
     }
 }
 

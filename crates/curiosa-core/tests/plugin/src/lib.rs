@@ -119,6 +119,10 @@ impl Plugin for Test {
             "cookie" => {
                 Request::get(SITE).header("Cookie", "a=b").send().await?;
             }
+            "remember" => remember("token", "a value", 60),
+            "remember briefly" => remember("token", "a value", 0),
+            "remember too much" => remember("token", &"a".repeat(9000), 60),
+            "recall" => row.title = recall("token").unwrap_or_default(),
             "set cookie" => set_cookie(SITE, "a", "b")?,
             "set cookie elsewhere" => set_cookie("https://evil.test/", "a", "b")?,
             "set cookie attribute" => set_cookie(SITE, "a", "b; Domain=test")?,

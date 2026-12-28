@@ -1,0 +1,82 @@
+{
+ "page": 1,
+ "pages": 2,
+ "total": 200,
+ "gifs": [
+  {
+   "id": "samplevideoone",
+   "type": 1,
+   "width": 1080,
+   "height": 1920,
+   "duration": 58.7,
+   "description": "",
+   "hasAudio": true,
+   "createDate": 1700000000,
+   "tags": [
+    "Sample Tag 1",
+    "Sample Tag 2"
+   ],
+   "niches": [],
+   "sexuality": [
+    "gay"
+   ],
+   "userName": "samplename",
+   "verified": false,
+   "views": 1028,
+   "likes": 25,
+   "urls": {
+    "thumbnail": "https://media.redgifs.com/Samplevideoone-mobile.jpg",
+    "poster": "https://media.redgifs.com/Samplevideoone-poster.jpg",
+    "hd": "https://media.redgifs.com/Samplevideoone.mp4",
+    "sd": "https://media.redgifs.com/Samplevideoone-mobile.mp4",
+    "silent": "https://media.redgifs.com/Samplevideoone-silent.mp4"
+   }
+  },
+  {
+   "id": "samplevideotwo",
+   "type": 1,
+   "width": 1920,
+   "height": 1080,
+   "duration": 58.7,
+   "description": "",
+   "hasAudio": true,
+   "createDate": 1700000000,
+   "tags": [
+    "Sample Tag 1",
+    "Sample Tag 2"
+   ],
+   "niches": [],
+   "sexuality": [
+    "gay"
+   ],
+   "userName": "samplename",
+   "verified": false,
+   "views": 1028,
+   "likes": 25,
+   "urls": {
+    "thumbnail": "https://media.redgifs.com/Samplevideotwo-mobile.jpg",
+    "poster": "https://media.redgifs.com/Samplevideotwo-poster.jpg",
+    "hd": "https://media.redgifs.com/Samplevideotwo.mp4",
+    "sd": "https://media.redgifs.com/Samplevideotwo-mobile.mp4",
+    "silent": "https://media.redgifs.com/Samplevideotwo-silent.mp4"
+   }
+  }
+ ],
+ "boosted_gifs": [],
+ "promoted_gifs": [],
+ "users": [
+  {
+   "name": "Sample Name",
+   "username": "samplename",
+   "description": "Sample text",
+   "followers": 33,
+   "gifs": 35,
+   "publishedGifs": 37,
+   "profileImageUrl": "https://userpic.redgifs.com/sample.png",
+   "url": "https://www.redgifs.com/users/samplename",
+   "verified": false
+  }
+ ],
+ "tags": [],
+ "niches": []
+}

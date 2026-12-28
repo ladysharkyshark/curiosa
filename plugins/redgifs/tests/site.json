@@ -1,0 +1,36 @@
+{
+ "video": {
+  "id": "samplevideoone",
+  "url": "https://www.redgifs.com/watch/samplevideoone"
+ },
+ "creator": {
+  "id": "samplename",
+  "url": "https://www.redgifs.com/users/samplename"
+ },
+ "pages": [
+  {
+   "url": "https://api.redgifs.com/v2/auth/temporary",
+   "file": "token.json"
+  },
+  {
+   "url": "https://api.redgifs.com/v2/gifs/search?type=g&order=trending&count=100&page=2",
+   "file": "search-2.json"
+  },
+  {
+   "url": "https://api.redgifs.com/v2/gifs/search?",
+   "file": "search.json"
+  },
+  {
+   "url": "https://api.redgifs.com/v2/users/samplename/search?type=g&order=new&count=100&page=2",
+   "file": "creator-2.json"
+  },
+  {
+   "url": "https://api.redgifs.com/v2/users/samplename/search?",
+   "file": "creator.json"
+  },
+  {
+   "url": "https://api.redgifs.com/v2/gifs/samplevideoone",
+   "file": "video.json"
+  }
+ ]
+}

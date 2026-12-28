@@ -1,0 +1,53 @@
+{
+ "page": 2,
+ "pages": 2,
+ "total": 200,
+ "gifs": [
+  {
+   "id": "samplevideofour",
+   "type": 1,
+   "width": 1080,
+   "height": 1920,
+   "duration": 58.7,
+   "description": "",
+   "hasAudio": true,
+   "createDate": 1700000000,
+   "tags": [
+    "Sample Tag 1",
+    "Sample Tag 2"
+   ],
+   "niches": [],
+   "sexuality": [
+    "gay"
+   ],
+   "userName": "samplename",
+   "verified": false,
+   "views": 1028,
+   "likes": 25,
+   "urls": {
+    "thumbnail": "https://media.redgifs.com/Samplevideofour-mobile.jpg",
+    "poster": "https://media.redgifs.com/Samplevideofour-poster.jpg",
+    "hd": "https://media.redgifs.com/Samplevideofour.mp4",
+    "sd": "https://media.redgifs.com/Samplevideofour-mobile.mp4",
+    "silent": "https://media.redgifs.com/Samplevideofour-silent.mp4"
+   }
+  }
+ ],
+ "boosted_gifs": [],
+ "promoted_gifs": [],
+ "users": [
+  {
+   "name": "Sample Name",
+   "username": "samplename",
+   "description": "Sample text",
+   "followers": 33,
+   "gifs": 35,
+   "publishedGifs": 37,
+   "profileImageUrl": "https://userpic.redgifs.com/sample.png",
+   "url": "https://www.redgifs.com/users/samplename",
+   "verified": false
+  }
+ ],
+ "tags": [],
+ "niches": []
+}

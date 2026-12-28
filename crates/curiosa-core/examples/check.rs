@@ -4,21 +4,62 @@
 //! cargo run -p curiosa-core --example check -- FOLDER_WITH_PLUGINS [search terms]
 //! ```
 //!
+//! With `--shorts` instead of search terms, it only tries what the page with shorts needs.
+//!
+//! With it, there are also 5 seconds between the requests of a plugin, and it is over for a site that
+//! refuses one.
+//!
 //! It waits a few seconds before each step, because sites refuse someone who asks for much at once.
 //!
 //! It prints no titles, names or addresses, so the output can be shared.
 
 use std::fmt::Debug;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use curiosa_core::types::{
-    CommentPage, Features, HomeSection, Protocol, Query, Sort, Stream, VideoPage,
+    CommentPage, Features, HomeSection, Protocol, Query, RequestError, ShortPage, Sort, Stream,
+    VideoPage,
 };
-use curiosa_core::{Core, Library, Setup, Site};
+use curiosa_core::{Browser, Core, Fetch, Library, Request, Response, Setup, Site};
 use futures_util::StreamExt;
+use tokio::sync::Mutex;
 
 const PAUSE: Duration = Duration::from_secs(5);
+
+/// Sends one request at a time, with a pause before the next, and nothing after a refusal.
+struct Slow {
+    browser: Browser,
+    last: Mutex<Option<Instant>>,
+    refused: AtomicBool,
+}
+
+impl Fetch for Slow {
+    fn fetch(
+        &self,
+        request: Request,
+    ) -> Pin<Box<dyn Future<Output = Result<Response, RequestError>> + Send + '_>> {
+        Box::pin(async move {
+            let mut last = self.last.lock().await;
+            if let Some(last) = *last {
+                tokio::time::sleep(PAUSE.saturating_sub(last.elapsed())).await;
+            }
+            if self.refused.load(Ordering::SeqCst) {
+                return Err(RequestError::Network("not sent after a refusal".into()));
+            }
+            let result = self.browser.fetch(request).await;
+            *last = Some(Instant::now());
+            let status = result.as_ref().map(|answer| answer.status);
+            println!("    a request: {:?}", status.as_ref().ok());
+            if status.is_ok_and(|status| status >= 400) {
+                self.refused.store(true, Ordering::SeqCst);
+            }
+            result
+        })
+    }
+}
 
 async fn step<T, E: Debug>(
     name: &str,
@@ -97,8 +138,54 @@ fn page(page: &VideoPage) -> String {
     )
 }
 
+/// Two pages of shorts, a stream, one of them as an ordinary video, and its creator.
+async fn check_shorts(site: &dyn Site) {
+    let describe = |short: &ShortPage| {
+        let streams = short.items.iter().filter(|short| short.media.is_some()).count();
+        let next = short.next.clone();
+        let items = short.items.iter().map(|short| short.item.clone()).collect();
+        format!("{streams} with streams, {}", page(&VideoPage { items, next }))
+    };
+    let Some(first) = step("shorts", site.shorts(None), describe).await else { return };
+    if let Some(next) = first.next {
+        let Some(second) = step("shorts, page 2", site.shorts(Some(next)), describe).await else {
+            return;
+        };
+        let is_old = |id: &str| first.items.iter().any(|old| old.item.id == id);
+        let old = second.items.iter().filter(|new| is_old(&new.item.id)).count();
+        println!("  {old} of them again");
+    }
+    let Some(short) = first.items.first() else { return };
+    if let Some(stream) = short.media.iter().flat_map(|media| &media.streams).next() {
+        let name = format!("  {:?} {:?}", stream.protocol, stream.quality);
+        if step(&name, start(stream), String::clone).await.is_none() {
+            return;
+        }
+    }
+    let describe = |video: &curiosa_core::types::Video| {
+        let streams = video.media.as_ref().map(|media| media.streams.len());
+        format!("{streams:?} streams, {} related", video.related.len())
+    };
+    if step("video", site.video(short.item.id.clone()), describe).await.is_none() {
+        return;
+    }
+    // For others, the ordinary check does it.
+    if site.info().features.contains(Features::SEARCH) {
+        return;
+    }
+    if let Some(creator) = &short.item.creator {
+        step("creator, videos", site.creator_videos(creator.id.clone(), None), page).await;
+    }
+}
+
 async fn check(site: Arc<dyn Site>, text: &str) {
     println!("{}", site.info().name);
+    if text == "--shorts" {
+        if site.info().features.contains(Features::SHORTS) {
+            check_shorts(&*site).await;
+        }
+        return;
+    }
     let query = |text: &str, sort| Query {
         text: text.into(),
         sort,
@@ -191,13 +278,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = args.next().ok_or("which folder has the plugins?")?;
     let text = args.collect::<Vec<_>>().join(" ");
     let text = if text.is_empty() { "massage" } else { &text };
-    let core =
-        Core::load(Setup { own: Some(folder.into()), ..Setup::default() }, Library::in_memory()?)
-            .await?;
+    let slow = (text == "--shorts").then_some(Slow {
+        browser: Browser::new()?,
+        last: Mutex::default(),
+        refused: AtomicBool::new(false),
+    });
+    let slow = slow.map(Arc::new);
+    let fetch = slow.clone().map(|slow| slow as Arc<dyn Fetch>);
+    let setup = Setup { own: Some(folder.into()), fetch, ..Setup::default() };
+    let core = Core::load(setup, Library::in_memory()?).await?;
     for (file, error) in core.failed() {
         println!("{}: {error}", file.display());
     }
     for site in core.sites() {
+        if let Some(slow) = &slow {
+            slow.refused.store(false, Ordering::SeqCst);
+        }
         check(site, text).await;
     }
     Ok(())

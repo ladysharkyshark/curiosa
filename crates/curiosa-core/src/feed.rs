@@ -24,6 +24,8 @@ pub enum What {
     Search(Search),
     /// What someone saved on the sites that they are logged in to.
     Favourites,
+    /// Short videos. [`Shorts`](crate::Shorts) shows one after the other.
+    Shorts,
     /// The videos of a creator, who is on one site.
     Creator {
         /// The site's ID.

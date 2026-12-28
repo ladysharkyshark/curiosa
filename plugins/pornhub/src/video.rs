@@ -32,7 +32,21 @@ pub fn files_url(settings: &Value) -> Option<&str> {
     definitions.iter().filter_map(|entry| entry["videoUrl"].as_str()).find(|url| is_files_url(url))
 }
 
-fn streams(definitions: &Value) -> Vec<Stream> {
+/// Of the best stream.
+pub fn height(streams: &[Stream]) -> Option<u32> {
+    let height = streams.iter().filter_map(|stream| match stream.quality {
+        Quality::Height(height) => Some(height),
+        Quality::Adaptive => None,
+    });
+    height.max()
+}
+
+/// The address of the page of a video.
+pub fn url(id: &str) -> String {
+    format!("{SITE}/view_video.php?viewkey={id}")
+}
+
+pub fn streams(definitions: &Value) -> Vec<Stream> {
     let definitions = definitions.as_array().into_iter().flatten();
     let stream = |entry: &Value| {
         let url = text(&entry["videoUrl"]).filter(|url| !is_files_url(url))?;
@@ -108,11 +122,7 @@ pub fn video(
     if let Ok(files) = serde_json::from_str(files) {
         streams.extend(self::streams(&files));
     }
-    let height = streams.iter().filter_map(|stream| match stream.quality {
-        Quality::Height(height) => Some(height),
-        Quality::Adaptive => None,
-    });
-    let height = height.max();
+    let height = height(&streams);
     let subtitle = text(&settings["closedCaptionsFile"]).map(|url| {
         let url = if url.starts_with('/') { format!("{SITE}{url}") } else { url };
         Subtitle { url, language: None, name: None }

@@ -1,0 +1,383 @@
+/// How the app and a site's plugin talk. Every call gets a new instance of the plugin, so nothing
+/// carries over between calls.
+///
+/// Every change here needs a new minor version, because plugins that are already compiled can stop
+/// working. See "Format" in `docs/plugin-repos.md`. There is no promise of stability yet.
+package curiosa:plugin@0.6.0;
+
+/// Everything that both sides talk about.
+interface types {
+    record header { name: string, value: string }
+
+    /// Seconds since 1970, UTC.
+    type timestamp = u64;
+
+    /// What a site's plugin is and can do. Has to work without network.
+    record info {
+        /// Never changes, such as `pornhub`. Up to 32 of `a-z`, `0-9` and `-`.
+        id: string,
+        name: string,
+        /// Higher is newer. Every published change needs a new one.
+        version: u32,
+        /// Where `http` may connect, such as `www.example.com` or `*.example.com`. A server from the
+        /// settings comes on top of these.
+        site-hosts: list<string>,
+        /// Where pictures and streams come from. Plugins cannot connect here.
+        media-hosts: list<string>,
+        /// The login's cookies that `login-value` returns, for sites whose requests have to repeat one
+        /// of them, such as the number of the account. Usually none.
+        login-values: list<string>,
+        /// If someone logs in with a token instead of cookies: the path of the page where they make
+        /// one, such as `/account`. It is on the server from the settings, or else on the first of
+        /// `site-hosts`. The core sends the token as `Authorization: Bearer`.
+        token-page: option<string>,
+        /// What someone can change about this plugin, in the order in which the app shows it.
+        settings: list<setting>,
+        features: features,
+        sorts: list<sort>,
+        filters: list<filter>,
+    }
+
+    flags features {
+        /// Which sections `home` has.
+        recommended, popular, newest,
+        search, creators, comments,
+        min-duration, max-duration, uploaded-after, min-height,
+        /// Someone can log in. The next four only work then.
+        account, favourites, subscriptions, new-videos, watch-history,
+        /// Nothing works without an account, so the app doesn't ask the site before someone logs in.
+        needs-account,
+        /// Pictures and streams on the site's own hosts need the login too.
+        media-login,
+        /// Someone can let the app tell the site what they watch, and which videos they like. Both are
+        /// off until they turn them on.
+        report-watched, set-favourite,
+        /// The site has a list of videos that were made with AI, which `ai-videos` reads.
+        ai-videos,
+        /// `library-size` works.
+        library-size,
+        /// The site has short videos to swipe through, which `shorts` reads.
+        shorts,
+    }
+
+    /// An option of the plugin. The app shows it, and the core only takes values that fit.
+    record setting {
+        /// Never changes. Up to 32 of `a-z`, `0-9`, `-` and `_`.
+        id: string,
+        name: string,
+        /// An explanation in a sentence or two, or nothing.
+        description: string,
+        kind: setting-kind,
+    }
+    /// What a setting takes, and its value until someone changes it.
+    variant setting-kind {
+        toggle(bool),
+        number(number-setting),
+        /// Up to 1000 bytes, without line breaks.
+        text(string),
+        choice(choice-setting),
+        /// The address of someone's own server. At most one setting can be this. Until someone enters
+        /// it, the core calls nothing but `get-info`. Then this server is allowed for `http`, pictures
+        /// and streams.
+        server,
+    }
+    record number-setting { default: u32, min: u32, max: u32 }
+    record choice-setting { default: string, options: list<setting-option> }
+    record setting-option { id: string, name: string }
+
+    /// The value of a setting, of the same kind as the setting.
+    variant setting-value {
+        toggle(bool),
+        number(u32),
+        text(string),
+        /// The ID of an option.
+        choice(string),
+        /// Such as `https://example.com` or `https://192.0.2.1:8443`, without a path or a slash at the
+        /// end.
+        server(string),
+    }
+    /// The lists on the app's first page.
+    enum home-section {
+        /// What the site picks, for whoever is logged in if it can.
+        recommended,
+        /// What many people watch at the moment, such as today or this week.
+        popular,
+        /// The newest videos of the whole site, not only of subscriptions.
+        newest,
+    }
+    enum sort { relevance, newest, most-viewed, top-rated, longest }
+
+    /// A filter that only this site has. The app shows it as a list to pick from.
+    record filter { id: string, name: string, options: list<filter-option> }
+    record filter-option { id: string, name: string }
+    record chosen-filter { filter: string, choice: string }
+
+    record query {
+        text: string,
+        sort: option<sort>,
+        /// In seconds. This and the ones below are only set if `features` has them.
+        min-duration: option<u32>,
+        max-duration: option<u32>,
+        uploaded-after: option<timestamp>,
+        /// Such as 1080.
+        min-height: option<u32>,
+        filters: list<chosen-filter>,
+    }
+
+    /// One row in a list.
+    record video-item {
+        id: string,
+        title: string,
+        thumbnail: option<string>,
+        /// A short silent clip, for hovering.
+        preview: option<string>,
+        /// An animated picture for hovering, for sites that have no clip.
+        animation: option<string>,
+        /// In seconds.
+        duration: option<u32>,
+        /// The best height, such as 1080.
+        height: option<u32>,
+        views: option<u64>,
+        /// From 0 to 100.
+        rating: option<u8>,
+        uploaded: option<timestamp>,
+        creator: option<creator-item>,
+        /// What the site's own history says about it, if someone is logged in.
+        watched: option<watched>,
+        /// Whether the site itself says that the video was made with AI, such as with a category. Never a
+        /// guess from the title.
+        ai: bool,
+    }
+    /// Someone started to watch a video on the site. If the site only has a mark for such videos,
+    /// `finished` is true and there is no position.
+    record watched {
+        /// Where they stopped, in seconds.
+        position: option<u32>,
+        /// Whether the site counts it as watched to the end.
+        finished: bool,
+    }
+    record creator-item {
+        id: string,
+        name: string,
+        avatar: option<string>,
+        /// Whether the site itself says that they were made with AI.
+        ai: bool,
+    }
+
+    record video-page { items: list<video-item>, next: option<string> }
+    record creator-page {
+        items: list<creator-item>,
+        next: option<string>,
+        /// Lists that the plugin can't read any more, in the plural, such as `channels`. The others
+        /// still work.
+        missing: list<string>,
+    }
+    /// A short video, for the page that plays one after the other.
+    record short {
+        item: video-item,
+        /// The address to show, copy and open in a browser.
+        url: string,
+        /// If the list already has the streams, so that the next one starts at once. Otherwise the app
+        /// asks `get-video` for them.
+        media: option<media>,
+    }
+    record short-page { items: list<short>, next: option<string> }
+    record comment-page { items: list<comment>, next: option<string> }
+
+    record video {
+        item: video-item,
+        /// The address to show, copy and open in a browser.
+        url: string,
+        description: option<string>,
+        performers: list<creator-item>,
+        tags: list<string>,
+        related: list<video-item>,
+        /// Whether it is one of their favourites on the site, if the site says so.
+        favourite: option<bool>,
+        /// Separate, so that a premium video still has a page.
+        media: result<media, error>,
+    }
+    record media { streams: list<%stream>, subtitles: list<subtitle> }
+    record %stream {
+        url: string,
+        protocol: protocol,
+        quality: quality,
+        /// If the site says so. Otherwise the core finds out.
+        codec: option<codec>,
+        /// Sent with every request for this stream, such as `Referer`.
+        headers: list<header>,
+    }
+    enum protocol { file, hls }
+    enum codec { h264, h265, vp9, av1 }
+    variant quality {
+        /// One playlist with several heights in it.
+        adaptive,
+        height(u32),
+    }
+    record subtitle { url: string, language: option<string>, name: option<string> }
+
+    record creator {
+        item: creator-item,
+        url: string,
+        description: option<string>,
+        videos: option<u32>,
+        subscribers: option<u64>,
+    }
+
+    /// Who is logged in.
+    record account {
+        name: string,
+        /// Whether they pay for it.
+        premium: bool,
+    }
+
+    record comment {
+        id: string,
+        /// The comment that this one answers.
+        parent: option<string>,
+        author: string,
+        text: string,
+        posted: option<timestamp>,
+        likes: option<s32>,
+    }
+
+    variant link { video(string), creator(string) }
+
+    variant error {
+        /// The site has no such thing.
+        unsupported,
+        /// Deleted, private, or never existed.
+        not-found,
+        /// The site refuses to show it here.
+        blocked(block),
+        /// Needs an account, or a paid one.
+        login-required,
+        premium-required,
+        /// The site changed and the plugin no longer understands it.
+        site-changed(string),
+        /// Someone's own server is too old for the plugin.
+        server-too-old,
+        request(request-error),
+    }
+    enum block { age-check, safe-for-work-only, region, challenge }
+    variant request-error {
+        /// Not in `site-hosts` or the server from the settings, or not HTTPS.
+        not-allowed(string),
+        status(u16),
+        too-large,
+        timed-out,
+        network(string),
+    }
+}
+
+/// The only way out. The core sends it, as a browser would.
+interface http {
+    use types.{header, request-error};
+    enum method { get, post }
+    record request {
+        method: method,
+        url: string,
+        headers: list<header>,
+        body: list<u8>,
+        /// Without someone's login, for pages that say less with it.
+        anonymous: bool,
+    }
+    record response {
+        /// After redirects.
+        url: string,
+        status: u16,
+        headers: list<header>,
+        body: list<u8>,
+    }
+    send: async func(request: request) -> result<response, request-error>;
+    /// Sets a cookie at least for the rest of this call, like a script on the site would.
+    set-cookie: func(url: string, name: string, value: string) -> result<_, request-error>;
+    /// Whether the core sends someone's login with the requests of this call. The plugin doesn't see
+    /// it.
+    logged-in: func() -> bool;
+    /// One of the login's cookies, if `login-values` names it.
+    login-value: func(name: string) -> option<string>;
+}
+
+/// What someone chose for the options in `info.settings`.
+interface settings {
+    use types.{setting-value};
+    /// The value of a setting, or its default. Nothing if there is no such setting, and during
+    /// `get-info`.
+    get: func(id: string) -> option<setting-value>;
+}
+
+interface host {
+    use types.{timestamp};
+    enum level { trace, debug, info, warn, error }
+    /// Writes to the app's log. People share their logs, so no names, titles, whole addresses or
+    /// secrets.
+    log: func(level: level, message: string);
+    /// The least important level that the log keeps, or none if it keeps nothing.
+    log-level: func() -> option<level>;
+    now: func() -> timestamp;
+    /// Keeps a value for later calls, such as a token that every visitor gets. At most for so many
+    /// seconds, and never longer than the app runs. It can be gone earlier. Up to 16 names of up to 32
+    /// bytes, with values of up to 8000 bytes. Does nothing while someone is logged in, so that nothing
+    /// of one account gets into another.
+    remember: func(name: string, value: string, seconds: u32);
+    /// What `remember` kept under this name.
+    recall: func(name: string) -> option<string>;
+}
+
+interface site {
+    use types.{
+        info, home-section, query, video-page, short-page, video, creator, creator-page,
+        comment-page, link, account, error
+    };
+    /// Has to work without network.
+    get-info: func() -> info;
+    /// Recognises a pasted address.
+    parse-url: func(url: string) -> option<link>;
+    /// Lists for someone who isn't looking for anything yet. If the site is split into sections, such as
+    /// one for gay videos, mix them evenly. `login-required` if there is nothing without an account. A
+    /// cursor is the `next` of the page before.
+    home: async func(section: home-section, cursor: option<string>) -> result<video-page, error>;
+    /// Covers the whole site, also if the site splits it into sections.
+    search: async func(query: query, cursor: option<string>) -> result<video-page, error>;
+    get-video: async func(id: string) -> result<video, error>;
+    get-creator: async func(id: string) -> result<creator, error>;
+    creator-videos: async func(id: string, cursor: option<string>) -> result<video-page, error>;
+    comments: async func(video: string, cursor: option<string>) -> result<comment-page, error>;
+    /// Who is logged in, or `login-required` if the site doesn't accept the login (any more).
+    get-account: async func() -> result<account, error>;
+    /// The videos that they saved on the site, the last one first.
+    favourites: async func(cursor: option<string>) -> result<video-page, error>;
+    /// The creators that they follow on the site.
+    subscriptions: async func(cursor: option<string>) -> result<creator-page, error>;
+    /// The videos of all those creators together, the newest first. With it, the app rarely has to ask
+    /// for each of them. So every video needs its creator, with the ID that `subscriptions` returns.
+    new-videos: async func(cursor: option<string>) -> result<video-page, error>;
+    /// The videos that they watched on the site, the last one first. For sites where not every list
+    /// says so in `watched`. The app reads it now and then, and marks these videos wherever they are.
+    watch-history: async func(cursor: option<string>) -> result<video-page, error>;
+    /// The videos that the site says were made with AI, the newest first. For sites where not every
+    /// list says so in `ai`. The app reads the first pages now and then, and hides these videos
+    /// wherever they are.
+    ai-videos: async func(cursor: option<string>) -> result<video-page, error>;
+    /// About how many videos the site has. Larger sites get more places in lists with several sites. Only
+    /// the number of digits matters much, so a fixed number is fine. Don't load a page of a public site
+    /// only for this.
+    library-size: async func() -> result<u64, error>;
+    /// Short videos, such as those that a site made for phones, in the order in which it would show them.
+    /// Without an end if it can. Mix the sections of the site evenly, and leave out horizontal videos.
+    shorts: async func(cursor: option<string>) -> result<short-page, error>;
+    /// Tells the site how far they watched a video, in seconds. Called while it plays, and at the end.
+    report-watched: async func(
+        video: string, position: u32, duration: option<u32>
+    ) -> result<_, error>;
+    /// Adds a video to their favourites on the site, or removes it.
+    set-favourite: async func(video: string, favourite: bool) -> result<_, error>;
+}
+
+world plugin {
+    import http;
+    import settings;
+    import host;
+    export site;
+}

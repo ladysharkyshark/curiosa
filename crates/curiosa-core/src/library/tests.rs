@@ -255,6 +255,43 @@ fn incognito_keeps_nothing() {
 }
 
 #[test]
+fn shorts_have_a_history_of_their_own() {
+    let shorts = |library: &Library| -> Vec<String> {
+        let page = library.shorts_history("", None).unwrap();
+        page.rows.into_iter().map(|row| row.video.item.id).collect()
+    };
+    let (library, time) = library();
+    library.open_video(&video("1")).unwrap();
+    time.fetch_add(HOUR, Relaxed);
+    library.watched_short(&video("2"), Some(seconds(20))).unwrap();
+    // This one is in the history already, and stays where it is.
+    library.watched_short(&video("1"), Some(seconds(20))).unwrap();
+    assert_eq!(history(&library, ""), ["1"]);
+    assert_eq!(shorts(&library), ["2"]);
+    assert_eq!(library.hidden_in(HidingList::ShortsHistory).unwrap(), 0);
+    let seen = library.seen().unwrap();
+    assert!(seen.has(&video("1")) && seen.has(&video("2")));
+    assert!(library.unfinished(None).unwrap().rows.is_empty());
+
+    // Both parts are exported.
+    let new = Library::in_memory().unwrap();
+    new.import(&library.export().unwrap()).unwrap();
+    assert_eq!((history(&new, ""), shorts(&new)), (vec!["1".into()], vec!["2".into()]));
+
+    // Someone who opens it from another list watches it as an ordinary video.
+    new.open_video(&video("2")).unwrap();
+    assert!(shorts(&new).is_empty());
+    assert_eq!(history(&new, "").len(), 2);
+
+    library.clear_shorts_history().unwrap();
+    assert!(shorts(&library).is_empty());
+    assert_eq!(history(&library, ""), ["1"]);
+    library.change_settings(|settings| settings.history_paused = true).unwrap();
+    library.watched_short(&video("3"), None).unwrap();
+    assert!(shorts(&library).is_empty());
+}
+
+#[test]
 fn the_history_can_be_paused() {
     let (library, _) = library();
     library.open_video(&video("1")).unwrap();

@@ -190,10 +190,10 @@
         env = wasmLinker;
         CARGO_PROFILE = "plugin";
         cargoExtraArgs =
-          "--locked --target wasm32-unknown-unknown -p plugin-lewdex -p plugin-pornhub -p plugin-xhamster -p plugin-xvideos";
+          "--locked --target wasm32-unknown-unknown -p plugin-lewdex -p plugin-pornhub -p plugin-redgifs -p plugin-xhamster -p plugin-xvideos";
         installPhaseCommand = ''
           mkdir $out
-          cp target/wasm32-unknown-unknown/plugin/{lewdex,pornhub,xhamster,xvideos}.wasm $out
+          cp target/wasm32-unknown-unknown/plugin/{lewdex,pornhub,redgifs,xhamster,xvideos}.wasm $out
         '';
       });
 

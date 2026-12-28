@@ -87,6 +87,10 @@ Android will call the same core, so it is shaped for that from the start:
 - Videos that were made with AI are hidden in the core (`library/ai.rs`), so that all apps do the same. A
   `Feed` and the library's own lists leave them out and count them. The app only asks `Library::hides`
   for what isn't in a list. The answers of sites are kept with them, so the setting works at once.
+- `Shorts` is a `Feed` of short videos, and knows which one is visible (`shorts.rs`). It loads the streams of that
+  one and then of the next, never two at once, and nothing ahead on a site that failed. Streams that came with the
+  list are only kept in memory, for 10 minutes. A plugin can keep a short text there too, such as a token
+  (`remember` and `recall`).
 - A site with the feature `ai-videos` has a list of them, which `checks.rs` reads once a day, because the
   site's other lists don't say which ones they are. At most 10 pages, with 10 seconds between them.
 

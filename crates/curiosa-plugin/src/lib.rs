@@ -2,7 +2,7 @@
 //!
 //! A plugin is a type that implements [`Plugin`], passed to [`export!`]. It asks for pages with
 //! [`Request`], parses them and returns plain data. It has no files or sockets, doesn't see
-//! someone's login, and every call gets a new instance, so it can't keep anything between calls.
+//! someone's login, and every call gets a new instance. Only [`remember`] keeps something between calls.
 //!
 //! ```
 //! use curiosa_plugin::*;
@@ -236,6 +236,16 @@ pub trait Plugin {
         unsupported(())
     }
 
+    /// Short videos, such as those that a site made for phones, in the order in which it would show them.
+    /// Without an end if it can. If the site is split into sections, mix them evenly. Leave out
+    /// horizontal videos, which would be tiny between the others.
+    ///
+    /// Someone goes from one to the next quickly. So if the list has the streams, put them into
+    /// [`Short::media`], or else the app has to call [`video`](Self::video) for each of them.
+    fn shorts(cursor: Option<String>) -> impl Future<Output = Result<ShortPage>> {
+        unsupported(cursor)
+    }
+
     /// Tells the site how far they watched a video, in seconds. The app calls it while it plays and at
     /// the end, if they turned that on.
     fn report_watched(
@@ -404,6 +414,11 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
         P::library_size().await
     }
 
+    async fn shorts(cursor: Option<String>) -> Result<ShortPage> {
+        start::<P>();
+        P::shorts(cursor).await
+    }
+
     async fn report_watched(video: String, position: u32, duration: Option<u32>) -> Result<()> {
         start::<P>();
         P::report_watched(video, position, duration).await
@@ -418,6 +433,20 @@ impl<P: Plugin + Crate> Guest for Adapter<P> {
 /// The time, for sites that say "3 days ago". `std::time` does not work in a plugin.
 pub fn now() -> Timestamp {
     host::now()
+}
+
+/// Keeps a value for later calls, such as a token that every visitor gets. At most for so many seconds,
+/// and never longer than the app runs. It can be gone earlier.
+///
+/// There is space for 16 names of up to 32 bytes, with values of up to 8000 bytes. It does nothing while
+/// someone is logged in, so that nothing of one account gets into another.
+pub fn remember(name: &str, value: &str, seconds: u32) {
+    host::remember(name, value, seconds);
+}
+
+/// What [`remember`] kept under this name.
+pub fn recall(name: &str) -> Option<String> {
+    host::recall(name)
 }
 
 impl Request {
