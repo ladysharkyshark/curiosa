@@ -12,7 +12,9 @@ import androidx.test.uiautomator.Until
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 private const val APP = "io.github.ladysharkyshark.curiosa.sample"
@@ -23,10 +25,11 @@ class AppTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
 
+    @get:Rule val test = TestName()
+
     @Before
     fun openApp() {
         device.executeShellCommand("pm clear $APP")
-        device.executeShellCommand("logcat -c")
         val context = instrumentation.context
         val app = requireNotNull(context.packageManager.getLaunchIntentForPackage(APP))
         context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -35,7 +38,7 @@ class AppTest {
 
     private fun find(what: BySelector, seconds: Int = 15): UiObject2 {
         val found = device.wait(Until.findObject(what), seconds * 1000L)
-        if (found == null) screenshot("problem")
+        if (found == null) screenshot("problem-${test.methodName}")
         assertNotNull("there is no $what", found)
         return found
     }
@@ -50,8 +53,13 @@ class AppTest {
         device.executeShellCommand("screencap -p /data/local/tmp/curiosa-$name.png")
     }
 
+    /** With keys, as if a keyboard was connected. */
     private fun search(words: String) {
-        find(By.desc("Search all sites")).text = words
+        press("Search")
+        val field = find(By.desc("Search all sites"))
+        device.wait(Until.hasObject(By.desc("Search all sites").focused(true)), 5_000)
+        device.executeShellCommand("input text $words")
+        assertTrue("it did not get the words", field.wait(Until.textEquals(words), 5_000))
         device.pressEnter()
     }
 
@@ -59,17 +67,7 @@ class AppTest {
     private fun watch() {
         find(By.textStartsWith("Ann of Alpha")).click()
         find(By.text("Related"))
-        waitForPicture()
-    }
-
-    private fun waitForPicture() {
-        repeat(60) {
-            if ("a picture" in device.executeShellCommand("logcat -d -s Curiosa curiosa_android")) return
-            if ("a picture" in device.executeShellCommand("logcat -d")) return
-            Thread.sleep(500)
-        }
-        screenshot("problem")
-        throw AssertionError("the video never had a picture")
+        find(By.res("playing"), 30)
     }
 
     @Test
@@ -79,7 +77,6 @@ class AppTest {
         press("Popular")
         find(By.textStartsWith("Ann of Beta"))
 
-        press("Search")
         search("window")
         find(By.textStartsWith("Ann of Alpha"))
         screenshot("search")
@@ -88,12 +85,10 @@ class AppTest {
         screenshot("filter")
         device.pressBack()
 
-        press("Search")
         search("blocked")
         find(By.textStartsWith("Ann of Alpha"))
         screenshot("blocked")
         // The core of one site breaks, and the app goes on.
-        press("Search")
         search("panic")
         find(By.textStartsWith("Ann of Beta"))
         assertTrue(device.hasObject(By.pkg(APP)))

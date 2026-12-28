@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -155,6 +156,8 @@ private fun BoxScope.Controls(
     }
     Box(
         Modifier.matchParentSize()
+            // For the test.
+            .testTag(if (playing.hasPicture) "playing" else "waiting")
             .pointerInput(video) {
                 detectTapGestures(
                     onDoubleTap = { place ->

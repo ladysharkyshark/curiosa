@@ -81,7 +81,7 @@ fun IconAction(
     size: Dp = 24.dp,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, modifier.size(48.dp)) {
+    IconButton(onClick, modifier.size(48.dp), shape = MaterialTheme.shapes.small) {
         Icon(painterResource(icon), words, Modifier.size(size))
     }
 }

@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
@@ -60,7 +62,10 @@ private enum class Tab(val words: String, @param:DrawableRes val icon: Int, val 
 @Composable
 fun App(starting: StateFlow<Start>, isSmallWindow: StateFlow<Boolean>, videoPlace: MutableStateFlow<Rect?>) {
     val start by starting.collectAsStateWithLifecycle()
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(
+        Modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
+        color = MaterialTheme.colorScheme.background,
+    ) {
         when (val now = start) {
             Start.Loading ->
                 Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
