@@ -124,7 +124,11 @@ private fun Pages(
                                 curiosa,
                                 page,
                                 below,
-                                onSearch = open,
+                                onSearch = {
+                                    // The Search tab leads to an empty field, not to the last words.
+                                    if (page.words.isEmpty()) back()
+                                    open(it)
+                                },
                                 // Another filter is the same search, so back doesn't go through them.
                                 onFilter = {
                                     back()

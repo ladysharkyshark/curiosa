@@ -59,7 +59,7 @@ import io.github.ladysharkyshark.curiosa.search
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-/** The search field, the filters and what was found. [onSearch] replaces this page if it has no words. */
+/** The search field, the filters and what was found. The results replace this page if it has no words. */
 @Composable
 fun SearchPage(
     curiosa: Curiosa,

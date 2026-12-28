@@ -116,7 +116,13 @@ private fun LazyListScope.comments(video: OpenVideo, comments: CommentsView) {
 private fun CommentText(comment: CommentRow, modifier: Modifier) {
     Column(modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(comment.author, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            Text(
+                comment.author,
+                Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+            )
             Muted(comment.facts, maxLines = 1)
         }
         Text(comment.text, style = MaterialTheme.typography.bodyLarge)

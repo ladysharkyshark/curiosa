@@ -131,7 +131,8 @@ private fun CreatorHead(creator: CreatorView, onMark: (Boolean) -> Unit) {
             Column(Modifier.weight(1f).align(Alignment.CenterVertically)) {
                 Muted(creator.facts)
                 // Its words start where the other ones do.
-                LinkButton(if (creator.ai) "Not AI" else "Mark as AI", Modifier.offset(x = (-12).dp)) { onMark(!creator.ai) }
+                val words = if (creator.ai) "Not AI" else "Mark as AI"
+                LinkButton(words, Modifier.offset(x = (-12).dp)) { onMark(!creator.ai) }
             }
         }
         creator.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }

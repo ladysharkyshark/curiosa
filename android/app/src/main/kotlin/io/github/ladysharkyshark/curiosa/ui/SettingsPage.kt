@@ -1,7 +1,6 @@
 package io.github.ladysharkyshark.curiosa.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -154,14 +153,14 @@ fun LogPage(below: PaddingValues, onBack: () -> Unit) {
         LaunchedEffect(lines) { state.scrollToItem(lines.lastIndex) }
         SelectionContainer {
             LazyColumn(
-                Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(horizontal = EDGE),
+                Modifier.fillMaxSize().padding(horizontal = EDGE),
                 state,
                 contentPadding = below,
             ) {
                 items(lines) {
                     Text(
                         it,
-                        softWrap = false,
+                        Modifier.padding(bottom = 4.dp),
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall,
                     )

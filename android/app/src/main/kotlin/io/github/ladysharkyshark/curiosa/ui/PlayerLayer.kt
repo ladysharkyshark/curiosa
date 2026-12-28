@@ -145,6 +145,7 @@ fun PlayerLayer(
             wantsFull = false
             curiosa.player.setLarge(false)
         }
+        val goLarge = { curiosa.player.setLarge(true) }
         PredictiveBackHandler(isLarge && !isWindow) { gesture ->
             val end = anchors.positionOf(Place.Small)
             try {
@@ -181,6 +182,11 @@ fun PlayerLayer(
                                 )
                         }
                         .then(if (playing.wanted) Modifier.keepScreenOn() else Modifier)
+                        // Large, it has controls that react to a tap.
+                        .then(
+                            if (isMostlyLarge) Modifier
+                            else Modifier.clickable(onClickLabel = "Show the video") { goLarge() }
+                        )
                 ) {
                     VideoBox(
                         video,

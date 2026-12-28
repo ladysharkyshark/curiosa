@@ -97,6 +97,8 @@ fun BoxScope.VideoBox(
             if (hasControls) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelSmall,
     )
     if (!hasControls) return
+    // Above a page, the video already is where nothing covers it.
+    val inside = if (isFull) Modifier.safeDrawingPadding() else Modifier
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         when (val state = page.state) {
             is State.Problem -> Message(state.words, "Try again", video::reload)
@@ -109,7 +111,7 @@ fun BoxScope.VideoBox(
             IconAction(
                 R.drawable.down,
                 "Make smaller",
-                Modifier.align(Alignment.TopStart).then(if (isFull) Modifier.safeDrawingPadding() else Modifier),
+                Modifier.align(Alignment.TopStart).then(inside),
                 onClick = onSmaller,
             )
         }
@@ -180,7 +182,11 @@ private fun BoxScope.Controls(
             }
     )
     AnimatedVisibility(isVisible, Modifier.matchParentSize(), fadeIn(), fadeOut()) {
-        Box(Modifier.fillMaxSize().background(shade).then(if (isFull) Modifier.safeDrawingPadding() else Modifier)) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(shade)
+                .then(if (isFull) Modifier.safeDrawingPadding() else Modifier)
+        ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconAction(R.drawable.down, "Make smaller", onClick = onSmaller)
                 Text(
