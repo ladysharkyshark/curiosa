@@ -2,6 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- To open the app, it has to be visible to this one. -->
     <queries>
-        <package android:name="io.github.ladysharkyshark.curiosa.trial" />
+        <package android:name="io.github.ladysharkyshark.curiosa.sample" />
     </queries>
 </manifest>
