@@ -35,16 +35,6 @@
    "file": "liked.json"
   },
   {
-   "url": "https://lewdex.example.com/api/v1/for-you?kind=video&after=",
-   "login": true,
-   "file": "home-2.json"
-  },
-  {
-   "url": "https://lewdex.example.com/api/v1/for-you?",
-   "login": true,
-   "file": "home.json"
-  },
-  {
    "url": "https://lewdex.example.com/api/v1/search?studio=Example+Studio&kind=video&sort=added&dir=desc&after=",
    "login": true,
    "file": "studio-2.json"

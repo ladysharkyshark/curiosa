@@ -5,17 +5,30 @@ use std::time::Duration;
 use crate::types::{self, Timestamp, VideoItem};
 use crate::{
     AddressError, Blocked, CallError, Copied, Download, DownloadState, IndexError, LoadError, Look,
-    PluginError, RepoError, SettingError,
+    PluginError, Reason, RepoError, SettingError,
 };
 
-/// Says that a site has no recommendations without a login.
-pub fn recommends_with_login(site: &str) -> String {
-    format!("{site} only recommends videos to someone who is logged in.")
-}
+/// Above recommendations that are the same for everyone, because too little is known.
+pub const FEW_SIGNALS: &str = "Curiosa doesn't know what you like yet, so these are popular and new \
+     videos. It learns from what you watch, save to playlists and follow, and all of that stays on \
+     your device.";
 
-/// The same if all sites are like that.
-pub const NO_RECOMMENDATIONS: &str = "No recommendations yet. Sites recommend videos to people who \
-     are logged in. Once you log in to one, its recommendations appear here.";
+/// If there is nothing to recommend.
+pub const NO_RECOMMENDATIONS: &str = "There is nothing to recommend yet. Look at what is popular or \
+     new first.";
+
+/// Instead of the reason, after someone said that they aren't interested.
+pub const NOT_INTERESTED: &str = "You won't see this again.";
+
+/// Says why a video is recommended.
+pub fn reason(reason: &Reason) -> String {
+    match reason {
+        Reason::Related(title) => format!("Similar to “{title}”"),
+        Reason::Words(words) => format!("Because you like “{words}”"),
+        Reason::Creator(name) => format!("Because you like {name}"),
+        Reason::Everyone => "Popular or new".into(),
+    }
+}
 
 /// Says that a list hides videos that were made with AI, or nothing if it hides none.
 pub fn hidden_ai(count: usize) -> Option<String> {

@@ -101,7 +101,7 @@ async fn check(site: Arc<dyn Site>, text: &str) {
         min_height: None,
         filters: vec![],
     };
-    for section in [HomeSection::Recommended, HomeSection::Popular, HomeSection::Newest] {
+    for section in [HomeSection::Popular, HomeSection::Newest] {
         if !site.info().features.contains(section.feature()) {
             continue;
         }

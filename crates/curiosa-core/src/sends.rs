@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::core::log_problem;
 use crate::types::Error;
 use crate::{Answer, Core, LibraryError, What};
 
@@ -100,12 +101,13 @@ impl Core {
         if !self.sends_favourites(site) {
             return Box::pin(async { Err(Error::Unsupported.into()) });
         }
-        let video = video.to_owned();
+        let id = video.to_owned();
         let answer = self
-            .call_logged_in(site, |site| async move { site.set_favourite(video, favourite).await });
-        let core = self.clone();
+            .call_logged_in(site, |site| async move { site.set_favourite(id, favourite).await });
+        let (core, site, video) = (self.clone(), site.to_owned(), video.to_owned());
         Box::pin(async move {
             answer.await?;
+            log_problem(core.library().set_favourite(&site, &video, favourite));
             // The list has changed.
             core.ask_again(&What::Favourites);
             Ok(())

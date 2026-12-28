@@ -131,7 +131,7 @@ async fn reaches_only_the_server_that_someone_entered() {
     assert!(core.needs_server("server"));
     assert!(matches!(search(&core, "server", "server").await, Err(CallError::NoServer)));
     assert_eq!(core.find("https://www.example.com/watch/1".into()).await.unwrap(), None);
-    assert!(core.feed(What::Home(HomeSection::Recommended)).more().is_empty());
+    assert!(core.feed(What::Home(HomeSection::Popular)).more().is_empty());
     assert!(net.asked().is_empty());
 
     let http = core.change_plugin_setting("server", "server", server("http://192.0.2.1:8443"));

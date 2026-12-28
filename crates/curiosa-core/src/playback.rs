@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::types::Stream;
+use crate::types::{Stream, Video};
 use crate::{Core, LibraryError, SiteVideo, best_stream};
 
 /// How far a video moves before the library remembers it. Pausing and closing do that too.
@@ -67,10 +67,14 @@ impl Playback {
 
     /// Adds the video to the history, and finds out where to carry on. Call it before the first
     /// [`play`](Self::play).
-    pub fn open(&mut self, video: &SiteVideo) {
-        let Some(position) = log_problem(self.core.library().open_video(video)).flatten() else {
-            return;
-        };
+    ///
+    /// Recommendations learn from the `details`, if the site returned them already.
+    pub fn open(&mut self, video: &SiteVideo, details: Option<&Video>) {
+        let position = log_problem(self.core.library().open_video(video)).flatten();
+        if let Some(details) = details {
+            self.core.learn(&self.site, &self.video, details);
+        }
+        let Some(position) = position else { return };
         // If someone comes back to a page, that already has a position.
         if self.position.is_zero() {
             self.position = position;
@@ -252,7 +256,7 @@ mod tests {
     fn remembers_the_position_now_and_then() {
         let core = core();
         let mut playback = Playback::new(&core, "a", "v");
-        playback.open(&video());
+        playback.open(&video(), None);
         assert_eq!(playback.play(Source::Stream(0)), Duration::ZERO);
         assert!(!playback.at(seconds(50), LENGTH, false), "there was no picture yet");
         playback.works();
@@ -278,14 +282,14 @@ mod tests {
     fn carries_on_and_says_so_for_a_moment() {
         let core = core();
         let mut playback = Playback::new(&core, "a", "v");
-        playback.open(&video());
+        playback.open(&video(), None);
         playback.play(Source::Stream(0));
         playback.works();
         playback.at(seconds(60), LENGTH, false);
         drop(playback);
 
         let mut playback = Playback::new(&core, "a", "v");
-        playback.open(&video());
+        playback.open(&video(), None);
         assert_eq!(playback.play(Source::Stream(0)), seconds(60));
         playback.works();
         playback.at(seconds(67), LENGTH, false);

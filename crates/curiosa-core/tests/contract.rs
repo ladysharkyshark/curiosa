@@ -110,8 +110,6 @@ impl Fetch for Saved {
 #[derive(Clone, Copy, Debug)]
 enum List {
     Home(HomeSection),
-    /// With a login.
-    OwnHome,
     Search,
     Creator,
     Favourites,
@@ -146,10 +144,8 @@ impl Site {
 
     fn lists(&self) -> impl Iterator<Item = List> {
         let lists = [
-            (List::Home(HomeSection::Recommended), Features::RECOMMENDED),
             (List::Home(HomeSection::Popular), Features::POPULAR),
             (List::Home(HomeSection::Newest), Features::NEWEST),
-            (List::OwnHome, Features::RECOMMENDED),
             (List::Search, Features::SEARCH),
             (List::Creator, Features::CREATORS),
             (List::Favourites, Features::FAVOURITES),
@@ -163,7 +159,6 @@ impl Site {
     async fn list(&self, list: List, cursor: Option<String>) -> Result<VideoPage, CallError> {
         match list {
             List::Home(section) => self.plugin.home(section, cursor).await,
-            List::OwnHome => self.with_login("1").home(HomeSection::Recommended, cursor).await,
             List::Search => self.plugin.search(query("a"), cursor).await,
             List::Creator => self.plugin.creator_videos(self.creator.0.clone(), cursor).await,
             List::Favourites => self.with_login("1").favourites(cursor).await,
@@ -221,7 +216,7 @@ impl Site {
                 List::Creator => "creator_videos",
                 List::AiVideos => "ai_videos",
                 // Below, with the rest of the account.
-                List::OwnHome | List::Favourites | List::NewVideos | List::WatchHistory => continue,
+                List::Favourites | List::NewVideos | List::WatchHistory => continue,
             };
             results.push((name, self.list(list, None).await.map(drop)));
         }
@@ -382,11 +377,7 @@ async fn lists_videos() {
                 let second = site.list(list, Some(cursor.clone())).await.unwrap();
                 check_page(&second);
                 let again = |url: &Url| asked.contains(url);
-                // An account may have to be switched to a section of the site before each page.
-                let same = match list {
-                    List::OwnHome => site.requests().iter().all(again),
-                    _ => site.requests().iter().any(again),
-                };
+                let same = site.requests().iter().any(again);
                 assert!(!same && second.next != Some(cursor), "the first page of {list:?} again");
             }
             items.extend(first.items);

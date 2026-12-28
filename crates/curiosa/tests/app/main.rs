@@ -16,9 +16,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use build::build;
-use curiosa_core::types::HomeSection;
 use curiosa_core::{
-    Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, Plugins, SettingValue,
+    Cookie, Core, DownloadState, Engine, HomeTab, InstalledPlugin, Library, Plugins, SettingValue,
 };
 use weston::Weston;
 
@@ -98,7 +97,8 @@ fn check_library(folder: &Path) {
     // One from a video, which can be from Alpha too, and two from the account there.
     assert!((2..=3).contains(&library.subscriptions().unwrap().len()));
     assert_eq!(library.playlists().unwrap()[0].videos, 1);
-    assert_eq!(library.settings().home, HomeSection::Newest);
+    assert_eq!(library.settings().home, HomeTab::Newest);
+    assert_eq!(library.not_interested_count().unwrap(), 1);
 }
 
 struct Test {
@@ -190,28 +190,26 @@ impl Test {
     }
 
     fn browse(&mut self, folder: &Path) {
-        // Beta has no recommendations without a login.
-        self.expect("recommended", |p| has(p, is_blue) && !has(p, is_red));
+        // For someone who hasn't watched anything, they are from what is popular on both sites.
+        self.expect("recommended", |p| has(p, is_blue) || has(p, is_red));
+        assert_eq!(fake::asked(folder, "popular"), 2);
+        // Someone isn't interested in the first one, and in the second one only by mistake.
+        self.click(535, 465);
+        self.click(885, 465);
+        std::thread::sleep(Duration::from_millis(300));
+        self.click(895, 465);
+        std::thread::sleep(Duration::from_millis(300));
+        self.expect("not interested", |p| has(p, is_blue) || has(p, is_red));
         self.click(461, 94);
         self.expect("popular", |p| has(p, is_blue) && has(p, is_red));
         self.click(310, 94);
-        self.expect("recommended again", |p| has(p, is_blue) && !has(p, is_red));
-        self.click(1220, 162);
-        self.expect("where to log in", |p| !has(p, is_blue) && is_pink(p.get_pixel(5, 965).0));
-        self.run("wtype", &["-k", "Escape"]);
-        std::thread::sleep(Duration::from_millis(300));
-        // Without Alpha, no site has any.
-        self.press(5);
-        self.run("wtype", &["-k", "Escape"]);
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("recommended again", |p| has(p, is_blue) || has(p, is_red));
         self.run("wtype", &["r"]);
-        self.expect("no recommendations", |p| {
-            is_pink(p.get_pixel(5, 120).0) && !has(p, is_blue) && is_pink(p.get_pixel(295, 340).0)
-        });
-        self.open(772, "settings to turn a site on");
-        self.press(5);
-        self.run("wtype", &["-k", "Escape"]);
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_secs(1));
+        self.expect("other recommendations", |p| has(p, is_blue) || has(p, is_red));
+        // The sites are not asked for that again.
+        assert_eq!(fake::asked(folder, "popular"), 2);
         self.click(559, 94);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("new", |p| has(p, is_blue) && has(p, is_red));

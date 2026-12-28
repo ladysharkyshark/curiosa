@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     Library, LibraryError, PlaylistId, Result, find_video, put_video, read_video, video_columns,
 };
-use super::{ai, playlists, subscriptions};
+use super::{ai, playlists, subscriptions, taste};
 use crate::types::{CreatorItem, VideoItem};
 use crate::{SiteCreator, SiteVideo};
 
@@ -37,6 +37,15 @@ struct Export {
     /// What someone marked as AI, or as not AI. Files from before this existed don't have it.
     #[serde(default)]
     ai_marks: Vec<ExportedAiMark>,
+    /// The same.
+    #[serde(default)]
+    not_interested: Vec<ExportedNotInterested>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedNotInterested {
+    video: ExportedVideo,
+    at: i64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -58,6 +67,9 @@ struct ExportedWatched {
     /// Files from before this existed don't have it.
     #[serde(default)]
     watched: bool,
+    /// How much of it played, also only in newer files. Older ones only say where it was.
+    #[serde(default)]
+    played: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -85,6 +97,11 @@ struct ExportedVideo {
     height: Option<u32>,
     uploaded: Option<u64>,
     creator: Option<ExportedCreator>,
+    /// From its page, for recommendations.
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    performers: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -110,7 +127,8 @@ impl From<SiteVideo> for ExportedVideo {
     fn from(SiteVideo { site, item }: SiteVideo) -> Self {
         let VideoItem { id, title, thumbnail, duration, height, uploaded, creator, .. } = item;
         let creator = creator.map(Into::into);
-        Self { site, id, title, thumbnail, duration, height, uploaded, creator }
+        let (tags, performers) = (vec![], vec![]);
+        Self { site, id, title, thumbnail, duration, height, uploaded, creator, tags, performers }
     }
 }
 
@@ -136,24 +154,25 @@ impl From<ExportedVideo> for SiteVideo {
 }
 
 impl Library {
-    /// The history, subscriptions, playlists and marks for AI as JSON, without the settings and pictures.
+    /// The history, subscriptions, playlists and marks as JSON, without the settings and pictures.
     pub fn export(&self) -> Result<String> {
         let mut state = self.lock();
         // All of it from the same moment.
         let db = state.db.transaction()?;
         let sql = concat!(
-            "SELECT at, position, state, watched, ",
+            "SELECT video, at, position, state, watched, played, ",
             video_columns!(),
             " FROM history JOIN videos ON videos.key = video
               LEFT JOIN creators ON creators.key = videos.creator ORDER BY at, video"
         );
         let history = collect(&db, sql, [], |row| {
             Ok(ExportedWatched {
-                video: read_video(row)?.0.into(),
+                video: with_page(&db, row.get("video")?, read_video(row)?.0)?,
                 at: row.get("at")?,
                 position: row.get("position")?,
                 state: row.get("state")?,
                 watched: row.get("watched")?,
+                played: Some(row.get("played")?),
             })
         })?;
         let sql = "SELECT site, id, name, avatar, since FROM subscriptions
@@ -166,14 +185,16 @@ impl Library {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?;
         let sql = concat!(
-            "SELECT ",
+            "SELECT video, ",
             video_columns!(),
             " FROM playlist_videos JOIN videos ON videos.key = video
               LEFT JOIN creators ON creators.key = videos.creator
               WHERE playlist = ?1 ORDER BY position"
         );
         let playlists = playlists.into_iter().map(|(key, name)| {
-            let videos = collect(&db, sql, [key], |row| Ok(read_video(row)?.0.into()))?;
+            let videos = collect(&db, sql, [key], |row| {
+                with_page(&db, row.get("video")?, read_video(row)?.0)
+            })?;
             let watch_later = key == PlaylistId::WATCH_LATER.0;
             Ok(ExportedPlaylist { name, watch_later, videos })
         });
@@ -183,8 +204,24 @@ impl Library {
             let (site, of_creator) = (row.get(0)?, row.get(1)?);
             Ok(ExportedAiMark { site, of_creator, id: row.get(2)?, ai: row.get(3)? })
         })?;
-        let export =
-            Export { curiosa_library: VERSION, history, subscriptions, playlists, ai_marks };
+        let sql = concat!(
+            "SELECT video, at, ",
+            video_columns!(),
+            " FROM not_interested JOIN videos ON videos.key = video
+              LEFT JOIN creators ON creators.key = videos.creator ORDER BY at, video"
+        );
+        let not_interested = collect(&db, sql, [], |row| {
+            let video = with_page(&db, row.get("video")?, read_video(row)?.0)?;
+            Ok(ExportedNotInterested { video, at: row.get("at")? })
+        })?;
+        let export = Export {
+            curiosa_library: VERSION,
+            history,
+            subscriptions,
+            playlists,
+            ai_marks,
+            not_interested,
+        };
         // Only fails for types that JSON cannot have.
         serde_json::to_string_pretty(&export).map_err(LibraryError::NotAnExport)
     }
@@ -205,16 +242,20 @@ impl Library {
 
         self.write(|change, now| {
             let mut imported = Imported::default();
-            for ExportedWatched { video, at, position, state, watched } in export.history {
-                let video = keep_known(change, &video.into())?;
-                let sql = "INSERT INTO history (video, at, position, state, watched)
-                           VALUES (?1, ?2, ?3, ?4, ?5)
+            for ExportedWatched { video, at, position, state, watched, played } in export.history {
+                let video = keep_known(change, video)?;
+                let sql = "INSERT INTO history (video, at, position, state, watched, played)
+                           VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                            ON CONFLICT (video) DO UPDATE SET
                                at = excluded.at, position = excluded.position, state = excluded.state,
-                               watched = watched OR excluded.watched
+                               watched = watched OR excluded.watched,
+                               played = max(played, excluded.played)
                            WHERE excluded.at > at";
                 let (position, state) = (position.max(0), state.clamp(0, 2));
-                let values = [video, at.clamp(0, now), position, state, i64::from(watched)];
+                // The same guess as for libraries from before.
+                let played = played.unwrap_or(position.min(300_000) / 2).max(0);
+                let values =
+                    [video, at.clamp(0, now), position, state, i64::from(watched), played];
                 imported.history += change.prepare_cached(sql)?.execute(values)? as u32;
             }
             for ExportedSubscription { site, creator, since } in export.subscriptions {
@@ -231,7 +272,7 @@ impl Library {
                     None => playlists::create(change, &name)?,
                 };
                 for video in videos {
-                    let video = keep_known(change, &video.into())?;
+                    let video = keep_known(change, video)?;
                     imported.playlist_videos +=
                         u32::from(playlists::add(change, playlist, video)?);
                 }
@@ -239,17 +280,41 @@ impl Library {
             for ExportedAiMark { site, of_creator, id, ai } in export.ai_marks {
                 ai::mark_by_hand(change, &site, of_creator, &id, ai)?;
             }
+            for ExportedNotInterested { video, at } in export.not_interested {
+                let video = keep_known(change, video)?;
+                let sql = "INSERT INTO not_interested (video, at) VALUES (?1, ?2)
+                           ON CONFLICT DO NOTHING";
+                change.prepare_cached(sql)?.execute([video, at.clamp(0, now)])?;
+            }
             Ok(imported)
         })
     }
 }
 
+/// A video with what its page said.
+fn with_page(db: &Connection, key: i64, video: SiteVideo) -> rusqlite::Result<ExportedVideo> {
+    let list = |sql| -> rusqlite::Result<Vec<String>> {
+        let mut query = db.prepare_cached(sql)?;
+        query.query_map([key], |row| row.get(0))?.collect()
+    };
+    let tags = list("SELECT tag FROM tags WHERE video = ?1 ORDER BY tag")?;
+    let performers = list("SELECT name FROM performers WHERE video = ?1 ORDER BY name")?;
+    Ok(ExportedVideo { tags, performers, ..video.into() })
+}
+
 /// The key of a video, which is only added if it is not there. What is there can be newer.
-fn keep_known(change: &Connection, video: &SiteVideo) -> Result<i64> {
-    match find_video(change, &video.site, &video.item.id)? {
-        Some(key) => Ok(key),
-        None => put_video(change, video),
+fn keep_known(change: &Connection, mut video: ExportedVideo) -> Result<i64> {
+    let (tags, performers) =
+        (std::mem::take(&mut video.tags), std::mem::take(&mut video.performers));
+    let video = SiteVideo::from(video);
+    let key = match find_video(change, &video.site, &video.item.id)? {
+        Some(key) => key,
+        None => put_video(change, &video)?,
+    };
+    if !change.prepare_cached("SELECT 1 FROM tags WHERE video = ?1")?.exists([key])? {
+        taste::learn(change, key, &tags, &performers)?;
     }
+    Ok(key)
 }
 
 fn collect<T>(

@@ -40,7 +40,7 @@ interface types {
 
     flags features {
         /// Which sections `home` has.
-        recommended, popular, newest,
+        popular, newest,
         search, creators, comments,
         min-duration, max-duration, uploaded-after, min-height,
         /// Someone can log in. The next four only work then.
@@ -92,10 +92,9 @@ interface types {
         /// end.
         server(string),
     }
-    /// The lists on the app's first page.
+    /// The lists on the app's first page. The app recommends videos itself, so there is none for what the
+    /// site picks for someone.
     enum home-section {
-        /// What the site picks, for whoever is logged in if it can.
-        recommended,
         /// What many people watch at the moment, such as today or this week.
         popular,
         /// The newest videos of the whole site, not only of subscriptions.

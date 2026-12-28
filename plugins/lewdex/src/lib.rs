@@ -30,8 +30,7 @@ impl Plugin for Lewdex {
             login_values: vec![],
             token_page: Some("/account".into()),
             settings: Self::Settings::describe(),
-            features: Features::RECOMMENDED
-                | Features::NEWEST
+            features: Features::NEWEST
                 | Features::SEARCH
                 | Features::CREATORS
                 | Features::MIN_DURATION
@@ -55,8 +54,6 @@ impl Plugin for Lewdex {
 
     async fn home(section: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
         let path = match section {
-            // The newest videos if it knows too little.
-            HomeSection::Recommended => "for-you?kind=video".to_owned(),
             HomeSection::Newest => format!("search?q=&kind=video{NEWEST}"),
             // The server has no list of them.
             HomeSection::Popular => return Err(Error::Unsupported),
@@ -198,9 +195,6 @@ async fn send(request: Request) -> Result<Response> {
 
 async fn list(path: String) -> Result<VideoPage> {
     let page = get(&path).await?;
-    if page["restarted"] == true {
-        log::info!("the recommendations have changed, so they start again");
-    }
     let next = page["next"].as_str().map(|next| format!("{AFTER}{next}"));
     Ok(VideoPage { items: item::rows(&server(), &page["items"])?, next })
 }

@@ -673,3 +673,155 @@ fn marks_for_ai_can_be_exported() {
     assert!(to.is_ai(&video("1")) && !to.is_ai(&video("2")));
     assert!(!to.is_ai_creator("a", &CreatorItem { ai: true, ..creator("c") }));
 }
+
+fn liked(library: &Library) -> Vec<(String, f64)> {
+    let signals = library.signals().unwrap().into_iter();
+    let mut signals: Vec<_> = signals.map(|signal| (signal.id, signal.weight)).collect();
+    signals.sort_by(|a, b| a.0.cmp(&b.0));
+    signals
+}
+
+#[test]
+fn only_what_played_counts() {
+    let (library, time) = library();
+    let play = |id: &str, positions: &[u64], length| {
+        library.open_video(&video(id)).unwrap();
+        for position in positions {
+            library.watched_to("a", id, seconds(*position), Some(seconds(length))).unwrap();
+        }
+    };
+    let whole: Vec<u64> = (0..=60).map(|step| step * 5).collect();
+    play("whole", &whole, 1200);
+    // Half of a short one is enough.
+    play("short", &whole[..=6], 60);
+    play("skipped", &[1100], 1200);
+    play("some", &[&whole[..=12], &[70, 80, 300, 290]].concat(), 1200);
+    let expected = [("short", 0.5), ("some", 0.1), ("whole", 0.5)];
+    assert_eq!(liked(&library), expected.map(|(id, weight)| (id.to_owned(), weight)));
+    // It counts half after 120 days.
+    time.fetch_add(120 * 24 * HOUR, Relaxed);
+    assert!((liked(&library)[2].1 - 0.25).abs() < 1e-9);
+}
+
+#[test]
+fn knows_what_someone_likes() {
+    let (library, _) = library();
+    let mine = library.create_playlist("Mine").unwrap();
+    library.add_to_playlist(mine, &video("mine")).unwrap();
+    library.add_to_playlist(PlaylistId::WATCH_LATER, &video("later")).unwrap();
+    library.found_favourites("a", &[item("favourite"), item("no more")]).unwrap();
+    library.set_favourite("a", "no more", false).unwrap();
+    library.not_interested(&video("not"), true).unwrap();
+    library.mark_ai(&video("robot"), true).unwrap();
+    library.add_to_playlist(mine, &video("robot")).unwrap();
+    library.watched_there("a", &[item("there"), item("favourite")]).unwrap();
+    let mut expected = vec![("favourite", 1.0), ("mine", 1.0), ("not", -1.5), ("there", 0.25)];
+    let names = |all: &[(&str, f64)]| -> Vec<_> {
+        all.iter().map(|(id, weight)| ((*id).to_owned(), *weight)).collect()
+    };
+    let without_twice = |mut liked: Vec<(String, f64)>| {
+        liked.retain(|(id, weight)| id != "favourite" || *weight == 1.0);
+        liked
+    };
+    assert_eq!(without_twice(liked(&library)), names(&expected));
+
+    // Someone they follow is a small part.
+    for id in ["x", "y", "z", "u", "v", "w"] {
+        library.subscribe(&site_creator(id)).unwrap();
+    }
+    library.add_to_playlist(mine, &video("more")).unwrap();
+    let followed: f64 =
+        liked(&library).iter().filter(|(id, _)| id.is_empty()).map(|(_, weight)| weight).sum();
+    let all: f64 = liked(&library).iter().map(|(_, weight)| weight.max(0.0)).sum();
+    assert!((followed / (all - followed) - 0.5).abs() < 1e-9);
+
+    // What is from the account is gone with it.
+    library.log_out("a").unwrap();
+    expected = vec![("mine", 1.0), ("more", 1.0), ("not", -1.5)];
+    let mut left = liked(&library);
+    left.retain(|(id, _)| !id.is_empty());
+    assert_eq!(left, names(&expected));
+}
+
+#[test]
+fn candidates_go_after_a_while() {
+    let (library, time) = library();
+    let sites = ["a".to_owned()];
+    let count = || library.candidates(&sites).unwrap().len();
+    assert!(library.needs_candidates("a").unwrap());
+    library.collect("a", &[item("1"), item("2")], true).unwrap();
+    library.collect("a", &[item("2"), item("3")], false).unwrap();
+    assert!(!library.needs_candidates("a").unwrap());
+    assert_eq!(count(), 3);
+    // A list with new videos of someone who is followed is somewhere else.
+    library.subscribe(&site_creator("x")).unwrap();
+    library.checked(&site_creator("x"), &[]).unwrap();
+    library.checked(&site_creator("x"), &[item("3")]).unwrap();
+    assert_eq!(count(), 2);
+    time.fetch_add(25 * HOUR, Relaxed);
+    assert!(library.needs_candidates("a").unwrap());
+    library.collect("a", &[item("4")], false).unwrap();
+    assert!(library.needs_candidates("a").unwrap(), "that says nothing about others");
+    time.fetch_add(29 * 24 * HOUR, Relaxed);
+    assert_eq!(count(), 1);
+    library.clear_history().unwrap();
+    assert_eq!(count(), 0);
+
+    let many: Vec<_> = (0..5010).map(|id| item(&id.to_string())).collect();
+    library.collect("a", &many, true).unwrap();
+    assert_eq!(count(), 5000);
+}
+
+#[test]
+fn what_was_learned_is_in_the_export() {
+    let (from, _) = library();
+    from.open_video(&video("1")).unwrap();
+    from.watched_to("a", "1", seconds(5), Some(seconds(600))).unwrap();
+    let key = find_video(&from.lock().db, "a", "1").unwrap().unwrap();
+    taste::learn(&from.lock().db, key, &["Tag".into()], &["Someone".into()]).unwrap();
+    from.not_interested(&video("2"), true).unwrap();
+    let export = from.export().unwrap();
+    let (to, _) = library();
+    to.import(&export).unwrap();
+    assert_eq!(to.export().unwrap(), export);
+    let signals = to.signals().unwrap();
+    let one = signals.iter().find(|signal| signal.id == "1").unwrap();
+    assert_eq!((&one.tags[..], &one.creators[..]), (&["Tag".into()][..], &["Someone".into()][..]));
+    assert_eq!(liked(&to), liked(&from));
+    assert_eq!(to.not_interested_count().unwrap(), 1);
+}
+
+#[test]
+fn old_settings_still_say_which_tab_was_open() {
+    for (old, tab) in [("Recommended", HomeTab::Recommended), ("Newest", HomeTab::Newest)] {
+        let settings: Settings = serde_json::from_str(&format!(r#"{{"home":"{old}"}}"#)).unwrap();
+        assert_eq!(settings.home, tab);
+    }
+}
+
+#[test]
+fn guesses_what_played_before_it_was_counted() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("library.db");
+    let old = Connection::open(&file).unwrap();
+    for sql in &VERSIONS[..11] {
+        old.execute_batch(sql).unwrap();
+    }
+    old.execute_batch(
+        "PRAGMA user_version = 11;
+         INSERT INTO videos (key, site, id, title, duration) VALUES (1, 'a', '1', 'One', 6000),
+             (2, 'a', '2', 'Two', 6000);
+         INSERT INTO history (video, at, position, state) VALUES (1, 0, 100000, 1), (2, 0, 5000000, 1);
+         INSERT INTO watched_there (site, id) VALUES ('a', '3');",
+    )
+    .unwrap();
+    drop(old);
+    let library = Library::open(&file).unwrap();
+    let played = |id: i64| -> i64 {
+        let sql = "SELECT played FROM history WHERE video = ?1";
+        library.lock().db.query_row(sql, [id], |row| row.get(0)).unwrap()
+    };
+    assert_eq!([played(1), played(2)], [50_000, 150_000]);
+    // Its title is not known, so the site's list is read again.
+    assert!(!library.knows_watched_there("a", "3").unwrap());
+}

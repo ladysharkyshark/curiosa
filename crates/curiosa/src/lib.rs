@@ -29,10 +29,10 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use curiosa_core::types::{CommentPage, Creator, HomeSection, Link, Video, VideoPage};
+use curiosa_core::types::{CommentPage, Creator, Link, Video, VideoPage};
 use curiosa_core::{
-    CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, Look, Search, SiteCreator, SiteVideo,
-    What,
+    CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, HomeTab, LibraryError, Look,
+    Recommended, Search, SiteCreator, SiteVideo, What,
 };
 use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
@@ -163,7 +163,9 @@ impl Page {
     /// Where in the menu it is.
     fn place(&self) -> Option<Place> {
         match self {
-            Self::List(list) => matches!(list.what(), What::Home(_)).then_some(Place::Home),
+            Self::List(list) => {
+                matches!(list.what(), What::Recommended | What::Home(_)).then_some(Place::Home)
+            }
             Self::Watch(..) => None,
             Self::Subscriptions(_) => Some(Place::Subscriptions),
             Self::Playlists(_) => Some(Place::Playlists),
@@ -232,9 +234,11 @@ enum Message {
     /// The site and address of a creator's picture that is visible.
     Avatar(String, String),
     /// Another list on the start page.
-    Home(HomeSection),
-    /// Opens the settings of a site, which have its login.
-    LogIn(String),
+    Home(HomeTab),
+    /// The list that Curiosa made for someone.
+    Recommended(u64, Result<Arc<Recommended>, Arc<LibraryError>>),
+    /// Whether someone isn't interested in a recommended video.
+    NotInterested(Arc<SiteVideo>, bool),
     /// What a site says about a creator.
     About(u64, Result<Box<Creator>, Arc<CallError>>),
     /// Follows a creator, or stops that.
@@ -447,8 +451,8 @@ impl App {
 
     /// The start page, with the list that it showed last.
     fn home(&mut self) -> Task<Message> {
-        let section = self.core.library().settings().home;
-        self.list(What::Home(section))
+        let tab = self.core.library().settings().home;
+        self.list(tab.what())
     }
 
     fn search(&mut self, words: String) -> Task<Message> {
@@ -620,15 +624,24 @@ impl App {
                 let (list, load) = List::new(self.id(), What::Search(search), site, &self.core);
                 return Task::batch([self.push(Page::List(Box::new(list))), load]);
             }
-            Message::Home(section) => {
+            Message::Home(tab) => {
                 let library = self.core.library();
-                watch::log_problem(library.change_settings(|settings| settings.home = section));
+                watch::log_problem(library.change_settings(|settings| settings.home = tab));
                 self.pages.pop();
                 return self.home();
             }
-            Message::LogIn(site) => {
-                let open = Message::Settings(settings::Message::Open(Some(site)));
-                return Task::batch([self.go(Place::Settings), Task::done(open)]);
+            Message::Recommended(id, result) => {
+                if let Some(list) = self.list_with(id) {
+                    list.recommended(result);
+                }
+            }
+            Message::NotInterested(card, not) => {
+                let result = self.core.library().not_interested(&card, not);
+                if let (Some(()), Some(Page::List(list))) =
+                    (watch::log_problem(result), self.pages.last_mut())
+                {
+                    list.not_interested(&card, not);
+                }
             }
             Message::OpenSearch => {
                 self.searching = true;
@@ -673,7 +686,7 @@ impl App {
             }
             Message::Shown(card) => {
                 if let Some(Page::List(list)) = self.pages.last_mut() {
-                    list.shown(&card);
+                    list.shown(&card, &self.core);
                 }
                 if let Some(url) = card.item.thumbnail.clone() {
                     let core = &self.core;

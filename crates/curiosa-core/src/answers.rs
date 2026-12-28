@@ -26,14 +26,7 @@ pub(crate) trait Keep: Clone + Serialize + DeserializeOwned + Send + 'static {
 impl Keep for VideoPage {
     fn to_keep(&self, server: Option<&str>) -> Option<Self> {
         let mut page = self.clone();
-        // Someone's own server can have an address like that, which says nothing about them.
-        let is_theirs = |url: &str| server.is_some_and(|server| url.starts_with(server));
-        let has_ip = |url: &str| !is_theirs(url) && has_ip(url);
-        for item in &mut page.items {
-            item.preview.take_if(|url| has_ip(url));
-            item.animation.take_if(|url| has_ip(url));
-            item.thumbnail.take_if(|url| has_ip(url));
-        }
+        without_ips(&mut page.items, server);
         (!page.items.is_empty()).then_some(page)
     }
 
@@ -51,6 +44,18 @@ impl Keep for CommentPage {
 impl Keep for Creator {
     fn to_keep(&self, _: Option<&str>) -> Option<Self> {
         Some(self.clone())
+    }
+}
+
+/// Removes all addresses that contain an IP address.
+pub(crate) fn without_ips(items: &mut [VideoItem], server: Option<&str>) {
+    // Someone's own server can have an address like that, which says nothing about them.
+    let is_theirs = |url: &str| server.is_some_and(|server| url.starts_with(server));
+    let has_ip = |url: &str| !is_theirs(url) && has_ip(url);
+    for item in items {
+        item.preview.take_if(|url| has_ip(url));
+        item.animation.take_if(|url| has_ip(url));
+        item.thumbnail.take_if(|url| has_ip(url));
     }
 }
 
@@ -77,6 +82,9 @@ impl Core {
     ) -> Answer<'static, T> {
         let Some(asked) = self.asked(site, question, cursor) else { return ask() };
         let site_id = asked.site.clone();
+        // Not from someone's own account.
+        let everyone = matches!(&asked.question, Question::Home(_));
+        let favourites = asked.question == Question::Favourites;
         if let Some(answer) = or_log(self.library().answer(&asked)).flatten() {
             log::debug!("{site}: answered from the library");
             return Box::pin(async { Ok(answer) });
@@ -86,6 +94,10 @@ impl Core {
         Box::pin(async move {
             let answer = answer.await?;
             log_problem(core.library().found_ai(&site_id, answer.videos()).map(drop));
+            core.collect(&site_id, answer.videos(), everyone);
+            if favourites {
+                log_problem(core.library().found_favourites(&site_id, answer.videos()));
+            }
             core.keep(pending, &answer);
             Ok(answer)
         })
@@ -121,6 +133,10 @@ impl Core {
     pub fn ask_again(&self, what: &What) {
         let library = self.library();
         log_problem(match what {
+            What::Recommended => {
+                library.forget_recommendations();
+                Ok(())
+            }
             What::Home(section) => library.ask_again(None, &Question::Home(*section)),
             What::Search(search) => library.ask_again(None, &Question::Search(search.clone())),
             What::Favourites => library.ask_again(None, &Question::Favourites),

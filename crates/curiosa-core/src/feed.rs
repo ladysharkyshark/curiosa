@@ -1,8 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::types::{CreatorItem, HomeSection, VideoPage};
-use crate::{CallError, Library, Search, SiteVideo};
+use crate::{CallError, Library, Reason, Recommendations, Search, SiteVideo};
 
 /// How many pages of a site in a row may have nothing to show. Without a limit, it could go on
 /// forever.
@@ -11,6 +11,9 @@ const EMPTY_PAGES: u32 = 5;
 /// What a [`Feed`] shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum What {
+    /// What Curiosa recommends. No site is asked for it: give what
+    /// [`Core::recommend`](crate::Core::recommend) returns to [`Feed::recommend`].
+    Recommended,
     /// A list for someone who isn't looking for anything yet, of the sites that have it.
     Home(HomeSection),
     /// What the sites find.
@@ -49,6 +52,8 @@ pub struct Feed {
     shows_ai: bool,
     /// Sites repeat videos when new ones push them to the next page.
     known: HashSet<(String, String)>,
+    /// Why the videos are recommended, if they are, by site and ID.
+    reasons: HashMap<(String, String), Reason>,
     /// Where the pages that were loaded last begin.
     round: usize,
     /// How many videos have been visible.
@@ -112,6 +117,7 @@ impl Feed {
             hides_creator: false,
             shows_ai: false,
             known: HashSet::new(),
+            reasons: HashMap::new(),
             round: 0,
             seen: 0,
         };
@@ -238,6 +244,22 @@ impl Feed {
         self.refresh();
     }
 
+    /// Shows these videos, for [`What::Recommended`].
+    pub fn recommend(&mut self, list: &Recommendations) {
+        self.all = list.videos.iter().map(|entry| entry.video.clone()).collect();
+        let reasons = list.videos.iter().map(|entry| {
+            let SiteVideo { site, item } = &*entry.video;
+            ((site.clone(), item.id.clone()), entry.reason.clone())
+        });
+        self.reasons = reasons.collect();
+        self.refresh();
+    }
+
+    /// Why a video is recommended, if it is.
+    pub fn reason(&self, video: &SiteVideo) -> Option<&Reason> {
+        self.reasons.get(&(video.site.clone(), video.item.id.clone()))
+    }
+
     /// Remembers that a video was visible.
     pub fn shown(&mut self, video: &Arc<SiteVideo>) {
         if let Some(index) = self.all.iter().position(|other| Arc::ptr_eq(other, video)) {
@@ -302,7 +324,7 @@ mod tests {
 
     #[test]
     fn visible_videos_stay() {
-        let mut feed = feed(What::Home(HomeSection::Recommended));
+        let mut feed = feed(What::Home(HomeSection::Popular));
         let requests = feed.more();
         assert_eq!(requests.len(), 2);
         assert!(feed.more().is_empty(), "they are still loading");
@@ -321,7 +343,7 @@ mod tests {
 
     #[test]
     fn a_site_can_be_tried_again() {
-        let mut feed = feed(What::Home(HomeSection::Recommended));
+        let mut feed = feed(What::Home(HomeSection::Popular));
         feed.more();
         feed.loaded("a", Err(Arc::new(CallError::TimedOut)), true);
         assert!(feed.failed_first("a") && !feed.failed_first("b"));
@@ -354,7 +376,7 @@ mod tests {
 
     #[test]
     fn ai_videos_are_hidden_and_counted() {
-        let mut feed = feed(What::Home(HomeSection::Recommended));
+        let mut feed = feed(What::Home(HomeSection::Popular));
         let library = feed.library.clone();
         feed.more();
         let mut items: Vec<_> = (0..4).map(|id| item(&id.to_string())).collect();

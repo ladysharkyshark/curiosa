@@ -10,6 +10,7 @@ mod plugins;
 mod refusals;
 mod settings;
 mod subscriptions;
+mod taste;
 mod transfer;
 mod watched_there;
 
@@ -28,10 +29,11 @@ pub use logins::Login;
 pub(crate) use logins::Secret;
 pub use playlists::{Playlist, PlaylistId, PlaylistVideo};
 pub use plugins::{FileRow, InstalledRow, RepoRow};
-pub use settings::Settings;
+pub use settings::{HomeTab, Settings};
 pub use subscriptions::{NewVideo, Subscription};
 pub use transfer::Imported;
 
+use crate::recommend::Recommendations;
 use crate::types::{CreatorItem, Error as SiteError, Timestamp, Video, VideoItem};
 use crate::{CallError, SiteCreator, SiteVideo};
 
@@ -51,6 +53,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version9.sql"),
     include_str!("version10.sql"),
     include_str!("version11.sql"),
+    include_str!("version12.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.
@@ -65,6 +68,8 @@ struct State {
     db: Connection,
     incognito: bool,
     settings: Settings,
+    /// The last list of recommendations. It stays the same until someone wants another.
+    recommended: Option<Recommendations>,
     /// Milliseconds since 1970. The tests have a clock of their own.
     clock: Box<dyn Fn() -> i64 + Send>,
 }
@@ -154,7 +159,13 @@ impl Library {
 
         let settings = settings::load(&db)?;
         let clock = Box::new(clock);
-        Ok(Self(Arc::new(Mutex::new(State { db, incognito: false, settings, clock }))))
+        Ok(Self(Arc::new(Mutex::new(State {
+            db,
+            incognito: false,
+            settings,
+            recommended: None,
+            clock,
+        }))))
     }
 
     /// While this is on, nothing new is kept: watching leaves no trace, and adding something fails
@@ -189,6 +200,7 @@ impl Library {
             self.found_ai_on_page(site, id, &video.item)?;
             self.found_ai(site, &video.related)?;
         }
+        let learns = !self.settings().history_paused;
         self.unless_incognito(|change, _| {
             let Some(key) = find_video(change, site, id)? else { return Ok(()) };
             match found {
@@ -197,6 +209,9 @@ impl Library {
                     // Some sites know a video by several IDs.
                     item.id = id.into();
                     put_video(change, &SiteVideo { site: site.into(), item })?;
+                    if learns {
+                        taste::learn_page(change, key, video)?;
+                    }
                 }
                 Err(CallError::Site(SiteError::NotFound)) => {
                     change.execute("UPDATE videos SET gone = 1 WHERE key = ?1", [key])?;
@@ -227,7 +242,8 @@ impl Library {
                 change.prepare_cached(sql)?.execute(params![video, picture])?;
             }
             Ok(())
-        })
+        })?;
+        self.save_candidate_picture(site, id, picture)
     }
 
     /// Whether any list has this video.
@@ -241,7 +257,8 @@ impl Library {
                    WHERE site = ?1 AND id = ?2";
         let state = self.lock();
         let mut query = state.db.prepare_cached(sql)?;
-        Ok(query.query_row([site, id], |row| row.get(0)).optional()?)
+        let picture = query.query_row([site, id], |row| row.get(0)).optional()?;
+        if picture.is_some() { Ok(picture) } else { taste::picture(&state.db, site, id) }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

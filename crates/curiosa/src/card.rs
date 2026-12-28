@@ -22,19 +22,25 @@ const LINE: f32 = 1.2;
 /// The names of the sites, by ID.
 pub type Names = HashMap<String, String>;
 
-/// Shows cards in as many columns as fit.
+/// Shows cards in as many columns as fit. `more` is below each of them.
 pub fn grid<'a>(
     cards: &'a [Arc<SiteVideo>],
     width: f32,
     names: &'a Names,
     pictures: &'a Pictures,
+    more: impl Fn(&'a Arc<SiteVideo>) -> Option<Element<'a>>,
 ) -> Element<'a> {
     let columns = ((width + SPACING) / (WIDTH + SPACING)).floor().max(1.0);
     let card_width = (width - (columns - 1.0) * SPACING) / columns;
     let rows = cards.chunks(columns as usize).map(|cards| {
-        row(cards.iter().map(|card| view(card, card_width, names, pictures)))
-            .spacing(SPACING)
-            .into()
+        let cards = cards.iter().map(|card| {
+            let card_view = view(card, card_width, names, pictures);
+            match more(card) {
+                Some(more) => column![card_view, more].spacing(4).width(card_width).into(),
+                None => card_view,
+            }
+        });
+        row(cards).spacing(SPACING).into()
     });
     column(rows).spacing(SPACING).into()
 }

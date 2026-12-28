@@ -12,7 +12,9 @@ use crate::plugin_settings::has_server;
 use crate::plugins::Loaded;
 use crate::repo::OWN_KEY;
 use crate::sends::Sends;
-use crate::types::{Codec, CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
+use crate::types::{
+    Codec, CommentPage, Creator, Error, Features, Link, RequestError, Video, VideoPage,
+};
 use crate::{
     Answer, Browser, CallError, Cookies, Library, LibraryError, PluginError, Search, Setup, Site,
     SiteCreator, SiteVideo, stream,
@@ -123,6 +125,7 @@ impl Core {
             let info = site.info();
             let favourites = what == What::Favourites;
             let has = match &what {
+                What::Recommended => false,
                 What::Home(section) => info.features.contains(section.feature()),
                 What::Favourites => info.features.contains(Features::FAVOURITES),
                 What::Search(_) | What::Creator { .. } => true,
@@ -144,6 +147,8 @@ impl Core {
     pub fn page(&self, what: &What, request: PageRequest) -> Answer<'static, VideoPage> {
         let PageRequest { site, cursor } = request;
         match what {
+            // All of it is there at once, see `recommend`.
+            What::Recommended => Box::pin(async { Err(Error::Unsupported.into()) }),
             What::Home(section) => {
                 let section = *section;
                 self.kept(&site, Question::Home(section), cursor.clone(), || {
@@ -259,6 +264,10 @@ impl Core {
                 Err(_) if expired && library.has_video(&site, &item.id).unwrap_or(false) => {
                     let url = core.new_thumbnail(&site, item.id.clone()).await;
                     core.image(&site, url.ok_or(RequestError::Status(404))?).await?
+                }
+                Err(error) if expired => {
+                    log_problem(library.picture_expired(&site, &item.id));
+                    return Err(error);
                 }
                 result => result?,
             };

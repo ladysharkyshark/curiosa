@@ -41,6 +41,7 @@ impl Library {
 
     /// Forgets the login for a site. The browser that it came from stays logged in.
     pub fn log_out(&self, site: &str) -> Result<()> {
+        self.forget_recommendations();
         self.delete(|change| {
             change.execute("DELETE FROM logins WHERE site = ?1", [site])?;
             watched_there::forget(change, site)?;

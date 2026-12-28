@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Library, Result};
 use crate::SettingValues;
+use crate::What;
 use crate::types::HomeSection;
 
 /// What someone chose, and what stays the same from one start to the next.
@@ -29,7 +30,7 @@ pub struct Settings {
     /// How many downloads run at the same time.
     pub downloads_at_once: usize,
     /// What the start page showed last.
-    pub home: HomeSection,
+    pub home: HomeTab,
     /// The IDs of sites that are turned off.
     pub sites_off: Vec<String>,
     /// What someone changed in the settings of plugins, by the ID of the site. Use
@@ -45,6 +46,29 @@ pub struct Settings {
     pub other: BTreeMap<String, String>,
 }
 
+/// The tabs of the start page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HomeTab {
+    /// What Curiosa recommends, see [`Core::recommend`](crate::Core::recommend).
+    #[default]
+    Recommended,
+    /// See [`HomeSection::Popular`].
+    Popular,
+    /// See [`HomeSection::Newest`].
+    Newest,
+}
+
+impl HomeTab {
+    /// The list that it shows.
+    pub fn what(self) -> What {
+        match self {
+            Self::Recommended => What::Recommended,
+            Self::Popular => What::Home(HomeSection::Popular),
+            Self::Newest => What::Home(HomeSection::Newest),
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -56,7 +80,7 @@ impl Default for Settings {
             download_folder: None,
             download_height: None,
             downloads_at_once: 2,
-            home: HomeSection::Recommended,
+            home: HomeTab::Recommended,
             sites_off: vec![],
             plugins: BTreeMap::new(),
             send_watched: vec![],

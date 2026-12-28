@@ -53,7 +53,6 @@ impl HomeSection {
     /// What a site has to have for it.
     pub fn feature(self) -> Features {
         match self {
-            Self::Recommended => Features::RECOMMENDED,
             Self::Popular => Features::POPULAR,
             Self::Newest => Features::NEWEST,
         }

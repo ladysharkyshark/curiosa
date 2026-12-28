@@ -74,6 +74,8 @@ pub enum Message {
     /// What to tell afterwards.
     Done(Option<Result<String, String>>),
     Ask(bool),
+    /// Lets the videos be recommended again that someone wasn't interested in.
+    ClearNotInterested,
     DeleteAll,
 }
 
@@ -199,6 +201,9 @@ impl Settings {
             Message::Done(None) => {}
             Message::Done(told) => self.told = told,
             Message::Ask(asking) => self.asking = asking,
+            Message::ClearNotInterested => {
+                watch::log_problem(library.clear_not_interested());
+            }
             Message::DeleteAll => {
                 self.asking = false;
                 self.told = Some(match delete_all(library) {
@@ -295,7 +300,7 @@ impl Settings {
             }),
             setting(
                 "Remember what I watch",
-                "For the history, and to carry on where you stopped",
+                "For the history, to carry on where you stopped, and for recommendations",
                 switch(!settings.history_paused, true, |on| message(Message::Remember(on))),
             ),
             setting(
@@ -305,6 +310,7 @@ impl Settings {
             ),
         ];
 
+        let not_interested = watch::log_problem(library.not_interested_count()).unwrap_or(0);
         let told = self.told.as_ref().map(|told| match told {
             Ok(words) => text(words),
             Err(words) => text(words).style(text::warning),
@@ -321,12 +327,23 @@ impl Settings {
                 message(Message::Ask(false)),
             )
         });
+        let privacy = privacy.push((not_interested > 0).then(|| {
+            let count = match not_interested {
+                1 => "1 video is".into(),
+                count => format!("{count} videos are"),
+            };
+            setting(
+                "Not interested",
+                format!("{count} never recommended to you, and similar ones less often"),
+                button("Forget", Message::ClearNotInterested),
+            )
+        }));
         let backup = column![
             look::heading("Backup", 22.0),
             setting(
                 "Export",
-                "Subscriptions, playlists, history and AI marks in one file, which everyone can read who \
-                 gets it",
+                "Subscriptions, playlists, history and what you marked in one file, which everyone can \
+                 read who gets it",
                 button("Export", Message::Export),
             ),
             setting(
@@ -338,7 +355,7 @@ impl Settings {
             container(look::heading("Delete", 22.0)).padding(padding::top(14)),
             setting(
                 "Everything Curiosa remembers",
-                "History, playlists, subscriptions, and what you marked as AI",
+                "History, playlists, subscriptions, and what you marked",
                 button("Delete…", Message::Ask(true)),
             ),
             asking,
@@ -536,6 +553,7 @@ pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> crate::Message
 fn delete_all(library: &Library) -> Result<(), LibraryError> {
     library.clear_history()?;
     library.clear_ai_marks()?;
+    library.clear_not_interested()?;
     for subscription in library.subscriptions()? {
         library.unsubscribe(&subscription.creator.site, &subscription.creator.item.id)?;
     }

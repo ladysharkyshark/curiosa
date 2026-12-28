@@ -260,8 +260,12 @@ impl Watch {
 
     /// Adds it to the history, and finds out where to carry on.
     fn open_in_library(&mut self) {
+        let details = match &self.details {
+            Details::Ready(details) => Some(&**details),
+            _ => None,
+        };
         if let Some(video) = self.as_item() {
-            self.playback.open(&video);
+            self.playback.open(&video, details);
         }
     }
 
@@ -625,7 +629,7 @@ impl Watch {
         let related = (!self.related.is_empty() || self.hidden > 0).then(|| {
             let title = text("Related").size(22).font(look::BOLD).line_height(1.1);
             let hidden = look::hidden_ai(self.hidden as u32);
-            column![title, hidden, card::grid(&self.related, left, names, pictures)]
+            column![title, hidden, card::grid(&self.related, left, names, pictures, |_| None)]
                 .spacing(12)
                 .padding(padding::top(24))
         });

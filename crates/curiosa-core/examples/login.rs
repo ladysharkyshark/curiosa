@@ -152,8 +152,8 @@ fn videos(page: &VideoPage) -> String {
 }
 
 async fn home(core: &Core, id: &str, slow: &Slow) -> Result<()> {
-    use HomeSection::{Newest, Popular, Recommended};
-    for section in [Recommended, Popular, Newest] {
+    use HomeSection::{Newest, Popular};
+    for section in [Popular, Newest] {
         let what = What::Home(section);
         let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
         let Some(mut request) = request else { continue };
@@ -297,12 +297,9 @@ async fn main() -> Result<()> {
         .await?;
     }
     let search = Search { words: "massage".into(), ..Search::default() };
-    for what in [
-        What::Home(HomeSection::Recommended),
-        What::Home(HomeSection::Popular),
-        What::Home(HomeSection::Newest),
-        What::Search(search),
-    ] {
+    for what in
+        [What::Home(HomeSection::Popular), What::Home(HomeSection::Newest), What::Search(search)]
+    {
         let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
         let name = match &what {
             What::Home(section) => format!("{section:?}"),

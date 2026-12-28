@@ -1,11 +1,12 @@
 //! A list of videos: the start page, search results, or the videos of a creator.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection, VideoPage};
+use curiosa_core::types::{Creator, CreatorItem, HomeSection, VideoPage};
 use curiosa_core::{
-    CallError, Core, Feed, FeedState, Library, PageRequest, Progress, SiteCreator, SiteVideo, What,
+    CallError, Core, Feed, FeedState, HomeTab, Library, LibraryError, PageRequest, Progress,
+    Recommended, SiteCreator, SiteVideo, What,
 };
 use iced::widget::{button, column, container, row, sensor, space, text};
 use iced::{Center, Color, Fill, Shrink, Task, Theme, task};
@@ -18,12 +19,13 @@ use crate::{Element, Message, Place, filters, watch, words};
 /// How wide the page has to be for two videos to carry on with.
 const TWO_UNFINISHED: f32 = 720.0;
 const AVATAR: f32 = 132.0;
-const RECOMMENDED: What = What::Home(HomeSection::Recommended);
-/// What the start page can show, in the order of its tabs.
-const SECTIONS: [(HomeSection, &str); 3] = [
-    (HomeSection::Recommended, "Recommended"),
-    (HomeSection::Popular, "Popular"),
-    (HomeSection::Newest, "New"),
+/// Of the words below a card.
+const SMALL: f32 = 15.0;
+/// What the start page can show.
+const TABS: [(HomeTab, &str); 3] = [
+    (HomeTab::Recommended, "Recommended"),
+    (HomeTab::Popular, "Popular"),
+    (HomeTab::Newest, "New"),
 ];
 
 /// A feed that is on a page of the app.
@@ -37,6 +39,17 @@ pub struct List {
     pages: usize,
     /// By site. Loading stops when these are dropped.
     loading: HashMap<String, task::Handle>,
+    /// Only for [`What::Recommended`]: while the list is made, and why that failed.
+    making: Option<task::Handle>,
+    problem: Option<Arc<LibraryError>>,
+    /// The sites that it couldn't ask.
+    missing: Vec<(String, Arc<CallError>)>,
+    /// Whether it is the same for everyone.
+    few: bool,
+    /// Those that someone isn't interested in, which stay until the list is loaded again.
+    not_interested: HashSet<(String, String)>,
+    /// The recommended videos that were visible.
+    counted: HashSet<(String, String)>,
     /// Only on the start page.
     unfinished: Vec<(Arc<SiteVideo>, Progress)>,
     /// Only on the page of a creator.
@@ -67,11 +80,25 @@ impl List {
             site,
             pages: 0,
             loading: HashMap::new(),
+            making: None,
+            problem: None,
+            missing: vec![],
+            few: false,
+            not_interested: HashSet::new(),
+            counted: HashSet::new(),
             unfinished: vec![],
             creator: None,
         };
         list.refresh(core.library());
         let mut task = list.more(core);
+        if what == What::Recommended {
+            let make = Task::perform(core.recommend(), move |result| {
+                Message::Recommended(id, result.map(Arc::new).map_err(Arc::new))
+            });
+            let (make, handle) = make.abortable();
+            list.making = Some(handle.abort_on_drop());
+            task = make;
+        }
         if let What::Creator { site, id: creator, name } = what {
             let details = core.creator(&site, creator.clone());
             let details = Task::perform(details, move |result| {
@@ -97,7 +124,7 @@ impl List {
     /// Asks the library again, because other pages can change it.
     pub fn refresh(&mut self, library: &Library) {
         self.feed.refresh();
-        if *self.what() == RECOMMENDED {
+        if *self.what() == What::Recommended {
             let unfinished = watch::log_problem(library.unfinished(None));
             let unfinished = unfinished.into_iter().flat_map(|page| page.rows);
             let unfinished = unfinished.filter(|watched| !watched.gone).take(2);
@@ -124,7 +151,8 @@ impl List {
 
     /// Whether every site has answered, so that it can be loaded again.
     pub fn is_loaded(&self) -> bool {
-        !self.feed.sites().any(|(_, state)| matches!(state, FeedState::Loading))
+        self.making.is_none()
+            && !self.feed.sites().any(|(_, state)| matches!(state, FeedState::Loading))
     }
 
     /// Tries a site again that failed.
@@ -163,6 +191,28 @@ impl List {
         self.feed.loaded(site, result, self.scroll == 0.0);
     }
 
+    /// Takes the list that Curiosa made.
+    pub fn recommended(&mut self, result: Result<Arc<Recommended>, Arc<LibraryError>>) {
+        self.making = None;
+        match result {
+            Ok(recommended) => {
+                self.feed.recommend(&recommended.list);
+                self.few = recommended.list.few;
+                self.missing.clone_from(&recommended.failed);
+            }
+            Err(error) => self.problem = Some(error),
+        }
+    }
+
+    /// Remembers whether someone isn't interested in a recommended video.
+    pub fn not_interested(&mut self, card: &SiteVideo, not: bool) {
+        if not {
+            self.not_interested.insert(key(card));
+        } else {
+            self.not_interested.remove(&key(card));
+        }
+    }
+
     /// Takes what a site says about the creator, and returns their picture's site and address.
     pub fn about(
         &mut self,
@@ -192,8 +242,11 @@ impl List {
     }
 
     /// Remembers that a card was visible.
-    pub fn shown(&mut self, card: &Arc<SiteVideo>) {
+    pub fn shown(&mut self, card: &Arc<SiteVideo>, core: &Core) {
         self.feed.shown(card);
+        if self.feed.reason(card).is_some() && self.counted.insert(key(card)) {
+            core.recommendation_shown(card);
+        }
     }
 
     pub fn view<'a>(
@@ -206,12 +259,6 @@ impl List {
         // Problems with a first page are at the top, and later ones where the page would be.
         let failed = |first| {
             self.feed.sites().filter_map(move |(site, state)| match state {
-                FeedState::Failed(error) if first && self.wants_login(error) => {
-                    let log_in = filters::link("Log in", Message::LogIn(site.to_owned()));
-                    let words = words::recommends_with_login(name(names, site));
-                    // It says so for all of them.
-                    (!self.only_with_login()).then(|| look::notice(&words, Some(log_in)))
-                }
                 FeedState::Failed(error) if self.feed.failed_first(site) == first => {
                     let retry = Message::Retry(self.id, site.to_owned());
                     let retry = filters::link("Try again", retry);
@@ -229,6 +276,23 @@ impl List {
         let footer: Element<'_> = if self.feed.hides_creator() {
             let show = filters::link("Show them", Message::ShowAi(self.id));
             look::notice(words::HIDDEN_AI_CREATOR, Some(show))
+        } else if *self.what() == What::Recommended {
+            let is_empty = self.feed.videos().is_empty();
+            if self.making.is_some() {
+                text("Looking for videos that you may like…").into()
+            } else if let Some(problem) = &self.problem {
+                text(format!("This didn't work: {problem}.")).into()
+            } else if core.sites().is_empty() {
+                text("There are no plugins, so there are no sites to show.").into()
+            } else if is_empty && all_off(core) {
+                text("All sites are turned off in the settings.").into()
+            } else if is_empty {
+                text(words::NO_RECOMMENDATIONS).into()
+            } else {
+                text("That's everything. Load it again for other videos.")
+                    .style(text::secondary)
+                    .into()
+            }
         } else if self.feed.sites().next().is_none() {
             if core.sites().is_empty() {
                 text("There are no plugins, so there are no sites to show.").into()
@@ -259,7 +323,9 @@ impl List {
             text("").into()
         };
         let top: Option<Element<'_>> = match self.what() {
-            What::Home(section) => Some(self.home(*section, width, names, pictures)),
+            What::Recommended => Some(self.home(HomeTab::Recommended, width, pictures)),
+            What::Home(HomeSection::Popular) => Some(self.home(HomeTab::Popular, width, pictures)),
+            What::Home(HomeSection::Newest) => Some(self.home(HomeTab::Newest, width, pictures)),
             What::Favourites => Some(
                 container(look::heading("Favourites", 30.0)).padding(iced::padding::top(18)).into(),
             ),
@@ -281,11 +347,22 @@ impl List {
             failed.peek().is_some().then(|| column(failed).spacing(8))
         };
         let (above, below) = (failures(true), failures(false));
+        let missing = self.missing.iter().map(|(site, error)| {
+            let retry = filters::link("Try again", Message::Refresh);
+            look::notice(&words::error(name(names, site), error), Some(retry))
+        });
+        let missing = (!self.missing.is_empty()).then(|| column(missing).spacing(8));
+        let few = self.few && !self.feed.videos().is_empty();
+        let few = few.then(|| text(words::FEW_SIGNALS).style(text::secondary));
+        let keeps = !core.library().incognito();
+        let below_card = |card| self.below(card, keeps);
         column![
             top,
             above,
+            missing,
+            few,
             note,
-            card::grid(self.feed.videos(), width, names, pictures),
+            card::grid(self.feed.videos(), width, names, pictures, below_card),
             below,
             container(footer).center_x(Fill).padding(20),
         ]
@@ -293,34 +370,13 @@ impl List {
         .into()
     }
 
-    /// Whether a site only has this list for someone who is logged in.
-    fn wants_login(&self, error: &CallError) -> bool {
-        *self.what() == RECOMMENDED && matches!(error, CallError::Site(Error::LoginRequired))
-    }
-
-    /// Whether that is so for every site.
-    fn only_with_login(&self) -> bool {
-        self.feed.sites().next().is_some()
-            && self.feed.sites().all(|(_, state)| match state {
-                FeedState::Failed(error) => self.wants_login(error),
-                _ => false,
-            })
-    }
-
     /// What is above the videos of the start page.
-    fn home<'a>(
-        &'a self,
-        shown: HomeSection,
-        width: f32,
-        names: &'a Names,
-        pictures: &'a Pictures,
-    ) -> Element<'a> {
-        let tabs = SECTIONS.map(|(section, words)| tab(words, section, section == shown));
+    fn home<'a>(&'a self, shown: HomeTab, width: f32, pictures: &'a Pictures) -> Element<'a> {
+        let tabs = TABS.map(|(which, words)| tab(words, which, which == shown));
         let more = match shown {
-            HomeSection::Recommended if self.only_with_login() => Some(self.log_in(names)),
-            HomeSection::Recommended => self.carry_on(width, pictures),
-            HomeSection::Popular => None,
-            HomeSection::Newest => {
+            HomeTab::Recommended => self.carry_on(width, pictures),
+            HomeTab::Popular => None,
+            HomeTab::Newest => {
                 let subscriptions =
                     filters::link("Subscriptions", Message::Go(Place::Subscriptions));
                 let words = row![
@@ -334,20 +390,23 @@ impl List {
         column![row(tabs).spacing(32), more].spacing(16).into()
     }
 
-    /// Instead of recommendations, if no site has any without a login.
-    fn log_in<'a>(&'a self, names: &'a Names) -> Element<'a> {
-        let (title, why) = words::split(words::NO_RECOMMENDATIONS);
-        let sites = self.feed.sites().map(|(site, _)| {
-            let words = format!("Log in to {}", name(names, site));
-            let log_in = look::filled(words, look::BOLD).style(look::primary);
-            log_in.on_press(Message::LogIn(site.to_owned())).into()
-        });
-        let popular = look::filled("See what is popular", look::MEDIUM)
-            .style(look::secondary)
-            .on_press(Message::Home(HomeSection::Popular));
-        let buttons = row(sites).push(popular).spacing(12).wrap().vertical_spacing(12);
-        let words = column![look::heading(title, 22.0), text(why)].spacing(8).max_width(560);
-        column![words, buttons].spacing(18).padding(iced::padding::top(12)).into()
+    /// Why a video is recommended, and a way to say that someone doesn't want such videos.
+    fn below<'a>(&'a self, card: &'a Arc<SiteVideo>, keeps: bool) -> Option<Element<'a>> {
+        let reason = self.feed.reason(card)?;
+        let line = |words: String| {
+            let words = text(words).size(SMALL).wrapping(text::Wrapping::None);
+            container(words.style(text::secondary)).width(Fill).clip(true)
+        };
+        let button = |words, not| {
+            let button = button(text(words).size(SMALL)).padding(0).style(look::plain);
+            button.on_press_with(move || Message::NotInterested(card.clone(), not))
+        };
+        let (words, button) = if self.not_interested.contains(&key(card)) {
+            (line(words::NOT_INTERESTED.into()), Some(button("Undo", false)))
+        } else {
+            (line(words::reason(reason)), keeps.then(|| button("Not interested", true)))
+        };
+        Some(row![words, button].spacing(8).into())
     }
 
     /// The videos that someone did not finish.
@@ -365,7 +424,7 @@ impl List {
 }
 
 /// The name of a list on the start page, with a line below the one that is visible.
-fn tab<'a>(words: &'a str, section: HomeSection, shown: bool) -> Element<'a> {
+fn tab<'a>(words: &'a str, which: HomeTab, shown: bool) -> Element<'a> {
     let line = container(space()).width(Fill).height(4);
     let line = line.style(move |theme: &Theme| {
         let line = if shown { theme.palette().primary } else { Color::TRANSPARENT };
@@ -382,8 +441,13 @@ fn tab<'a>(words: &'a str, section: HomeSection, shown: bool) -> Element<'a> {
             };
             button::Style { text_color, ..Default::default() }
         })
-        .on_press(Message::Home(section))
+        .on_press(Message::Home(which))
         .into()
+}
+
+/// What tells videos apart.
+fn key(card: &SiteVideo) -> (String, String) {
+    (card.site.clone(), card.item.id.clone())
 }
 
 /// Whether someone turned every site off.

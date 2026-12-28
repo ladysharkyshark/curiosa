@@ -19,6 +19,10 @@ const MAX_END: Duration = Duration::from_secs(60);
 /// From this part on, a video counts as watched. The same as in Lewdex, which has it from Jellyfin.
 const WATCHED: f64 = 0.9;
 
+/// While a video plays, its position is remembered in steps of 5 seconds, or a bit more. Someone who skips
+/// with the keys moves 10.
+const LONGEST_STEP: Duration = Duration::from_secs(8);
+
 const BARELY: i64 = 0;
 const UNFINISHED: i64 = 1;
 const FINISHED: i64 = 2;
@@ -121,9 +125,11 @@ impl Library {
         };
         self.unless_incognito(|change, _| {
             let Some(video) = find_video(change, site, id)? else { return Ok(false) };
-            let sql = "UPDATE history SET position = ?2, state = ?3, watched = watched OR ?4
+            // A larger step than that is a jump to another place.
+            let sql = "UPDATE history SET position = ?2, state = ?3, watched = watched OR ?4,
+                           played = played + iif(?2 - position BETWEEN 0 AND ?5, ?2 - position, 0)
                        WHERE video = ?1 RETURNING watched";
-            let values = [video, millis(position), state, i64::from(watched)];
+            let values = [video, millis(position), state, i64::from(watched), millis(LONGEST_STEP)];
             let watched = change.prepare_cached(sql)?.query_row(values, |row| row.get(0));
             let watched = watched.optional()?.unwrap_or(false);
             // Not every site says it in lists.
@@ -180,8 +186,9 @@ impl Library {
         })
     }
 
-    /// Deletes one video from the history, and its comments from the answers that were kept.
+    /// Deletes one video from the history, with its comments and what was learned from watching it.
     pub fn forget(&self, site: &str, id: &str) -> Result<()> {
+        self.forget_recommendations();
         self.delete(|change| {
             let sql = "DELETE FROM history
                        WHERE video = (SELECT key FROM videos WHERE site = ?1 AND id = ?2)";
@@ -192,8 +199,14 @@ impl Library {
 
     /// Deletes the whole history, and everything that was kept from the answers of sites.
     pub fn clear_history(&self) -> Result<()> {
+        self.forget_recommendations();
         self.delete(|change| {
-            change.execute_batch("DELETE FROM history")?;
+            // Everyone gets the other candidates, but not everyone saw them.
+            change.execute_batch(
+                "DELETE FROM history; DELETE FROM tags; DELETE FROM performers; DELETE FROM related;
+                 DELETE FROM favourites;
+                 UPDATE candidates SET shown = 0, picture = NULL;",
+            )?;
             ai::forget_found(change)?;
             answers::forget_answers(change, None)
         })

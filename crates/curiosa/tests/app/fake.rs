@@ -42,8 +42,7 @@ impl Fake {
             login_values: vec![],
             token_page: None,
             settings: vec![],
-            features: Features::RECOMMENDED
-                | Features::POPULAR
+            features: Features::POPULAR
                 | Features::NEWEST
                 | Features::SEARCH
                 | Features::CREATORS
@@ -272,10 +271,6 @@ impl Site for Fake {
 
     fn home(&self, section: HomeSection, cursor: Option<String>) -> Answer<'_, VideoPage> {
         match section {
-            HomeSection::Recommended if self.info.id == "beta" => {
-                after("beta", Err(CallError::Site(Error::LoginRequired)))
-            }
-            HomeSection::Recommended => self.page("home", cursor),
             HomeSection::Popular => self.page("popular", cursor),
             HomeSection::Newest => self.page("newest", cursor),
         }

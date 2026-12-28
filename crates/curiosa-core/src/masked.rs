@@ -39,7 +39,6 @@ const KNOWN: &[&str] = &[
     "profiles",
     "public",
     "recent",
-    "recommended",
     "replies",
     "roots",
     "search",

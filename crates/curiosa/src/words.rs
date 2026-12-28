@@ -3,9 +3,9 @@
 use curiosa_core::types::Timestamp;
 
 pub use curiosa_core::words::{
-    HIDDEN_AI_CREATOR, HIDDEN_AI_VIDEO, NO_RECOMMENDATIONS, about, ago, blocked, copied, count,
-    download, error, hidden_ai, length, not_checked, recommends_with_login, repo_error,
-    setting_error, site_break, split, time,
+    FEW_SIGNALS, HIDDEN_AI_CREATOR, HIDDEN_AI_VIDEO, NO_RECOMMENDATIONS, NOT_INTERESTED, about,
+    ago, blocked, copied, count, download, error, hidden_ai, length, not_checked, reason,
+    repo_error, setting_error, site_break, split, time,
 };
 use curiosa_video::ErrorKind;
 

@@ -11,7 +11,7 @@
 //! let library = Library::open(Path::new("/home/me/.local/share/curiosa/library.db"))?;
 //! let bundled = Some("/usr/lib/curiosa/plugins".into());
 //! let core = Core::load(Setup { bundled, ..Setup::default() }, library).await?;
-//! let mut feed = core.feed(What::Home(HomeSection::Recommended));
+//! let mut feed = core.feed(What::Home(HomeSection::Popular));
 //! for request in feed.more() {
 //!     let site = request.site.clone();
 //!     let page = core.page(feed.what(), request).await;
@@ -44,6 +44,7 @@ mod plugin;
 mod plugin_log;
 mod plugin_settings;
 mod plugins;
+mod recommend;
 mod repo;
 mod search;
 mod sends;
@@ -51,6 +52,7 @@ mod site;
 mod stream;
 #[cfg(test)]
 mod testing;
+mod text;
 pub mod words;
 
 pub use accounts::{Copied, LoginError};
@@ -63,9 +65,9 @@ pub use download::DownloadChanges;
 pub use feed::{Feed, FeedState, PageRequest, What};
 pub use http::{Body, Browser, Cookie, Cookies, Engine, Fetch, Request, Response};
 pub use library::{
-    Cursor, Download, DownloadId, DownloadState, HidingList, Imported, Library, LibraryError,
-    Login, NewVideo, Page, Playlist, PlaylistId, PlaylistVideo, Progress, Seen, Settings,
-    Subscription, Watched,
+    Cursor, Download, DownloadId, DownloadState, HidingList, HomeTab, Imported, Library,
+    LibraryError, Login, NewVideo, Page, Playlist, PlaylistId, PlaylistVideo, Progress, Seen,
+    Settings, Subscription, Watched,
 };
 pub use masked::masked_url;
 pub use playback::{Playback, Source};
@@ -75,6 +77,7 @@ pub use plugins::{
     Blocked, InstalledPlugin, OfferedPlugin, PluginChanges, PluginRepo, PluginSource, Plugins,
     PreparedPlugin, RepoError, Setup, WaitingUpdate,
 };
+pub use recommend::{Measured, Reason, Recommendation, Recommendations, Recommended};
 pub use repo::{
     API, AddressError, INDEX_FILE, INDEX_FORMAT, Index, IndexError, IndexPlugin, MAX_INDEX,
     MAX_PLUGIN, OWN_KEY, OWN_REPO, PluginError, Release, RepoAddress, file_name, is_id,

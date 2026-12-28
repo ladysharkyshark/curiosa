@@ -24,6 +24,7 @@ These tools keep to that, and print nothing private:
 | `--example check` | Every function of the plugins |
 | `--example login` | Everything that needs a login. The pause and the number of loads can be set |
 | `--example ai` | The daily look at the lists of AI videos, and what a search hides then |
+| `--example taste` | How well the recommendations fit someone. It reads their library and asks no site |
 | `--example outline` | How a page is built, for writing plugins. Only tags, classes and keys |
 | `--example download` | One download from each site |
 | `crates/curiosa/live-test.sh` | The whole app |
@@ -88,14 +89,8 @@ a browser. Requests without a login start without any.
   With a login, 12 pages with 15 seconds between them had worked earlier that day, and new was among them.
   So the pace is the likely reason, but the missing login could be too. The plugin now loads one section
   after the other, and stops at a refusal. That wasn't tried on the real site.
-- `/recommended` and `/gay/recommended` have the site's own recommendations for an account, in
-  `#recommendedListings`, with pages. The plugin reads them for someone who is logged in. That was built
-  from a saved page, and not tried on the real site yet.
-- They are empty if someone turned them off, and for a browser that hasn't accepted all cookies
-  (`cookieConsent`). The app sends a copy of that browser's cookies, so after accepting them someone has to
-  log in to the app again. Several addresses under `/recommended/` change the account, so don't open them.
-- For everyone else, the plugin reads the front page, whose list `#singleFeedSection` goes on with
-  `/video?page=2`, and `/gayporn`, which is built the same.
+- The app doesn't use `/recommended`, the site's own list for an account, since it recommends videos itself.
+  Several addresses under it change the account, so don't open them.
 - Accepting cookies is probably saved in the account too, through `/user/log_user_cookie_consent`, and may reset its
   recommendations everywhere. So the app must never do that by itself.
 - Pages of videos are loaded with the login only when someone opens or downloads a video. The site could
@@ -125,10 +120,7 @@ a browser. Requests without a login start without any.
   last. So the plugin asks for search, creators, popular (`/best/weekly`) and new (`/newest`) without a
   login.
 - `/?straight=`, `/gay` and `/shemale` open their section with any login, and switch the account to it, as
-  the site's own menu does. The owner is fine with that. The front pages with a login are the
-  recommendations: they stay much the same from one load to the next, and share nothing with those without
-  a login, which are new each time. The plugin loads one after another, because the account has only one
-  section at a time.
+  the site's own menu does. The app never does that, because it shows no front pages.
 - Lists that are loaded with a login say which videos the account watched (`isWatched`), but most are
   loaded without it. So the app reads `/my/watch-history` (48 on a page) once, then only up to
   what it knows, at most twice a day and when someone opens the subscriptions. It keeps the IDs for the

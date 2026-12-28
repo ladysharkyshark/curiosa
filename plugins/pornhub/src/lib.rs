@@ -28,8 +28,7 @@ impl Plugin for PornHub {
             login_values: vec![],
             token_page: None,
             settings: Self::Settings::describe(),
-            features: Features::RECOMMENDED
-                | Features::POPULAR
+            features: Features::POPULAR
                 | Features::NEWEST
                 | Features::SEARCH
                 | Features::CREATORS
@@ -67,24 +66,8 @@ impl Plugin for PornHub {
     }
 
     async fn home(section: HomeSection, cursor: Option<String>) -> Result<VideoPage> {
-        let own = cursor.as_deref().and_then(|cursor| cursor.strip_prefix(OWN));
-        if section == HomeSection::Recommended && logged_in() && (cursor.is_none() || own.is_some())
-        {
-            let page = own_recommendations(page_number(own.map(Into::into))?).await?;
-            if own.is_some() || !page.items.is_empty() {
-                return Ok(page);
-            }
-            log::debug!("no recommendations for this account, so this shows the front page");
-        }
         let page = page_number(cursor)?;
         let sort = match section {
-            // The front page goes on with this list too.
-            HomeSection::Recommended if page == 1 => {
-                let list =
-                    |path| list(format!("{SITE}{path}"), "#singleFeedSection, #videoCategory");
-                return both(list("/"), list("/gayporn"), page).await;
-            }
-            HomeSection::Recommended => "",
             // The menu calls it "Hottest". Most viewed are the same videos for years.
             HomeSection::Popular => "o=ht&",
             HomeSection::Newest => "o=cm&",
@@ -212,29 +195,6 @@ fn search_query(query: &Query, now: Timestamp) -> String {
         text += &format!("&max_duration={}", seconds.div_ceil(60));
     }
     text
-}
-
-/// Before the page in a cursor for the site's own recommendations.
-const OWN: &str = "own:";
-
-/// What the site picks for someone who is logged in. Empty if they turned that off, or if the browser of
-/// the login hasn't accepted all cookies.
-async fn own_recommendations(page: u32) -> Result<VideoPage> {
-    let list =
-        |section| list(format!("{SITE}{section}/recommended?page={page}"), "#recommendedListings");
-    let first = match list("").await {
-        // Then the other section has none either.
-        Ok((items, _)) if page == 1 && items.is_empty() => {
-            return Ok(VideoPage { items: vec![], next: None });
-        }
-        Err(Error::SiteChanged(_)) if page == 1 => {
-            return Ok(VideoPage { items: vec![], next: None });
-        }
-        first => first,
-    };
-    let mut found = both(async { first }, list("/gay"), page).await?;
-    found.next = found.next.map(|page| format!("{OWN}{page}"));
-    Ok(found)
 }
 
 /// The site has two sections: gay videos, and all others. We show both, in turn.

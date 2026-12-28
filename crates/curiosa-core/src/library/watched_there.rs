@@ -21,9 +21,9 @@ impl Library {
         self.write(|change, now| tried(change, site, now))
     }
 
-    /// Whether we know this video from a site's own history already.
+    /// Whether we know this video and its title from a site's own history already.
     pub(crate) fn knows_watched_there(&self, site: &str, id: &str) -> Result<bool> {
-        let sql = "SELECT 1 FROM watched_there WHERE site = ?1 AND id = ?2";
+        let sql = "SELECT 1 FROM watched_there WHERE site = ?1 AND id = ?2 AND title IS NOT NULL";
         Ok(self.lock().db.prepare_cached(sql)?.exists([site, id])?)
     }
 
@@ -34,9 +34,12 @@ impl Library {
         self.write(|change, now| {
             let mut new = 0;
             for item in videos {
-                let sql = "INSERT INTO watched_there (site, id) VALUES (?1, ?2)
-                           ON CONFLICT DO NOTHING";
-                new += u32::from(change.prepare_cached(sql)?.execute([site, &item.id])? > 0);
+                let known = "SELECT 1 FROM watched_there WHERE site = ?1 AND id = ?2";
+                new += u32::from(!change.prepare_cached(known)?.exists([site, &item.id])?);
+                let sql = "INSERT OR REPLACE INTO watched_there (site, id, title, creator)
+                           VALUES (?1, ?2, ?3, ?4)";
+                let creator = item.creator.as_ref().map(|creator| &creator.name);
+                change.prepare_cached(sql)?.execute(params![site, item.id, item.title, creator])?;
             }
             tried(change, site, now)?;
             Ok(new)
@@ -54,5 +57,8 @@ fn tried(change: &Connection, site: &str, now: i64) -> Result<()> {
 pub fn forget(change: &Connection, site: &str) -> Result<()> {
     change.execute("DELETE FROM watched_there WHERE site = ?1", [site])?;
     change.execute("DELETE FROM watched_there_tried WHERE site = ?1", [site])?;
+    // This is from the account too.
+    let sql = "DELETE FROM favourites WHERE video IN (SELECT key FROM videos WHERE site = ?1)";
+    change.execute(sql, [site])?;
     Ok(())
 }

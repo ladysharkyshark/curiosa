@@ -93,7 +93,7 @@ impl Subscriptions {
         let two_columns = width >= TWO_COLUMNS;
         let videos_width = if two_columns { width - CREATORS - 28.0 } else { width };
         let title = if count == 0 { "Nothing new".into() } else { format!("{count} new") };
-        let grid = |videos| card::grid(videos, videos_width, names, pictures);
+        let grid = |videos| card::grid(videos, videos_width, names, pictures, |_| None);
         let seen = (!self.seen.is_empty()).then(|| look::heading("Seen", 22.0));
         let more = self.next.is_some().then(|| {
             sensor(space().height(1))

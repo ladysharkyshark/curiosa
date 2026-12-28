@@ -82,6 +82,8 @@ Android will call the same core, so it is shaped for that from the start:
   for what isn't in a list. The answers of sites are kept with them, so the setting works at once.
 - A site with the feature `ai-videos` has a list of them, which `checks.rs` reads once a day, because the
   site's other lists don't say which ones they are. At most 10 pages, with 10 seconds between them.
+- The core recommends videos (`recommend.rs`, `library/taste.rs`), only from what is on the device. How, and
+  why so, is in [docs/recommendations.md](docs/recommendations.md).
 
 ## Tests
 
@@ -290,8 +292,7 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
   agent, and rules for signing requests that change often. Videos with DRM won't play.
 - Both plugins have the account, favourites and who someone follows. A plugin can send a request
   without the login. xHamster needs this: with a login, it redirects to the section that the account
-  uses, and the others would be missing. So only its recommendations use the account, and the plugin
-  switches through the sections for them.
+  uses, and the others would be missing.
 - PornHub answered 403 to everything after about 80 creators had been checked, 4 at a time. Probably it
   counts requests, but that isn't proven. So `checks.rs` asks each site for one creator in 10 seconds,
   after what someone opens by hand. After a refusal it leaves the site alone for an hour, and twice as

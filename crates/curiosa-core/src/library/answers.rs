@@ -158,6 +158,9 @@ impl Library {
 /// Forgets the answers of a site, or of all, and also the ones that are still on their way.
 pub fn forget_answers(change: &Connection, site: Option<&str>) -> Result<()> {
     change.execute("DELETE FROM answers WHERE ?1 IS NULL OR site = ?1", [site])?;
+    // The others say what someone looked at, or are from their account.
+    let sql = "DELETE FROM candidates WHERE NOT everyone AND (?1 IS NULL OR site = ?1)";
+    change.execute(sql, [site])?;
     change.execute("UPDATE answers_state SET round = round + 1", [])?;
     Ok(())
 }
