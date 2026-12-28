@@ -15,11 +15,11 @@ use std::time::Duration;
 
 use common::repo::plugin;
 use curiosa_core::types::{
-    CreatorItem, Error, Header, HomeSection, Query, RequestError, VideoItem,
+    CreatorItem, Error, Header, HomeSection, Niche, Query, RequestError, VideoItem,
 };
 use curiosa_core::{
     CallError, Core, Fetch, Library, LoginError, PageRequest, Request, Response, Runtime, Search,
-    SettingError, SettingValue, SiteCreator, What,
+    SettingError, SettingValue, SiteCreator, SiteNiche, What,
 };
 
 const HOME: &str = "https://192.0.2.1:8443";
@@ -272,7 +272,19 @@ async fn sends_only_what_someone_turned_on() {
     follow(false).await;
     assert_eq!(net.asked(), [(format!("{HOME}/a?follow-ann=false"), login.clone())]);
     follow(true).await;
-    assert_eq!(net.asked(), [(format!("{HOME}/a?follow-ann=true"), login)]);
+    assert_eq!(net.asked(), [(format!("{HOME}/a?follow-ann=true"), login.clone())]);
+    let slow = Niche {
+        id: "slow".into(),
+        name: "Slow".into(),
+        description: None,
+        picture: None,
+        members: None,
+        videos: None,
+    };
+    let slow = SiteNiche { site: "server".into(), item: slow };
+    core.follow_niche(&slow, true).unwrap().await.unwrap();
+    assert!(core.library().follows_niche("server", "slow").unwrap());
+    assert_eq!(net.asked(), [(format!("{HOME}/a?niche-slow=true"), login)]);
     // Only what is still true when it is sent.
     let late = core.subscribe(&ann, false).unwrap();
     core.library().subscribe(&ann).unwrap();

@@ -10,7 +10,8 @@ use curiosa_core::types::{
 };
 use curiosa_core::words::{self, PlayProblem};
 use curiosa_core::{
-    CallError, Comments, Playback, SiteCreator, SiteVideo, Source, l10n, masked_url, quality_menu,
+    Answer, CallError, Comments, Playback, SiteCreator, SiteVideo, Source, l10n, masked_url,
+    quality_menu,
 };
 use url::Url;
 
@@ -336,14 +337,7 @@ impl Watch {
     pub fn subscribe(&self, follow: bool) -> Result<(), Problem> {
         if let Some(creator) = self.0.creator(&self.0.state()) {
             let answer = self.0.core.subscribe(&creator, follow)?;
-            let watch = Arc::downgrade(&self.0);
-            // It goes on if someone closes the page.
-            crate::run::finish(answer, move |result: Result<(), CallError>| {
-                let (Some(watch), Err(error)) = (watch.upgrade(), result) else { return };
-                let site = watch.core.site_name(&watch.site);
-                watch.state().told = Some(words::not_told_subscription(&site, &error));
-                watch.listener.changed();
-            });
+            self.0.tell(answer);
         }
         self.0.listener.changed();
         Ok(())
@@ -351,7 +345,7 @@ impl Watch {
 
     /// Follows one of its niches, or stops that.
     pub fn follow_niche(&self, niche: NicheRow, follow: bool) -> Result<(), Problem> {
-        niches::follow(&self.0.core, niche, follow)?;
+        self.0.tell(niches::follow(&self.0.core, niche, follow)?);
         self.0.listener.changed();
         Ok(())
     }
@@ -539,6 +533,18 @@ fn now() -> u64 {
 }
 
 impl Inner {
+    /// Tells the site whom someone follows. It goes on if they close the page.
+    fn tell(self: &Arc<Self>, answer: Answer<'static, ()>) {
+        self.state().told = None;
+        let watch = Arc::downgrade(self);
+        crate::run::finish(answer, move |result: Result<(), CallError>| {
+            let (Some(watch), Err(error)) = (watch.upgrade(), result) else { return };
+            let site = watch.core.site_name(&watch.site);
+            watch.state().told = Some(words::not_told_subscription(&site, &error));
+            watch.listener.changed();
+        });
+    }
+
     fn new(
         core: &Core,
         (site, video): (String, String),

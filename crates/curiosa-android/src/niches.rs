@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use curiosa_core::types::{Niche, NichePage};
-use curiosa_core::{CallError, FeedState, LibraryError, PageRequest, SiteNiche, words};
+use curiosa_core::{Answer, CallError, FeedState, LibraryError, PageRequest, SiteNiche, words};
 
 use crate::core::{Core, Problem};
 use crate::list::{Note, NoteAction};
@@ -113,22 +113,26 @@ impl Core {
 
     /// Follows a niche, or stops that.
     pub fn follow_niche(&self, niche: NicheRow, follow: bool) -> Result<(), Problem> {
-        Ok(self::follow(&self.core, niche, follow)?)
+        let site = self.core.site_name(&niche.site);
+        let answer = self::follow(&self.core, niche, follow)?;
+        crate::run::finish(answer, move |result: Result<(), CallError>| {
+            if let Err(error) = result {
+                log::warn!("{}", words::not_told_subscription(&site, &error));
+            }
+        });
+        Ok(())
     }
 }
 
+/// The answer tells the site, if someone wants that.
 pub fn follow(
     core: &curiosa_core::Core,
     niche: NicheRow,
     follow: bool,
-) -> Result<(), LibraryError> {
+) -> Result<Answer<'static, ()>, LibraryError> {
     let NicheRow { site, id, name, picture, .. } = niche;
-    if follow {
-        let item = Niche { picture, ..only_named(id, name) };
-        core.library().follow_niche(&SiteNiche { site, item })
-    } else {
-        core.library().unfollow_niche(&site, &id)
-    }
+    let item = Niche { picture, ..only_named(id, name) };
+    core.follow_niche(&SiteNiche { site, item }, follow)
 }
 
 #[uniffi::export]

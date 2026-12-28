@@ -2,6 +2,7 @@
 
 mod item;
 mod login;
+mod send;
 
 use curiosa_plugin::*;
 use serde_json::Value;
@@ -45,7 +46,9 @@ impl Plugin for RedGifs {
                 | Features::CREATORS
                 | Features::NICHES
                 | Features::ACCOUNT
-                | Features::SUBSCRIPTIONS,
+                | Features::SUBSCRIPTIONS
+                | Features::SET_LIKED
+                | Features::SET_SUBSCRIBED,
             sorts: vec![],
             filters: vec![],
         }
@@ -86,7 +89,11 @@ impl Plugin for RedGifs {
         };
         let page = get(&path).await?;
         let next = item::has_more(&page, number).then(|| (number + 1).to_string());
-        Ok(ShortPage { items: item::shorts(&page)?, next })
+        let mut items = item::shorts(&page)?;
+        if let Some(likes) = send::known_likes().await {
+            items.iter_mut().for_each(|short| short.liked = Some(likes.contains(&short.item.id)));
+        }
+        Ok(ShortPage { items, next })
     }
 
     async fn niches(words: Option<String>, cursor: Option<String>) -> Result<NichePage> {
@@ -129,7 +136,17 @@ impl Plugin for RedGifs {
             return Err(Error::NotFound);
         }
         let page = get(&format!("gifs/{id}")).await?;
-        item::video(id, &page)
+        let mut video = item::video(id, &page)?;
+        video.liked = send::known_likes().await.map(|likes| likes.contains(&video.item.id));
+        Ok(video)
+    }
+
+    async fn set_liked(video: String, liked: bool) -> Result<()> {
+        send::set_liked(&video, liked).await
+    }
+
+    async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()> {
+        send::set_subscribed(target, subscribed).await
     }
 
     async fn creator(id: String) -> Result<Creator> {
@@ -178,8 +195,14 @@ fn niche_path(id: &str) -> Result<String> {
 
 /// Asks the API. Paths are those of version 2, unless they start with a slash.
 async fn get(path: &str) -> Result<Value> {
+    Ok(serde_json::from_slice(&send(Method::Get, path, None).await?.body)?)
+}
+
+/// The same for requests that change something. Their answers say nothing that is needed.
+async fn send(method: Method, path: &str, json: Option<&Value>) -> Result<Response> {
+    let ask = async |token: &str| ask(method, path, json, token).await;
     if let Some(token) = recall(TOKEN) {
-        match ask(path, &token).await {
+        match ask(&token).await {
             // It has ended, or belongs to an address that the visitor had before.
             Err(Error::Request(RequestError::Status(401))) => log::debug!("needs a new token"),
             answer => return answer,
@@ -197,17 +220,20 @@ async fn get(path: &str) -> Result<Value> {
         return Err(Error::SiteChanged("a token with strange characters".into()));
     }
     remember(TOKEN, &token, seconds);
-    match ask(path, &token).await {
+    match ask(&token).await {
         Err(Error::Request(RequestError::Status(401))) if logged_in() => Err(Error::LoginRequired),
         answer => answer,
     }
 }
 
-async fn ask(path: &str, token: &str) -> Result<Value> {
+async fn ask(method: Method, path: &str, json: Option<&Value>, token: &str) -> Result<Response> {
     let version = if path.starts_with('/') { "" } else { "/v2/" };
-    let request = Request::get(format!("{API}{version}{path}"));
-    let answer = request.header("Authorization", &format!("Bearer {token}")).send().await?;
-    Ok(serde_json::from_slice(&answer.body)?)
+    let url = format!("{API}{version}{path}");
+    let request = match json {
+        Some(json) => Request { method, ..Request::post_json(url, json) },
+        None => Request { method, ..Request::get(url) },
+    };
+    request.header("Authorization", &format!("Bearer {token}")).send().await
 }
 
 curiosa_plugin::export!(RedGifs);

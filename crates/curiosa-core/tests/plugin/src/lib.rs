@@ -215,9 +215,12 @@ impl Plugin for Test {
     }
 
     async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()> {
-        let FollowTarget::Creator(creator) = target else { return Err(Error::Unsupported) };
+        let what = match target {
+            FollowTarget::Creator(id) => format!("follow-{id}"),
+            FollowTarget::Niche(id) => format!("niche-{id}"),
+        };
         let address = ServerOptions::read().server;
-        Request::get(format!("{address}/a?follow-{creator}={subscribed}")).send().await.map(drop)
+        Request::get(format!("{address}/a?{what}={subscribed}")).send().await.map(drop)
     }
 
     async fn video(_: String) -> Result<Video> {

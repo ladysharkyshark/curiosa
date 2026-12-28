@@ -3,7 +3,8 @@
 //! A plugin's `tests/site.json` names a video and a creator that the saved pages have, and says which
 //! file answers which addresses: the first one whose `url` is the start of the address. Everything
 //! else is a 404. Those with `"login": true` only answer someone who is logged in. A page can have a
-//! `status`, and then it needs no file. One with `post` only answers a POST that has this in its body.
+//! `status`, and then it needs no file. One with `post` only answers a POST that has this in its body, and
+//! one with `method` only this method, such as `Put`.
 //!
 //! For a plugin whose server is in its settings, `server` is the address that someone entered.
 
@@ -57,6 +58,7 @@ struct Page {
     login: bool,
     /// Only for a POST with this in it.
     post: Option<String>,
+    method: Option<String>,
     status: u16,
     body: String,
 }
@@ -82,6 +84,8 @@ impl Fetch for Saved {
         let is_post = request.method == Method::Post;
         let page = pages.find(|page| {
             let fits = page.post.as_ref().is_none_or(|post| is_post && sent.contains(post));
+            let method = format!("{:?}", request.method);
+            let fits = fits && page.method.as_ref().is_none_or(|wanted| method.contains(wanted));
             fits && request.url.as_str().starts_with(&page.url)
         });
         let before = {
@@ -302,6 +306,7 @@ async fn load(runtime: &Runtime, folder: PathBuf) -> Site {
         url: text(&page["url"]),
         login: page["login"] == true,
         post: page["post"].as_str().map(Into::into),
+        method: page["method"].as_str().map(Into::into),
         status: page["status"].as_u64().map_or(200, |status| status.try_into().unwrap()),
         body: page["file"].as_str().map_or(String::new(), |file| {
             text(&page["before"]) + &read(file) + &text(&page["after"])
@@ -582,6 +587,11 @@ async fn tells_the_site_what_someone_does() {
                 let creator = FollowTarget::Creator(site.creator.0.clone());
                 results.push(plugin.set_subscribed(creator.clone(), true).await);
                 results.push(plugin.set_subscribed(creator.clone(), false).await);
+                if site.has(Features::NICHES) {
+                    let niche = FollowTarget::Niche(site.niche.0.clone());
+                    results.push(plugin.set_subscribed(niche.clone(), true).await);
+                    results.push(plugin.set_subscribed(niche, false).await);
+                }
             }
             results
         };

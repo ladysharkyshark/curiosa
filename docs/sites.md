@@ -302,6 +302,22 @@ Written from what the website's script does. It wasn't tried with a real account
   `/v1/me/follows` answer 401.
 - Each use of the cookie replaces it. So the browser that it was copied from may be logged out.
 
+### Telling it what someone does
+
+Read on 2026-12-28 in the website's scripts, without a login. The plugin likes and follows in the same way, but
+that **wasn't tried with a real account yet**.
+
+- **Creators:** `PUT /v1/me/follows/NAME` with `source`, `source_id` and `position`, and `DELETE` without a body.
+- **Niches:** `POST` and `DELETE /v2/niches/ID/subscription`, both without a body.
+- **Likes:** `PUT /v2/gifs/ID/like` with the same fields as for creators and `context`, and `DELETE` with `context`.
+- No video says whether someone likes it. `/v2/likes` seems to be a list of the IDs of all liked ones. The plugin
+  keeps it for 10 minutes.
+- It isn't known what happens if one of these is sent twice. So the plugin first looks whether it is like that
+  already.
+- **Views:** `POST /v2/metrics/gifs` when a video starts, and `/v2/metrics/gif-playback` when it stops. They
+  don't have the token, only the name of the account in the body. The plugin sends neither, because it isn't known
+  whether they change anything for the account.
+
 ## Lewdex
 
 Someone's own server, so nothing here can block us. Its `docs/api.md` describes the API that the plugin

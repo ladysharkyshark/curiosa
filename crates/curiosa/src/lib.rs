@@ -33,8 +33,8 @@ use std::time::{Duration, SystemTime};
 
 use curiosa_core::types::{CommentPage, Creator, HomeSection, Link, Niche, Video, VideoPage};
 use curiosa_core::{
-    CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, Look, Search, SiteCreator, SiteNiche,
-    SiteVideo, What, l10n,
+    Answer, CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, LibraryError, Look, Search,
+    SiteCreator, SiteNiche, SiteVideo, What, l10n,
 };
 use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
@@ -806,24 +806,13 @@ impl App {
                 return picture.map_or_else(Task::none, |(site, url)| self.avatar(&site, url));
             }
             Message::FollowNiche(niche, follow) => {
-                let library = self.core.library();
-                watch::log_problem(if follow {
-                    library.follow_niche(&niche)
-                } else {
-                    library.unfollow_niche(&niche.site, &niche.item.id)
-                });
+                let answer = self.core.follow_niche(&niche, follow);
+                let told = tell(answer, niche.site);
                 self.refresh();
+                return told;
             }
             Message::Subscribe(creator, follow) => {
-                let told = match self.core.subscribe(&creator, follow) {
-                    Ok(answer) => Task::perform(answer, move |result| {
-                        Message::ToldSubscription(creator.site.clone(), result.map_err(Arc::new))
-                    }),
-                    Err(error) => {
-                        log::warn!("{error}");
-                        Task::none()
-                    }
-                };
+                let told = tell(self.core.subscribe(&creator, follow), creator.site);
                 self.refresh();
                 // Only what appears after the first check is new.
                 let check = if follow { self.check(CHECK) } else { Task::none() };
@@ -1484,4 +1473,17 @@ fn incognito_banner<'a>() -> Element<'a> {
             container::background(primary.color).color(primary.text)
         })
         .into()
+}
+
+/// Tells a site whom someone follows, if that is wanted. The library has it already.
+fn tell(answer: Result<Answer<'static, ()>, LibraryError>, site: String) -> Task<Message> {
+    match answer {
+        Ok(answer) => Task::perform(answer, move |result| {
+            Message::ToldSubscription(site.clone(), result.map_err(Arc::new))
+        }),
+        Err(error) => {
+            log::warn!("{error}");
+            Task::none()
+        }
+    }
 }

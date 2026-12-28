@@ -62,7 +62,7 @@ creators = { $count ->
     [one] 1 creator
    *[other] { $count } creators
 }
-subscriptions-are-local = Kept on this computer. The sites don't know about them.
+subscriptions-are-local = Kept on this computer. A site only knows about them if you turn that on in its settings.
 
 ## Playlists
 

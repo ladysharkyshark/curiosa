@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::types::{Error, Features, FollowTarget, Video};
-use crate::{Answer, Core, LibraryError, SiteCreator, SiteVideo};
+use crate::{Answer, Core, LibraryError, SiteCreator, SiteNiche, SiteVideo};
 
 /// Between two messages about a video that plays. The core gets the position more often.
 const PAUSE: Duration = Duration::from_secs(15);
@@ -216,21 +216,45 @@ impl Core {
         } else {
             self.library().unsubscribe(&site, &id)?;
         }
+        Ok(self.tell(site, FollowTarget::Creator(id), subscribed))
+    }
+
+    /// The same for a niche. Fails while incognito if it isn't followed yet.
+    pub fn follow_niche(
+        &self,
+        niche: &SiteNiche,
+        followed: bool,
+    ) -> Result<Answer<'static, ()>, LibraryError> {
+        let (site, id) = (niche.site.clone(), niche.item.id.clone());
+        if followed {
+            self.library().follow_niche(niche)?;
+        } else {
+            self.library().unfollow_niche(&site, &id)?;
+        }
+        Ok(self.tell(site, FollowTarget::Niche(id), followed))
+    }
+
+    /// Tells the site whom or what someone follows, if they want that.
+    fn tell(&self, site: String, target: FollowTarget, follows: bool) -> Answer<'static, ()> {
         if !self.sends_subscriptions(&site) {
-            return Ok(Box::pin(async { Ok(()) }));
+            return Box::pin(async { Ok(()) });
         }
         let core = self.clone();
-        Ok(Box::pin(async move {
+        Box::pin(async move {
             let _turn = core.0.sends.turn.lock().await;
+            let now = match &target {
+                FollowTarget::Creator(id) => core.library().is_subscribed(&site, id),
+                FollowTarget::Niche(id) => core.library().follows_niche(&site, id),
+            };
             // They changed their mind while this was waiting, and that has a message of its own.
-            if core.library().is_subscribed(&site, &id).is_ok_and(|now| now != subscribed) {
+            if now.is_ok_and(|now| now != follows) {
                 return Ok(());
             }
             let answer = core.call_logged_in(&site, |site| async move {
-                site.set_subscribed(FollowTarget::Creator(id), subscribed).await
+                site.set_subscribed(target, follows).await
             });
             answer.await
-        }))
+        })
     }
 }
 

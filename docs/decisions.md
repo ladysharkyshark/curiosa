@@ -19,7 +19,7 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 
 - Curiosa tells sites what someone watches and likes, and whom they follow, so that the sites can recommend
   better videos (2026-12-28). That includes shorts. Dislikes can wait. It never comments.
-- Lewdex, PornHub and xHamster have that. RedGIFs should get it too, once it has a login.
+- Lewdex, PornHub and xHamster have that. RedGIFs has it for likes, creators and niches, but not for views.
 - Someone's own server has to use HTTPS.
 - Someone logs in with their normal browser, and Curiosa copies the cookies. It never sees a password.
   Android doesn't allow that, so there the site opens in Android's own WebView, inside Curiosa.

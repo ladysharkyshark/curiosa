@@ -34,7 +34,7 @@ play-preview = Play a preview
 ## What someone keeps
 
 new-videos-appear = New videos of the creators that you follow appear here.
-subscriptions-on-phone = Kept on this phone. The sites don't know about them.
+subscriptions-on-phone = Kept on this phone. A site only knows about them if you turn that on in its settings.
 downloads-on-phone = Kept inside the app on this phone, where other apps don't find them. Uninstalling Curiosa deletes them.
 delete-download-question = Delete this download? Its file is deleted too.
 save-copy = Save a copy
