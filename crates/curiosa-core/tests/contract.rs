@@ -110,6 +110,7 @@ enum List {
     Favourites,
     NewVideos,
     WatchHistory,
+    AiVideos,
 }
 
 struct Site {
@@ -147,6 +148,7 @@ impl Site {
             (List::Favourites, Features::FAVOURITES),
             (List::NewVideos, Features::NEW_VIDEOS),
             (List::WatchHistory, Features::WATCH_HISTORY),
+            (List::AiVideos, Features::AI_VIDEOS),
         ];
         lists.into_iter().filter(|(_, feature)| self.has(*feature)).map(|(list, _)| list)
     }
@@ -160,6 +162,7 @@ impl Site {
             List::Favourites => self.with_login("1").favourites(cursor).await,
             List::NewVideos => self.with_login("1").new_videos(cursor).await,
             List::WatchHistory => self.with_login("1").watch_history(cursor).await,
+            List::AiVideos => self.plugin.ai_videos(cursor).await,
         }
     }
 
@@ -209,6 +212,7 @@ impl Site {
                 List::Home(_) => "home",
                 List::Search => "search",
                 List::Creator => "creator_videos",
+                List::AiVideos => "ai_videos",
                 // Below, with the rest of the account.
                 List::OwnHome | List::Favourites | List::NewVideos | List::WatchHistory => continue,
             };
@@ -363,6 +367,9 @@ async fn lists_videos() {
         for list in site.lists() {
             let first = site.list(list, None).await.unwrap();
             check_page(&first);
+            if let List::AiVideos = list {
+                assert!(first.items.iter().all(|item| item.ai));
+            }
             let asked = site.requests();
             if let Some(cursor) = first.next {
                 let second = site.list(list, Some(cursor.clone())).await.unwrap();

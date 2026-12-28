@@ -19,7 +19,7 @@ fn video(id: &str) -> SiteVideo {
 }
 
 fn creator(id: &str) -> CreatorItem {
-    CreatorItem { id: id.into(), name: format!("Creator {id}"), avatar: None }
+    CreatorItem { id: id.into(), name: format!("Creator {id}"), avatar: None, ai: false }
 }
 
 fn site_creator(id: &str) -> SiteCreator {
@@ -518,4 +518,158 @@ fn answers_have_a_limit() {
     let permit = library.permit(&asked(0).question).unwrap().unwrap();
     library.keep(&asked(0), &"new", permit).unwrap();
     assert_eq!(count(&library, "answers"), 1);
+}
+
+fn ai(id: &str) -> VideoItem {
+    VideoItem { ai: true, ..item(id) }
+}
+
+fn show_ai(library: &Library) {
+    library.change_settings(|settings| settings.hide_ai = false).unwrap();
+}
+
+#[test]
+fn what_someone_marks_counts_more_than_the_site() {
+    let (library, _) = library();
+    library.found_ai("a", [&ai("1"), &item("2")]).unwrap();
+    // Lists don't always say it, and other sites have the same IDs.
+    assert!(library.is_ai(&video("1")) && !library.is_ai(&video("2")));
+    assert!(!library.is_ai(&SiteVideo { site: "b".into(), ..video("1") }));
+    library.mark_ai(&video("1"), false).unwrap();
+    library.mark_ai(&video("2"), true).unwrap();
+    assert!(!library.is_ai(&SiteVideo { site: "a".into(), item: ai("1") }));
+    assert!(library.is_ai(&video("2")) && library.hides(&video("2")));
+    show_ai(&library);
+    assert!(library.is_ai(&video("2")) && !library.hides(&video("2")));
+
+    library.clear_ai_marks().unwrap();
+    assert!(library.is_ai(&video("1")) && !library.is_ai(&video("2")));
+    // It says what someone looked at.
+    library.clear_history().unwrap();
+    assert_eq!(count(&library, "ai_marks"), 0);
+}
+
+#[test]
+fn everything_of_a_creator_can_be_ai() {
+    let (library, _) = library();
+    let by = |id: &str, who: CreatorItem| {
+        let item = VideoItem { creator: Some(who), ..item(id) };
+        SiteVideo { site: "a".into(), item }
+    };
+    let robot = CreatorItem { ai: true, ..creator("r") };
+    library.found_ai("a", [&by("1", robot).item, &VideoItem { ..ai("2") }]).unwrap();
+    assert!(library.is_ai(&by("3", creator("r"))));
+    // A video says nothing about who uploaded it.
+    library.found_ai("a", [&VideoItem { ai: true, ..by("4", creator("c")).item }]).unwrap();
+    assert!(!library.is_ai_creator("a", &creator("c")));
+
+    library.mark_ai(&video("3"), false).unwrap();
+    assert!(!library.is_ai(&by("3", creator("r"))));
+    library.mark_ai_creator(&site_creator("r"), false).unwrap();
+    assert!(!library.is_ai(&by("1", creator("r"))));
+    library.mark_ai_creator(&site_creator("c"), true).unwrap();
+    assert!(library.is_ai(&by("5", creator("c"))));
+}
+
+#[test]
+fn the_page_of_a_video_knows_best() {
+    let (library, _) = library();
+    library.found_ai("a", [&ai("1")]).unwrap();
+    library.found_ai_on_page("a", "1", &item("other id")).unwrap();
+    assert!(!library.is_ai(&video("1")));
+    library.found_ai_on_page("a", "1", &ai("other id")).unwrap();
+    assert!(library.is_ai(&video("1")));
+}
+
+#[test]
+fn incognito_learns_nothing_about_ai() {
+    let (library, _) = library();
+    library.set_incognito(true).unwrap();
+    assert_eq!(library.found_ai("a", [&ai("1")]).unwrap(), 0);
+    assert!(library.mark_ai(&video("2"), true).is_err());
+    assert_eq!(count(&library, "ai_marks"), 0);
+    // What the site says at the video still hides it.
+    assert!(library.hides(&SiteVideo { site: "a".into(), item: ai("1") }));
+}
+
+#[test]
+fn the_history_hides_ai() {
+    let (library, time) = library();
+    for id in ["1", "2", "3"] {
+        time.fetch_add(HOUR, Relaxed);
+        library.open_video(&video(id)).unwrap();
+        library.watched_to("a", id, seconds(100), Some(seconds(600))).unwrap();
+    }
+    library.mark_ai(&video("2"), true).unwrap();
+    assert_eq!(history(&library, ""), ["3", "1"]);
+    assert_eq!(history(&library, "video"), ["3", "1"]);
+    assert_eq!(library.unfinished(None).unwrap().rows.len(), 2);
+    assert_eq!(library.hidden_in(HidingList::History).unwrap(), 1);
+    // It is only hidden.
+    show_ai(&library);
+    assert_eq!(history(&library, ""), ["3", "2", "1"]);
+    assert_eq!(library.unfinished(None).unwrap().rows.len(), 3);
+    assert_eq!(library.hidden_in(HidingList::History).unwrap(), 0);
+}
+
+#[test]
+fn playlists_hide_ai() {
+    let (library, _) = library();
+    let list = PlaylistId::WATCH_LATER;
+    for id in ["1", "2", "3", "4"] {
+        let item = VideoItem { duration: Some(60), ..item(id) };
+        library.add_to_playlist(list, &SiteVideo { site: "a".into(), item }).unwrap();
+    }
+    library.mark_ai(&video("1"), true).unwrap();
+    library.mark_ai(&video("3"), true).unwrap();
+    assert_eq!(playlist(&library, list), ["2", "4"]);
+    let all = &library.playlists().unwrap()[0];
+    assert_eq!((all.videos, all.length), (2, seconds(120)));
+    assert_eq!(all.first.as_ref().unwrap().item.id, "2");
+    assert_eq!(library.hidden_in(HidingList::Playlist(list)).unwrap(), 2);
+    // The places are those of what is visible.
+    library.move_in_playlist(list, "a", "4", 0).unwrap();
+    assert_eq!(playlist(&library, list), ["4", "2"]);
+    library.move_in_playlist(list, "a", "4", 1).unwrap();
+    assert_eq!(playlist(&library, list), ["2", "4"]);
+    show_ai(&library);
+    assert_eq!(playlist(&library, list), ["1", "2", "3", "4"]);
+}
+
+#[test]
+fn subscriptions_hide_ai() {
+    let (library, _) = library();
+    for id in ["c", "r"] {
+        library.subscribe(&site_creator(id)).unwrap();
+        library.checked(&site_creator(id), &[]).unwrap();
+    }
+    library.found_ai("a", [&ai("2")]).unwrap();
+    // Only what can be seen is new.
+    let videos = |ids: [&str; 2]| ids.map(item);
+    assert_eq!(library.checked(&site_creator("c"), &videos(["2", "1"])).unwrap(), 1);
+    let new = |library: &Library| {
+        let all = library.subscriptions().unwrap();
+        all.iter().map(|creator| creator.new).collect::<Vec<_>>()
+    };
+    assert_eq!(new(&library), [1, 0]);
+    // The site doesn't say whose these are.
+    library.mark_ai_creator(&site_creator("r"), true).unwrap();
+    assert_eq!(library.checked(&site_creator("r"), &videos(["4", "3"])).unwrap(), 0);
+    assert_eq!(new(&library), [1, 0]);
+    assert_eq!(new_videos(&library, None), [("1".into(), true)]);
+    assert_eq!(library.hidden_in(HidingList::NewVideos).unwrap(), 3);
+    show_ai(&library);
+    assert_eq!((new(&library), new_videos(&library, None).len()), (vec![2, 2], 4));
+}
+
+#[test]
+fn marks_for_ai_can_be_exported() {
+    let (from, _) = library();
+    from.mark_ai(&video("1"), true).unwrap();
+    from.mark_ai_creator(&site_creator("c"), false).unwrap();
+    from.found_ai("a", [&ai("2")]).unwrap();
+    let (to, _) = library();
+    to.import(&from.export().unwrap()).unwrap();
+    assert!(to.is_ai(&video("1")) && !to.is_ai(&video("2")));
+    assert!(!to.is_ai_creator("a", &CreatorItem { ai: true, ..creator("c") }));
 }

@@ -17,5 +17,6 @@ pub fn item(id: &str) -> VideoItem {
         uploaded: None,
         creator: None,
         watched: None,
+        ai: false,
     }
 }

@@ -49,6 +49,8 @@ struct About {
     /// After it was loaded.
     details: Option<Creator>,
     subscribed: bool,
+    /// Whether they count as AI.
+    ai: bool,
 }
 
 impl List {
@@ -56,7 +58,7 @@ impl List {
     pub fn new(id: u64, what: What, site: Option<String>, core: &Core) -> (Self, Task<Message>) {
         let mut feed = core.feed(what.clone());
         if site.is_some() {
-            feed = Feed::new(what.clone(), site.clone());
+            feed = Feed::new(what.clone(), site.clone(), core.library().clone());
         }
         let mut list = Self {
             id,
@@ -75,9 +77,9 @@ impl List {
             let details = Task::perform(details, move |result| {
                 Message::About(id, result.map(Box::new).map_err(Arc::new))
             });
-            let item = CreatorItem { id: creator, name, avatar: None };
+            let item = CreatorItem { id: creator, name, avatar: None, ai: false };
             let creator = SiteCreator { site, item };
-            list.creator = Some(About { creator, details: None, subscribed: false });
+            list.creator = Some(About { creator, details: None, subscribed: false, ai: false });
             list.refresh(core.library());
             task = Task::batch([task, details]);
         }
@@ -94,6 +96,7 @@ impl List {
 
     /// Asks the library again, because other pages can change it.
     pub fn refresh(&mut self, library: &Library) {
+        self.feed.refresh();
         if *self.what() == RECOMMENDED {
             let unfinished = watch::log_problem(library.unfinished(None));
             let unfinished = unfinished.into_iter().flat_map(|page| page.rows);
@@ -101,10 +104,16 @@ impl List {
             self.unfinished =
                 unfinished.map(|watched| (Arc::new(watched.video), watched.progress)).collect();
         }
-        if let Some(About { creator, subscribed, .. }) = &mut self.creator {
+        if let Some(About { creator, subscribed, ai, .. }) = &mut self.creator {
+            *ai = library.is_ai_creator(&creator.site, &creator.item);
             let now = library.is_subscribed(&creator.site, &creator.item.id);
             *subscribed = watch::log_problem(now).unwrap_or(false);
         }
+    }
+
+    /// Shows the videos too that were made with AI.
+    pub fn show_ai(&mut self) {
+        self.feed.show_ai();
     }
 
     /// Loads the next page of every site that has one.
@@ -158,6 +167,7 @@ impl List {
     pub fn about(
         &mut self,
         result: Result<Box<Creator>, Arc<CallError>>,
+        library: &Library,
     ) -> Option<(String, String)> {
         let about = self.creator.as_mut()?;
         match result {
@@ -170,8 +180,10 @@ impl List {
             // If it matters, loading the videos fails too.
             Err(error) => log::info!("{}", words::error(&about.creator.site, &error)),
         }
-        let avatar = about.creator.item.avatar.clone()?;
-        Some((about.creator.site.clone(), avatar))
+        // The site can have said that they are AI.
+        self.refresh(library);
+        let SiteCreator { site, item } = &self.creator.as_ref()?.creator;
+        Some((site.clone(), item.avatar.clone()?))
     }
 
     /// The creator, and whether someone follows them.
@@ -209,7 +221,15 @@ impl List {
             })
         };
         let any = |test: fn(&FeedState) -> bool| self.feed.sites().any(|(_, state)| test(state));
-        let footer: Element<'_> = if self.feed.sites().next().is_none() {
+        let hidden = self.feed.hidden();
+        let note = words::hidden_ai(hidden).filter(|_| !self.feed.hides_creator()).map(|words| {
+            let show = filters::link("Show them", Message::ShowAi(self.id));
+            row![text(words).style(text::secondary), show].spacing(8).align_y(Center)
+        });
+        let footer: Element<'_> = if self.feed.hides_creator() {
+            let show = filters::link("Show them", Message::ShowAi(self.id));
+            look::notice(words::HIDDEN_AI_CREATOR, Some(show))
+        } else if self.feed.sites().next().is_none() {
             if core.sites().is_empty() {
                 text("There are no plugins, so there are no sites to show.").into()
             } else {
@@ -233,7 +253,7 @@ impl List {
                 .into()
         } else if !self.feed.videos().is_empty() {
             text("That's everything.").style(text::secondary).into()
-        } else if any(|state| matches!(state, FeedState::End)) {
+        } else if hidden == 0 && any(|state| matches!(state, FeedState::End)) {
             text("Nothing found.").into()
         } else {
             text("").into()
@@ -264,6 +284,7 @@ impl List {
         column![
             top,
             above,
+            note,
             card::grid(self.feed.videos(), width, names, pictures),
             below,
             container(footer).center_x(Fill).padding(20),
@@ -395,7 +416,10 @@ impl About {
         let refresh = look::action(Icon::Refresh, "Load again")
             .on_press_maybe(loaded.then_some(Message::Refresh));
         let subscribe = subscribe(&self.creator, self.subscribed, keeps);
-        let actions = row![subscribe, copy, refresh].spacing(14);
+        let words = if self.ai { "Not AI" } else { "Mark as AI" };
+        let mark = Message::MarkAiCreator(self.creator.clone(), !self.ai);
+        let mark = look::words_button(words).on_press_maybe(keeps.then_some(mark));
+        let actions = row![subscribe, copy, refresh, mark].spacing(14);
         let about = column![
             look::heading(&item.name, 38.0),
             text(facts).style(text::secondary),

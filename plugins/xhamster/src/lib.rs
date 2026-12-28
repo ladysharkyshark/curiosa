@@ -24,7 +24,7 @@ impl Plugin for XHamster {
         Info {
             id: "xhamster".into(),
             name: "xHamster".into(),
-            version: 2,
+            version: 3,
             site_hosts: vec!["xhamster.com".into()],
             // MP4 files redirect to the last one.
             media_hosts: ["*.xhcdn.com", "*.xhmediacdn.com", "*.ahcdn.com"].map(Into::into).into(),
@@ -44,7 +44,8 @@ impl Plugin for XHamster {
                 | Features::ACCOUNT
                 | Features::FAVOURITES
                 | Features::SUBSCRIPTIONS
-                | Features::WATCH_HISTORY,
+                | Features::WATCH_HISTORY
+                | Features::AI_VIDEOS,
             sorts: vec![
                 Sort::Relevance,
                 Sort::Newest,
@@ -129,6 +130,19 @@ impl Plugin for XHamster {
 
     async fn watch_history(cursor: Option<String>) -> Result<VideoPage> {
         account::watch_history(cursor).await
+    }
+
+    async fn ai_videos(cursor: Option<String>) -> Result<VideoPage> {
+        sections(cursor, |section, page| {
+            let page = if page == 1 { String::new() } else { format!("/{page}") };
+            format!("{SITE}{section}/categories/ai/newest{page}")
+        })
+        .await
+        // No list says so at its videos.
+        .map(|page| VideoPage {
+            items: page.items.into_iter().map(|item| VideoItem { ai: true, ..item }).collect(),
+            ..page
+        })
     }
 
     async fn video(id: String) -> Result<Video> {

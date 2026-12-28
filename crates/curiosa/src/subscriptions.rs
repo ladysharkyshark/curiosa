@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use curiosa_core::{Cursor, Library, SiteVideo, Subscription};
+use curiosa_core::{Cursor, HidingList, Library, SiteVideo, Subscription};
 use iced::widget::{button, column, container, row, sensor, space, text};
 use iced::{Center, Fill, padding};
 
@@ -27,6 +27,8 @@ pub struct Subscriptions {
     new: Vec<Arc<SiteVideo>>,
     seen: Vec<Arc<SiteVideo>>,
     next: Option<Cursor>,
+    /// How many videos are hidden, because they were made with AI.
+    hidden: u32,
 }
 
 impl Subscriptions {
@@ -37,6 +39,7 @@ impl Subscriptions {
         self.new.clear();
         self.seen.clear();
         self.next = None;
+        self.hidden = watch::log_problem(library.hidden_in(HidingList::NewVideos)).unwrap_or(0);
         self.load(library);
         while self.count() < count && self.next.is_some() {
             self.load(library);
@@ -99,7 +102,14 @@ impl Subscriptions {
                 .on_show(|_| crate::Message::Subscriptions(Message::More))
         });
         let new = (!self.new.is_empty()).then(|| grid(&self.new));
-        let videos = column![look::heading(title, 22.0), new, seen, grid(&self.seen), more];
+        let videos = column![
+            look::heading(title, 22.0),
+            look::hidden_ai(self.hidden),
+            new,
+            seen,
+            grid(&self.seen),
+            more
+        ];
         let videos = videos.spacing(14).width(videos_width);
 
         let title = match self.creators.len() {

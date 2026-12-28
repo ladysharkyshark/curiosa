@@ -84,6 +84,30 @@
    "after": ";</script>"
   },
   {
+   "url": "https://xhamster.com/categories/ai/newest/2",
+   "file": "ai-2.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/categories/ai/newest",
+   "file": "ai.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/gay/categories/ai/newest",
+   "file": "gay-ai.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
+   "url": "https://xhamster.com/shemale/categories/ai/newest",
+   "file": "trans-ai.json",
+   "before": "<script>window.initials=",
+   "after": ";</script>"
+  },
+  {
    "url": "https://xhamster.com/",
    "file": "search.json",
    "before": "<script>window.initials=",

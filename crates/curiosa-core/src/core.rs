@@ -128,7 +128,7 @@ impl Core {
                 && (!needs_login || self.is_logged_in(&info.id))
         });
         let ids: Vec<_> = sites.map(|site| site.info().id.clone()).collect();
-        Feed::new(what, ids)
+        Feed::new(what, ids, self.library().clone())
     }
 
     /// Gets a page for a [`Feed`].

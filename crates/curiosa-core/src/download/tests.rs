@@ -96,8 +96,12 @@ impl Site for Fake {
             for stream in &mut streams {
                 stream.url = format!("https://cdn.fake.test/{link}/{}", stream.url);
             }
-            let performer =
-                |name: &str| CreatorItem { id: name.into(), name: name.into(), avatar: None };
+            let performer = |name: &str| CreatorItem {
+                id: name.into(),
+                name: name.into(),
+                avatar: None,
+                ai: false,
+            };
             Ok(Video {
                 item: item(&id),
                 url: format!("https://fake.test/{id}"),

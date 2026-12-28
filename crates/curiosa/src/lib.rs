@@ -219,6 +219,10 @@ enum Message {
     /// Asks the sites again for the list that is visible.
     Refresh,
     Retry(u64, String),
+    /// Shows the videos too that a list hides because they were made with AI.
+    ShowAi(u64),
+    /// Says whether everything of a creator was made with AI.
+    MarkAiCreator(SiteCreator, bool),
     Shown(Arc<SiteVideo>),
     Hidden,
     /// The mouse is over a card with a preview.
@@ -658,6 +662,18 @@ impl App {
                     return list.retry(&site, &core);
                 }
             }
+            Message::ShowAi(id) => {
+                if let Some(list) = self.list_with(id) {
+                    list.show_ai();
+                }
+            }
+            Message::MarkAiCreator(creator, ai) => {
+                watch::log_problem(self.core.library().mark_ai_creator(&creator, ai));
+                self.refresh();
+                if let Some(Page::Watch(watch, _)) = self.pages.last_mut() {
+                    return watch.start(self.sound, &self.core);
+                }
+            }
             Message::Shown(card) => {
                 if let Some(Page::List(list)) = self.pages.last_mut() {
                     list.shown(&card);
@@ -670,8 +686,9 @@ impl App {
             }
             Message::Avatar(site, url) => return self.avatar(&site, url),
             Message::About(id, result) => {
+                let core = self.core.clone();
                 if let Some(list) = self.list_with(id) {
-                    let avatar = list.about(result);
+                    let avatar = list.about(result, core.library());
                     return avatar.map_or_else(Task::none, |(site, url)| self.avatar(&site, url));
                 }
             }
@@ -890,30 +907,35 @@ impl App {
 
     /// Shows what a check of a creator or site found.
     fn checked(&mut self, checked: &Checked) {
-        let Checked { site, what, result } = checked;
+        let Checked { site, what: looked_at, result } = checked;
         match result {
             Ok(0) => {}
             Ok(new) => {
-                let what = match what {
+                let what = match looked_at {
                     Look::WatchHistory => "more videos that were watched on the site",
+                    Look::AiVideos => "more videos that were made with AI",
                     Look::Creator(_) | Look::NewVideos => "new videos",
                 };
                 log::info!("{site}: {new} {what}");
-                self.read_library();
-                if let Some(Page::Subscriptions(page)) = self.pages.last_mut() {
-                    page.refresh(self.core.library());
+                match self.pages.last_mut() {
+                    // Its lists can have some of them.
+                    _ if *looked_at == Look::AiVideos => self.refresh(),
+                    Some(Page::Subscriptions(_)) => self.refresh(),
+                    _ => self.read_library(),
                 }
             }
             Err(error) => {
                 let site_name = self.core.site_name(site);
                 let why = words::error(&site_name, error);
-                let (what, name) = match what {
+                let (what, name) = match looked_at {
                     Look::Creator(creator) => ("a creator", &creator.item.name),
                     Look::NewVideos => ("the new videos", &site_name),
                     Look::WatchHistory => ("what was watched on the site", &site_name),
+                    Look::AiVideos => ("which videos were made with AI", &site_name),
                 };
                 log::info!("{site}: could not check {what}: {why}");
-                if matches!(self.pages.last(), Some(Page::Subscriptions(_))) {
+                let about_new = *looked_at != Look::AiVideos;
+                if about_new && matches!(self.pages.last(), Some(Page::Subscriptions(_))) {
                     self.notices = vec![format!("{name} couldn't be checked. {why}")];
                     self.show_breaks();
                 }

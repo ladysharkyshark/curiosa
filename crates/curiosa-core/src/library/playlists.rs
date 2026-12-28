@@ -43,12 +43,16 @@ pub struct PlaylistVideo {
 impl Library {
     /// All playlists. "Watch later" is the first, and then the oldest.
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
+        let ai = self.ai_filter();
         let state = self.lock();
-        let sql = "SELECT playlists.key, name, count(video), coalesce(sum(duration), 0)
-                   FROM playlists LEFT JOIN playlist_videos ON playlist = playlists.key
-                   LEFT JOIN videos ON videos.key = video
-                   GROUP BY playlists.key ORDER BY playlists.key";
-        let mut query = state.db.prepare_cached(sql)?;
+        let sql = format!(
+            "SELECT playlists.key, playlists.name, count(videos.key), coalesce(sum(duration), 0)
+             FROM playlists LEFT JOIN (playlist_videos JOIN videos ON videos.key = video
+                 LEFT JOIN creators ON creators.key = videos.creator)
+             ON playlist = playlists.key{ai}
+             GROUP BY playlists.key ORDER BY playlists.key"
+        );
+        let mut query = state.db.prepare_cached(&sql)?;
         let rows = query.query_map([], |row| {
             Ok(Playlist {
                 id: PlaylistId(row.get(0)?),
@@ -59,14 +63,13 @@ impl Library {
             })
         })?;
         let mut playlists = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        let sql = concat!(
-            "SELECT ",
-            video_columns!(),
-            " FROM playlist_videos JOIN videos ON videos.key = video
-              LEFT JOIN creators ON creators.key = videos.creator
-              WHERE playlist = ?1 ORDER BY position LIMIT 1"
+        let sql = format!(
+            "SELECT {} FROM playlist_videos JOIN videos ON videos.key = video
+             LEFT JOIN creators ON creators.key = videos.creator
+             WHERE playlist = ?1{ai} ORDER BY position LIMIT 1",
+            video_columns!()
         );
-        let mut first = state.db.prepare_cached(sql)?;
+        let mut first = state.db.prepare_cached(&sql)?;
         for playlist in &mut playlists {
             playlist.first =
                 first.query_row([playlist.id.0], |row| Ok(read_video(row)?.0)).optional()?;
@@ -110,14 +113,14 @@ impl Library {
         cursor: Option<Cursor>,
     ) -> Result<Page<PlaylistVideo>> {
         // Cursors count down, and positions up.
-        let sql = concat!(
-            "SELECT -position, 0, ",
+        let sql = format!(
+            "SELECT -position, 0, {} FROM playlist_videos JOIN videos ON videos.key = video
+             LEFT JOIN creators ON creators.key = videos.creator
+             WHERE playlist = ?4 AND position > -?1 AND ?2 >= 0{ai} ORDER BY position LIMIT ?3",
             video_columns!(),
-            " FROM playlist_videos JOIN videos ON videos.key = video
-              LEFT JOIN creators ON creators.key = videos.creator
-              WHERE playlist = ?4 AND position > -?1 AND ?2 >= 0 ORDER BY position LIMIT ?3"
+            ai = self.ai_filter()
         );
-        self.page(sql, cursor, &[&playlist.0], |row| {
+        self.page(&sql, cursor, &[&playlist.0], |row| {
             let (video, gone) = read_video(row)?;
             Ok(PlaylistVideo { video, gone })
         })
@@ -151,7 +154,7 @@ impl Library {
         })
     }
 
-    /// Moves a video, so that `index` others are before it.
+    /// Moves a video, so that `index` others are before it. Hidden ones don't count.
     pub fn move_in_playlist(
         &self,
         playlist: PlaylistId,
@@ -159,21 +162,28 @@ impl Library {
         id: &str,
         index: usize,
     ) -> Result<()> {
+        let sql = format!(
+            "SELECT video, 1{} FROM playlist_videos JOIN videos ON videos.key = video
+             LEFT JOIN creators ON creators.key = videos.creator
+             WHERE playlist = ?1 ORDER BY position",
+            self.ai_filter()
+        );
         self.write(|change, _| {
-            let sql = "SELECT video FROM playlist_videos WHERE playlist = ?1 ORDER BY position";
-            let mut query = change.prepare_cached(sql)?;
-            let videos = query.query_map([playlist.0], |row| row.get(0))?;
-            let mut videos = videos.collect::<rusqlite::Result<Vec<i64>>>()?;
+            let mut query = change.prepare_cached(&sql)?;
+            let videos = query.query_map([playlist.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let mut videos = videos.collect::<rusqlite::Result<Vec<(i64, bool)>>>()?;
             let video = find_video(change, site, id)?;
             // It can be gone, for example because it was removed in another window.
-            let Some(from) = videos.iter().position(|other| Some(*other) == video) else {
+            let Some(from) = videos.iter().position(|(other, _)| Some(*other) == video) else {
                 return Ok(());
             };
             let video = videos.remove(from);
-            videos.insert(index.min(videos.len()), video);
+            let visible = videos.iter().enumerate().filter(|(_, (_, visible))| *visible);
+            let to = visible.map(|(place, _)| place).nth(index).unwrap_or(videos.len());
+            videos.insert(to, video);
             let sql = "UPDATE playlist_videos SET position = ?3 WHERE playlist = ?1 AND video = ?2";
             let mut update = change.prepare_cached(sql)?;
-            for (position, video) in videos.into_iter().enumerate() {
+            for (position, (video, _)) in videos.into_iter().enumerate() {
                 update.execute([playlist.0, video, position as i64])?;
             }
             Ok(())

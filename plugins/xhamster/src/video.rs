@@ -69,6 +69,8 @@ pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
     let is = |label: &Value, kinds: &[&str]| kinds.iter().any(|kind| label[*kind] == true);
     let tags = labels.iter().filter(|label| is(label, &["isCategory", "isTag"]));
     let performers = labels.iter().filter(|label| is(label, &["isPornstar", "isCreator"]));
+    // The site's own category, and not a word that the uploader chose.
+    let ai = labels.iter().any(|label| label["slug"] == "ai" && label["isCategory"] == true);
     let related = &page["relatedVideosComponent"]["videoTabInitialData"]["videoListProps"];
     let author = &model["author"];
     Ok(Video {
@@ -83,6 +85,7 @@ pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
             uploaded: model["created"].as_u64(),
             creator: list::landing(&model["landing"])
                 .or_else(|| creator(&author["pageURL"], &author["name"], &Value::Null)),
+            ai,
             ..VideoItem::new(id, title)
         },
         url,
@@ -122,6 +125,19 @@ mod tests {
         assert!(streams.iter().any(|stream| stream.quality == Quality::Adaptive
             && stream.codec == Some(Codec::Av1)
             && stream.protocol == Protocol::Hls));
+    }
+
+    #[test]
+    fn knows_the_category_for_ai() {
+        let ai = |tag: Value| {
+            let page = json!({
+                "videoModel": { "title": "A" }, "videoTagsComponent": { "tags": [tag] },
+            });
+            video("1".into(), "u".into(), &page).unwrap().item.ai
+        };
+        assert!(ai(json!({ "name": "AI", "slug": "ai", "isCategory": true })));
+        assert!(!ai(json!({ "name": "AI", "slug": "ai", "isCategory": false, "isTag": true })));
+        assert!(!ai(json!({ "name": "Amateur", "slug": "amateur", "isCategory": true })));
     }
 
     #[test]

@@ -62,8 +62,9 @@ pub use download::DownloadChanges;
 pub use feed::{Feed, FeedState, PageRequest, What};
 pub use http::{Body, Browser, Cookie, Cookies, Engine, Fetch, Request, Response};
 pub use library::{
-    Cursor, Download, DownloadId, DownloadState, Imported, Library, LibraryError, Login, NewVideo,
-    Page, Playlist, PlaylistId, PlaylistVideo, Progress, Seen, Settings, Subscription, Watched,
+    Cursor, Download, DownloadId, DownloadState, HidingList, Imported, Library, LibraryError,
+    Login, NewVideo, Page, Playlist, PlaylistId, PlaylistVideo, Progress, Seen, Settings,
+    Subscription, Watched,
 };
 pub use masked::masked_url;
 pub use plugin::{CallError, LoadError, Plugin, Runtime};

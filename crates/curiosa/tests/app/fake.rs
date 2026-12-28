@@ -225,7 +225,14 @@ fn item(site: &str, words: &str, number: usize) -> VideoItem {
         views: Some(1234 * number as u64),
         rating: Some(90),
         uploaded: None,
-        creator: Some(CreatorItem { id: "somebody".into(), name: "Somebody".into(), avatar: None }),
+        creator: Some(CreatorItem {
+            id: "somebody".into(),
+            name: "Somebody".into(),
+            avatar: None,
+            ai: false,
+        }),
+        // The site says so at every second one of these.
+        ai: words == "robots" && number.is_multiple_of(2),
     }
 }
 
@@ -290,6 +297,7 @@ impl Site for Fake {
                 id: id.clone(),
                 name: if id == "someone" { "Someone" } else { "Somebody" }.into(),
                 avatar: Some(format!("https://{site}.test/7.png")),
+                ai: false,
             },
             url: format!("https://{site}.test/creator/{id}"),
             description: Some("What they say about themselves.".into()),
@@ -324,8 +332,12 @@ impl Site for Fake {
     }
 
     fn subscriptions(&self, _: Option<String>) -> Answer<'_, CreatorPage> {
-        let item =
-            |id: &str, name: &str| CreatorItem { id: id.into(), name: name.into(), avatar: None };
+        let item = |id: &str, name: &str| CreatorItem {
+            id: id.into(),
+            name: name.into(),
+            avatar: None,
+            ai: false,
+        };
         let items = vec![item("someone", "Someone"), item("somebody", "Somebody")];
         after(&self.info.id, Ok(CreatorPage { items, next: None, missing: vec![] }))
     }
@@ -376,7 +388,7 @@ impl Site for Fake {
             return after(site, Err(CallError::Site(Error::Request(error))));
         }
         let video = Video {
-            item: item(site, "details", number),
+            item: item(site, if id.starts_with("ai-") { "robots" } else { "details" }, number),
             url: format!("https://{site}.test/video/{id}"),
             description: Some("What the uploader wrote.".into()),
             favourite: self.info.features.contains(Features::SET_FAVOURITE).then_some(false),
@@ -384,6 +396,7 @@ impl Site for Fake {
                 id: "someone".into(),
                 name: "Someone".into(),
                 avatar: None,
+                ai: false,
             }],
             tags: (0..30).map(|number| format!("tag {number}")).collect(),
             related: (100..108).map(|number| item(site, "related", number)).collect(),

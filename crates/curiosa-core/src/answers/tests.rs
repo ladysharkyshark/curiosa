@@ -73,7 +73,7 @@ impl Site for Counting {
 
     fn creator(&self, id: String) -> Answer<'_, Creator> {
         self.asked.fetch_add(1, Relaxed);
-        let item = CreatorItem { id, name: "Name".into(), avatar: None };
+        let item = CreatorItem { id, name: "Name".into(), avatar: None, ai: false };
         let url = String::new();
         let creator = Creator { item, url, description: None, videos: None, subscribers: None };
         Box::pin(async { Ok(creator) })

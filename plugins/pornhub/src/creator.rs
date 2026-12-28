@@ -1,7 +1,7 @@
 use curiosa_plugin::*;
 use scraper::Html;
 
-use crate::list::{all, count, creator_id, first, ids, text};
+use crate::list::{all, count, creator_id, first, has_ai_icon, ids, text};
 use crate::{SITE, page};
 
 /// Where someone's videos are, newest first, and the list on that page.
@@ -31,6 +31,13 @@ pub async fn creator(id: String) -> Result<Creator> {
     read(id, url.clone(), &page(&url).await?)
 }
 
+/// Whose list of videos this is, if the site says that they were generated using AI.
+pub fn marked_as_ai(page: &Html, id: String) -> Option<CreatorItem> {
+    let page = page.root_element();
+    let name = first(page, "h1").filter(|_| has_ai_icon(page, "h1")).and_then(text)?;
+    Some(CreatorItem { id, name, avatar: None, ai: true })
+}
+
 fn read(id: String, url: String, page: &str) -> Result<Creator> {
     let page = Html::parse_document(page);
     let page = page.root_element();
@@ -52,6 +59,7 @@ fn read(id: String, url: String, page: &str) -> Result<Creator> {
             id,
             name,
             avatar: first(page, "#getAvatar").and_then(|image| image.attr("src")).map(Into::into),
+            ai: has_ai_icon(page, "h1"),
         },
         url,
         // The site escapes these twice.
@@ -84,6 +92,17 @@ mod tests {
         assert_eq!(creator.item.name, "Sample Channel 1");
         assert_eq!(creator.description.as_deref(), Some("Don't miss this sample description."));
         assert_eq!((creator.videos, creator.subscribers), (Some(552), Some(751_585)));
+    }
+
+    #[test]
+    fn knows_creators_made_with_ai() {
+        let page = include_str!("../tests/channel.html");
+        let icon = r#"<h1><i class="ph-icon-ai tooltipTrig"></i>"#;
+        for (page, ai) in [(page.to_owned(), false), (page.replace("<h1>", icon), true)] {
+            assert_eq!(read("channels/a".into(), "u".into(), &page).unwrap().item.ai, ai);
+            let marked = marked_as_ai(&Html::parse_document(&page), "channels/a".into());
+            assert_eq!(marked.map(|who| who.name), ai.then(|| "Sample Channel 1".into()));
+        }
     }
 
     #[test]

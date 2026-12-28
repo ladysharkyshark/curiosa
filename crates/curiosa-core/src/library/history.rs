@@ -4,7 +4,7 @@ use std::time::Duration;
 use rusqlite::{OptionalExtension, ToSql, params};
 
 use super::{
-    Cursor, Library, Page, Question, Result, answers, duration, find_video, millis, put_video,
+    Cursor, Library, Page, Question, Result, ai, answers, duration, find_video, millis, put_video,
     read_video, timestamp, video_columns,
 };
 use crate::SiteVideo;
@@ -168,9 +168,10 @@ impl Library {
         let sql = format!(
             "SELECT at, video, position, state, {} FROM history
              JOIN videos ON videos.key = video LEFT JOIN creators ON creators.key = videos.creator
-             WHERE (at, video) < (?1, ?2) AND {filter}
+             WHERE (at, video) < (?1, ?2) AND {filter}{ai}
              ORDER BY at DESC, video DESC LIMIT ?3",
-            video_columns!()
+            video_columns!(),
+            ai = self.ai_filter()
         );
         self.page(&sql, cursor, parameters, |row| {
             let (video, gone) = read_video(row)?;
@@ -189,10 +190,11 @@ impl Library {
         })
     }
 
-    /// Deletes the whole history, and all answers of sites that were kept.
+    /// Deletes the whole history, and everything that was kept from the answers of sites.
     pub fn clear_history(&self) -> Result<()> {
         self.delete(|change| {
             change.execute_batch("DELETE FROM history")?;
+            ai::forget_found(change)?;
             answers::forget_answers(change, None)
         })
     }

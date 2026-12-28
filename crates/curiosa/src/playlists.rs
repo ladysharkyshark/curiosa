@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use curiosa_core::{Cursor, Library, Playlist, PlaylistId, PlaylistVideo, SiteVideo};
+use curiosa_core::{Cursor, HidingList, Library, Playlist, PlaylistId, PlaylistVideo, SiteVideo};
 use iced::widget::{button, column, container, mouse_area, row, sensor, space, text, text_input};
 use iced::{Center, Fill, Theme, mouse, padding};
 
@@ -48,6 +48,8 @@ pub struct Playlists {
     chosen: PlaylistId,
     rows: Vec<(Arc<SiteVideo>, bool)>,
     next: Option<Cursor>,
+    /// How many videos are hidden, because they were made with AI.
+    hidden: u32,
     /// Where the video that is dragged was, and where it is now.
     dragged: Option<(usize, usize)>,
     naming: Option<(Naming, String)>,
@@ -63,6 +65,7 @@ impl Playlists {
             chosen: PlaylistId::WATCH_LATER,
             rows: vec![],
             next: None,
+            hidden: 0,
             dragged: None,
             naming: None,
             asking: false,
@@ -83,6 +86,8 @@ impl Playlists {
         let count = self.rows.len();
         self.rows.clear();
         self.next = None;
+        self.hidden =
+            watch::log_problem(library.hidden_in(HidingList::Playlist(self.chosen))).unwrap_or(0);
         self.load(library);
         while self.rows.len() < count && self.next.is_some() {
             self.load(library);
@@ -349,11 +354,13 @@ impl Playlists {
                 .on_show(move |_| message(Message::More))
         });
         let help = match self.rows.len() {
+            0 if self.hidden > 0 => "",
             0 => "This playlist is empty. The page of every video has a button to add it.",
             1 => "",
             _ => "Drag a video by its dots to move it.",
         };
         column![actions.spacing(14).align_y(Center), asking]
+            .push(look::hidden_ai(self.hidden))
             .push(column(rows))
             .push(more)
             .push(text(help).style(text::secondary))
@@ -389,6 +396,7 @@ mod tests {
                 rating: None,
                 uploaded: None,
                 creator: None,
+                ai: false,
             };
             let video = SiteVideo { site: "site".into(), item };
             library.add_to_playlist(PlaylistId::WATCH_LATER, &video).unwrap();

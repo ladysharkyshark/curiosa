@@ -32,11 +32,12 @@ pub fn plain(html: &str) -> String {
 /// When a search finds nothing, the site shows unrelated videos. Nothing on the page tells them from
 /// results, so we show them too. `correction` and `matchedType` look like they do, but don't.
 pub fn page(page: &Value) -> Result<(Vec<VideoItem>, bool)> {
-    // A search, the front page or a channel, a creator, and a user.
+    // A search, the front page or a channel, a creator, a category, and a user.
     let lists = [
         &page["searchResult"],
         &page["layoutPage"]["videoListProps"],
         &page["trendingVideoSectionComponent"]["videoListProps"],
+        &page["pagesCategoryComponent"]["trendingVideoListProps"],
         &page["videoListComponent"],
     ];
     let list = lists.into_iter().map(|list| &list["videoThumbProps"]).find(|list| list.is_array());
@@ -47,7 +48,11 @@ pub fn page(page: &Value) -> Result<(Vec<VideoItem>, bool)> {
     let items = videos(list)?;
 
     let search = &page["pagination"];
-    let pages = [&page["layoutPage"]["paginationProps"], &page["paginationComponent"]];
+    let pages = [
+        &page["layoutPage"]["paginationProps"],
+        &page["pagesCategoryComponent"]["paginationProps"],
+        &page["paginationComponent"],
+    ];
     let more = search["active"].as_u64() < search["maxPages"].as_u64()
         || pages
             .iter()
@@ -110,7 +115,12 @@ pub fn landing(landing: &Value) -> Option<CreatorItem> {
 }
 
 pub fn creator(url: &Value, name: &Value, avatar: &Value) -> Option<CreatorItem> {
-    Some(CreatorItem { id: creator_id(url.as_str()?)?, name: text(name)?, avatar: text(avatar) })
+    Some(CreatorItem {
+        id: creator_id(url.as_str()?)?,
+        name: text(name)?,
+        avatar: text(avatar),
+        ai: false,
+    })
 }
 
 /// The start of a path, such as `creators/name` or `gay/channels/name`. Users have the address
@@ -185,6 +195,17 @@ mod tests {
         assert_eq!(first.creator.as_ref().unwrap().id, "creators/sample-creator-1");
         assert_eq!(items[1].creator.as_ref().unwrap().id, "users/sample-user-1");
         assert_eq!(items[2].creator, None);
+    }
+
+    #[test]
+    fn reads_a_category() {
+        let results = serde_json::from_str(include_str!("../tests/ai.json")).unwrap();
+        let (items, more) = page(&results).unwrap();
+        assert!(more);
+        // Not the galleries that are on the same page.
+        assert_eq!(items.len(), 2);
+        let results = serde_json::from_str(include_str!("../tests/ai-2.json")).unwrap();
+        assert!(!page(&results).unwrap().1);
     }
 
     #[test]

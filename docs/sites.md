@@ -23,6 +23,7 @@ These tools keep to that, and print nothing private:
 |---|---|
 | `--example check` | Every function of the plugins |
 | `--example login` | Everything that needs a login. The pause and the number of loads can be set |
+| `--example ai` | The daily look at the lists of AI videos, and what a search hides then |
 | `--example outline` | How a page is built, for writing plugins. Only tags, classes and keys |
 | `--example download` | One download from each site |
 | `crates/curiosa/live-test.sh` | The whole app |
@@ -96,8 +97,14 @@ a browser. Requests without a login start without any.
   On 2026-12-27, without a login:
   - On a video's page, `.categoriesWrapper` links to the category `Ai`. Only one such page was opened.
   - Its number is 2421, but `/video?c=2421` redirects to a search. No list of the category was found.
-  - In lists, `i.ph-icon-ai` in `.usernameWrapper` says that the uploader was generated using AI. Of 31
-    results for "ai generated", 18 had it, and 7 had neither it nor AI in the title or the uploader's name.
+    The address `/video/search?search=ai` of that link is also used by tags and suggestions, so only the
+    link in `.categoriesWrapper` counts.
+  - `i.ph-icon-ai` says that an uploader was generated using AI. In lists, it is in `.usernameWrapper`,
+    beside `.usernameWrap`. On a video's page, it is in `.userRow`. On a channel's page, it is only in the
+    `h1`, and the cards there don't even name the channel. All uploaders with it were channels. The pages of
+    models weren't looked at.
+  - Of 31 results for "ai generated", 18 had the icon in one look and 24 in another. In the first, 7 had
+    neither it nor AI in the title or the uploader's name.
   - Titles can have the name Ai, which is a common one, so that word alone proves nothing.
 - With all of that, one slow run on the real site with a login on 2026-12-27 was not refused: the list of
   new videos, the page of a creator and a video. It was too short to say what happens with more requests.
@@ -124,6 +131,11 @@ a browser. Requests without a login start without any.
 - AI videos have the category `AI` (`/categories/ai`). On 2026-12-27, without a login, both AI videos that
   were opened had it in `videoTagsComponent.tags`, with the slug `ai` and `isCategory`. Both also had the
   label `[data-role="ai-notice"]`. `aiNoticeComponent` in the JSON was empty, so don't use it.
+- `/categories/ai/newest` has the newest ones first, and more at `/categories/ai/newest/2`. So do the same
+  addresses below `/gay` and `/shemale`. The list is in `pagesCategoryComponent.trendingVideoListProps`,
+  and the number of pages in `pagesCategoryComponent.paginationProps`. A page has about 47. On 2026-12-28,
+  two pages of the straight section went back 18 hours, and one page of each other section 5 days or more.
+  The app reads them once a day, until 9 of 10 on a page are known.
 - Nothing in its lists says that a video is AI. Of 45 videos in the category, 21 had no AI in the title or
   the uploader's name.
 - When a search finds nothing, it shows unrelated videos and doesn't say so.

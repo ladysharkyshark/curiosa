@@ -307,6 +307,12 @@ pub fn notice<'a>(words: &str, button: Option<Button<'a>>) -> Element<'a> {
     container(content).padding([4, 16]).width(Fill).style(panel).into()
 }
 
+/// Says how many videos a list of the library hides, if any.
+pub fn hidden_ai<'a>(count: u32) -> Option<Element<'a>> {
+    let words = crate::words::hidden_ai(count as usize)?;
+    Some(text(words).style(text::secondary).into())
+}
+
 /// A button that is only words.
 pub fn words_button<'a>(words: impl text::IntoFragment<'a>) -> Button<'a> {
     button(container(text(words)).center_y(Fill)).height(HEIGHT).padding(0).style(plain)

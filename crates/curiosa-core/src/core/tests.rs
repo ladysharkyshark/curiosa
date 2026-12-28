@@ -22,7 +22,7 @@ struct Fake {
 }
 
 fn creator() -> SiteCreator {
-    let item = CreatorItem { id: "c".into(), name: "C".into(), avatar: None };
+    let item = CreatorItem { id: "c".into(), name: "C".into(), avatar: None, ai: false };
     SiteCreator { site: "fake".into(), item }
 }
 
@@ -82,6 +82,21 @@ impl Site for Fake {
                 return Err(CallError::TimedOut);
             }
             Ok(VideoPage { items: self.videos.lock().unwrap().clone(), next: None })
+        })
+    }
+
+    /// Three videos on a page, and an end that is far away.
+    fn ai_videos(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {
+        Box::pin(async move {
+            let number: usize = cursor.map_or(0, |cursor| cursor.parse().unwrap());
+            self.asked.lock().unwrap().push((format!("ai {number}"), Instant::now()));
+            if let Some(error) = &*self.error.lock().unwrap() {
+                return Err(error.clone().into());
+            }
+            let all = self.videos.lock().unwrap();
+            let items = all.iter().skip(3 * number).take(3);
+            let items = items.map(|item| VideoItem { ai: true, ..item.clone() }).collect();
+            Ok(VideoPage { items, next: Some((number + 1).to_string()) })
         })
     }
 
@@ -341,6 +356,62 @@ async fn marks_what_someone_watched_on_the_site() {
     core.library().log_out("fake").unwrap();
     assert!(!has("5"));
     assert!(check(&core, Duration::ZERO).await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn reads_which_videos_are_ai_once_a_day() {
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    let features = fake_info().features | Features::AI_VIDEOS;
+    let (core, site) = core_with(Info { features, ..fake_info() });
+    let videos = |ids: std::ops::Range<u32>| ids.rev().map(|id| item(&id.to_string())).collect();
+    let is_ai = |id: &str| core.library().is_ai(&SiteVideo { site: "fake".into(), item: item(id) });
+    // Nobody has to follow anyone or log in. The first time, it goes far back, but not to the end.
+    *site.videos.lock().unwrap() = videos(0..60);
+    let checked = check(&core, HOUR).await;
+    assert!(matches!(checked[..], [Checked { what: Look::AiVideos, result: Ok(30), .. }]));
+    assert_eq!(site.asked().len(), 10);
+    assert!(is_ai("59") && is_ai("30") && !is_ai("29"));
+
+    // Later only as far as it is new, and not more often than once a day.
+    *site.videos.lock().unwrap() = videos(0..64);
+    core.library().wait(23 * HOUR);
+    assert!(check(&core, Duration::ZERO).await.is_empty());
+    core.library().wait(HOUR);
+    assert!(matches!(check(&core, HOUR).await[..], [Checked { result: Ok(4), .. }]));
+    assert_eq!(site.asked(), ["ai 0", "ai 1", "ai 2"]);
+
+    // A refusal ends it, and starts a break.
+    *site.error.lock().unwrap() = Some(Error::Request(RequestError::Status(403)));
+    core.library().wait(24 * HOUR);
+    assert_eq!(check(&core, HOUR).await.len(), 1);
+    assert!(check(&core, HOUR).await.is_empty());
+    assert_eq!(site.asked().len(), 1);
+    // Without the setting, there is no reason to ask.
+    *site.error.lock().unwrap() = None;
+    core.library().wait(48 * HOUR);
+    core.library().change_settings(|settings| settings.hide_ai = false).unwrap();
+    assert!(check(&core, HOUR).await.is_empty());
+}
+
+#[tokio::test]
+async fn remembers_what_a_page_says_about_ai() {
+    let (core, site) = core();
+    *site.videos.lock().unwrap() = vec![VideoItem { ai: true, ..item("1") }, item("2")];
+    let what = What::Creator { site: "fake".into(), id: "a".into(), name: "A".into() };
+    for from_library in [false, true] {
+        let mut feed = core.feed(what.clone());
+        for request in feed.more() {
+            let page = core.page(&what, request).await.map_err(Arc::new);
+            feed.loaded("fake", page, true);
+        }
+        assert_eq!(site.asked().is_empty(), from_library);
+        assert_eq!((feed.videos().len(), feed.hidden()), (1, 1));
+    }
+    // Another list that says nothing about it.
+    assert!(core.library().is_ai(&SiteVideo { site: "fake".into(), item: item("1") }));
+    // Its page does, and there it isn't marked.
+    core.video("fake", "1".into()).await.unwrap();
+    assert!(!core.library().is_ai(&SiteVideo { site: "fake".into(), item: item("1") }));
 }
 
 #[tokio::test(start_paused = true)]

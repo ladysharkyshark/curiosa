@@ -138,6 +138,9 @@ pub fn video(
             tags.push(tag);
         }
     }
+    // The site's own category. The tags below it are words that the uploader chose.
+    let categories = all(root, ".categoriesWrapper a.item:not(.isTag)");
+    let ai = categories.into_iter().filter_map(list::text).any(|name| name == "Ai");
     let performers = all(root, ".pornstarsWrapper a.pstar-list-btn");
     Ok(Video {
         item: VideoItem {
@@ -146,7 +149,10 @@ pub fn video(
             height,
             views: views(&exact),
             uploaded: exact["uploadDate"].as_str().and_then(date),
-            creator: uploader.and_then(|link| creator(link, first(root, ".userAvatar img"))),
+            creator: uploader
+                .and_then(|link| creator(link, first(root, ".userAvatar img")))
+                .map(|who| CreatorItem { ai: list::has_ai_icon(root, ".userRow"), ..who }),
+            ai,
             ..VideoItem::new(id, title)
         },
         url,
@@ -206,6 +212,24 @@ mod tests {
                 (Protocol::File, Quality::Height(1080)),
             ]
         );
+    }
+
+    #[test]
+    fn knows_what_was_made_with_ai() {
+        let settings = settings(PAGE).unwrap();
+        let read = |page: &str| {
+            let item = video("1".into(), "u".into(), page, &settings, "", 0).unwrap().item;
+            (item.ai, item.creator.unwrap().ai)
+        };
+        assert_eq!(read(PAGE), (false, false));
+        let ai = |class| format!(r#"<a class="{class}" href="/video/search?search=ai">Ai</a>"#);
+        let category = PAGE.replace("<p>Categories&nbsp;</p>", &ai("item"));
+        assert_eq!(read(&category), (true, false));
+        // Someone else's word for it.
+        assert_eq!(read(&PAGE.replace("<p>Tags</p>", &ai("item isTag"))), (false, false));
+        let icon = r#"class="bolded">Sample Name 1</a><i class="ph-icon-ai tooltipTrig"></i>"#;
+        let creator = PAGE.replace(r#"class="bolded">Sample Name 1</a>"#, icon);
+        assert_eq!(read(&creator), (false, true));
     }
 
     #[test]

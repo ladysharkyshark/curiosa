@@ -172,7 +172,8 @@ impl Plugin for Test {
     }
 
     async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
-        let creator = |id: &str| CreatorItem { id: id.into(), name: id.into(), avatar: None };
+        let creator =
+            |id: &str| CreatorItem { id: id.into(), name: id.into(), avatar: None, ai: false };
         Ok(match cursor.as_deref() {
             None => CreatorPage {
                 items: vec![creator("a"), creator("b")],

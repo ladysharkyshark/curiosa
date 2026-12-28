@@ -1,5 +1,6 @@
 //! What someone keeps on this device: history, subscriptions, playlists and settings.
 
+mod ai;
 mod answers;
 mod downloads;
 mod history;
@@ -19,6 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
+pub use ai::HidingList;
 pub use answers::{Asked, Permit, Question};
 pub use downloads::{Download, DownloadId, DownloadState, Job, Saved, SavedFile};
 pub use history::{Progress, Seen, Watched};
@@ -48,6 +50,7 @@ const VERSIONS: &[&str] = &[
     include_str!("version8.sql"),
     include_str!("version9.sql"),
     include_str!("version10.sql"),
+    include_str!("version11.sql"),
 ];
 
 /// The database. Cheap to clone, and all clones are the same database.
@@ -182,6 +185,10 @@ impl Library {
         id: &str,
         found: std::result::Result<&Video, &CallError>,
     ) -> Result<()> {
+        if let Ok(video) = found {
+            self.found_ai_on_page(site, id, &video.item)?;
+            self.found_ai(site, &video.related)?;
+        }
         self.unless_incognito(|change, _| {
             let Some(key) = find_video(change, site, id)? else { return Ok(()) };
             match found {
@@ -203,6 +210,7 @@ impl Library {
 
     /// Updates the name and picture of a creator that a list has.
     pub(crate) fn looked_up_creator(&self, creator: &SiteCreator) -> Result<()> {
+        self.found_ai_creator(&creator.site, &creator.item)?;
         self.unless_incognito(|change, _| {
             match find_creator(change, &creator.site, &creator.item.id)? {
                 Some(_) => put_creator(change, &creator.site, &creator.item).map(drop),
@@ -378,9 +386,13 @@ use video_columns;
 /// Reads the columns of [`video_columns`], and whether the video is gone from its site.
 fn read_video(row: &Row) -> rusqlite::Result<(SiteVideo, bool)> {
     let creator = match row.get("creator_id")? {
-        Some(id) => {
-            Some(CreatorItem { id, name: row.get("creator_name")?, avatar: row.get("avatar")? })
-        }
+        // The library has its own rows about AI.
+        Some(id) => Some(CreatorItem {
+            id,
+            name: row.get("creator_name")?,
+            avatar: row.get("avatar")?,
+            ai: false,
+        }),
         None => None,
     };
     let item = VideoItem {
@@ -397,6 +409,7 @@ fn read_video(row: &Row) -> rusqlite::Result<(SiteVideo, bool)> {
         watched: None,
         uploaded: row.get::<_, Option<i64>>("uploaded")?.and_then(|time| time.try_into().ok()),
         creator,
+        ai: false,
     };
     Ok((SiteVideo { site: row.get("site")?, item }, row.get("gone")?))
 }

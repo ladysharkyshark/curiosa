@@ -1,0 +1,52 @@
+{
+ "pagesCategoryComponent": {
+  "trendingVideoListProps": {
+   "videoThumbProps": [
+    {
+     "id": 61000002,
+     "duration": 1082,
+     "created": 1798398800,
+     "title": "Sample AI Video 2",
+     "videoType": "video",
+     "pageURL": "https://xhamster.com/videos/sample-ai-video-2-xhAi02",
+     "thumbURL": "https://ic-vt-nss.xhcdn.com/a/B/s(w:526,h:298),webp/061/324/546/v2/526x298.230.webp",
+     "icon": null,
+     "trailerURL": "https://thumb-nss.xhcdn.com/a/F/526x298.t.av1.mp4",
+     "trailerFallbackUrl": "https://thumb-nss.xhcdn.com/a/E/526x298.t.mp4",
+     "views": 438438,
+     "isUHD": true,
+     "landing": null
+    },
+    {
+     "id": 61000003,
+     "duration": 1082,
+     "created": 1798398200,
+     "title": "Sample AI Video 3",
+     "videoType": "video",
+     "pageURL": "https://xhamster.com/videos/sample-ai-video-3-xhAi03",
+     "thumbURL": "https://ic-vt-nss.xhcdn.com/a/B/s(w:526,h:298),webp/061/324/546/v2/526x298.230.webp",
+     "icon": null,
+     "trailerURL": "https://thumb-nss.xhcdn.com/a/F/526x298.t.av1.mp4",
+     "trailerFallbackUrl": "https://thumb-nss.xhcdn.com/a/E/526x298.t.mp4",
+     "views": 438438,
+     "isUHD": true,
+     "landing": null
+    }
+   ]
+  },
+  "crossListingThumbsProps": {
+   "photos": [
+    {
+     "id": 1,
+     "created": 1798400000
+    }
+   ]
+  },
+  "paginationProps": {
+   "currentPageNumber": 2,
+   "lastPageNumber": 2,
+   "pageLinkTemplate": "https://xhamster.com/categories/ai/newest/{#}",
+   "pageLinkFirst": "https://xhamster.com/categories/ai/newest"
+  }
+ }
+}

@@ -23,7 +23,7 @@ impl Plugin for Lewdex {
         Info {
             id: "lewdex".into(),
             name: "Lewdex".into(),
-            version: 1,
+            version: 2,
             // Only the server from the settings.
             site_hosts: vec![],
             media_hosts: vec![],
@@ -84,7 +84,7 @@ impl Plugin for Lewdex {
         }
         Ok(Creator {
             url: format!("{}/search?{}", server(), name.filter()),
-            item: CreatorItem { id, name: name.name, avatar: None },
+            item: CreatorItem { id, name: name.name, avatar: None, ai: false },
             description: None,
             videos: videos.try_into().ok(),
             subscribers: None,
