@@ -20,6 +20,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Curiosa tells sites what someone watches and likes, and whom they follow, so that the sites can recommend
   better videos (2026-12-28). That includes shorts. Dislikes can wait. It never comments.
 - Lewdex, PornHub and xHamster have that. RedGIFs has it for likes, creators and niches, but not for views.
+- Except for likes on PornHub. The site refuses them from the owner's browser too, so Curiosa doesn't offer them
+  (2026-12-28).
 - Someone's own server has to use HTTPS.
 - Someone logs in with their normal browser, and Curiosa copies the cookies. It never sees a password.
   Android doesn't allow that, so there the site opens in Android's own WebView, inside Curiosa.
@@ -94,7 +96,7 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - History has one entry per video, and the last time counts.
 - Each site has a switch for what is watched, one for likes and one for subscriptions. All are off until
   someone turns them on, as the owner decided for Lewdex.
-- A like in the app is the site's own like, the thumb up, and not one of its favorites. PornHub and xHamster have
+- A like in the app is the site's own like, the thumb up, and not one of its favorites. xHamster has
   both, and the page with favorites only shows those.
 - Subscribing and unsubscribing in the app does the same on the site. If the site can't be told, the app keeps the
   change and says so. Subscriptions from before the switch was on are not sent.

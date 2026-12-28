@@ -137,7 +137,6 @@ pub fn video(
         Err(Error::SiteChanged("no streams".into()))
     };
 
-    let liked = send::liked(page);
     let page = Html::parse_document(page);
     let root = page.root_element();
     let exact = exact(root);
@@ -169,7 +168,7 @@ pub fn video(
         url,
         // Its own is the same text for every video.
         description: None,
-        liked,
+        liked: None,
         view_ticket: send::view_ticket(settings),
         niches: vec![],
         performers: performers

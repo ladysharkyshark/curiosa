@@ -636,9 +636,10 @@ async fn tells_the_site_what_someone_does() {
                 assert!(other > same, "doesn't know that {} is followed", niche.id);
             }
         }
-        if site.has(Features::SET_LIKED) {
+        if site.has(Features::SET_LIKED) || site.has(Features::REPORT_VIEW) {
             let page = site.with_login("1").video(video.clone()).await.unwrap();
-            assert!(page.liked.is_some(), "{}: nobody knows if it is liked", site.folder);
+            let knows = page.liked.is_some() || !site.has(Features::SET_LIKED);
+            assert!(knows, "{}: nobody knows if it is liked", site.folder);
             if site.has(Features::REPORT_VIEW) {
                 site.requests();
                 assert!(page.view_ticket.is_some());

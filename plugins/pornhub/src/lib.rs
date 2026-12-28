@@ -54,7 +54,6 @@ impl Plugin for PornHub {
                 | Features::NEW_VIDEOS
                 | Features::REPORT_VIEW
                 | Features::WATCH_HISTORY
-                | Features::SET_LIKED
                 | Features::SET_SUBSCRIBED
                 | Features::LIBRARY_SIZE
                 | Features::SHORTS,
@@ -198,10 +197,6 @@ impl Plugin for PornHub {
 
     async fn report_view(video: String, ticket: Option<String>) -> Result<()> {
         send::view(video, ticket).await
-    }
-
-    async fn set_liked(video: String, liked: bool) -> Result<()> {
-        send::like(video, liked).await
     }
 
     async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()> {

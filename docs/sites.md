@@ -160,12 +160,14 @@ between two loads.
 | Subscribing, and taking it back | Works. Read again after both |
 | Report of a view | 200 and `"ok"`. That doesn't prove that it counted |
 | Watch history | Works, 3 pages read |
-| Like | **Doesn't work.** 429, each of 3 times on 2 videos, with the site's page for errors |
+| Like | **The site itself refuses it.** 429, each of 3 times on 2 videos, and also for the button in a real Firefox |
 
+- **The plugin has no likes for that reason**, and the owner doesn't want more tries. The rest about likes is here in case
+  the site repairs them.
 - What was changed for the like, without success: the headers of a script instead of an opened page, `__m`,
   `X-SVVT: 1` after a reported view, and the token of the same page whose view was reported, with the text of the
   body exactly as the site's script writes it. A real Firefox sent the same headers to a local server, apart from
-  their order and `TE`. So the reason is still unknown.
+  their order and `TE`.
 - **A refused like still leaves something behind.** The video is then in the account's `/likedvideos`, although its
   own page says that it isn't liked. So look there after a test. That page takes one out with
   `GET /likedvideos/delete?id=NUMBER&type=video`, with `data-video-id` as the number. Its button at the top clears the
@@ -173,7 +175,7 @@ between two loads.
 - The page of the Shorties likes with `POST /shorties/rate?value=1&current=…&vkey=…&token=…`, without a body, and with
   `X-Request-Token`. That got a 200 with `[]`, but the Shortie wasn't liked afterwards, and wasn't in `/likedvideos`.
 - The site's script sends two headers with a like: `__m` with the number of the account, from `liuIdOrNull` on the
-  page, and `X-SVVT: 1` if that page has reported its view. The plugin sends the second only if it reported the view.
+  page, and `X-SVVT: 1` if that page has reported its view.
 - **Opening a video's page with a login puts it into the watch history**, before any view is reported. So the
   setting for reporting views doesn't keep a video out of it.
 - The watch history is at `/users/NAME/videos/recent`, in `ul#moreData`. `#videosContainer` is only its heading. The
@@ -192,7 +194,6 @@ between two loads.
   after 10 seconds of playing. Shorties have one each in their list.
 - When the page closes, it also sends `POST /utils/reportTimeWatched` with the parts that were watched. That has
   the number of the account in it. The plugin doesn't do that.
-- It isn't known what fills the site's own history: loading the page, the view, or that last request.
 - `etahub.com` gets statistics while a video plays, without the account.
 
 ### Shorties
