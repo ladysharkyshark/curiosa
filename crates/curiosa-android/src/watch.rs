@@ -89,6 +89,8 @@ pub struct QualityChoice {
     pub stream: Option<u32>,
     /// Such as `Automatic` or `1080p`.
     pub name: String,
+    /// Whether the player chooses the height by itself.
+    pub automatic: bool,
 }
 
 /// What the player needs. Don't log it: the address can have the visitor's IP address, and the login is
@@ -606,11 +608,16 @@ impl Inner {
         let people = people.filter(|who| creator.is_none_or(|creator| creator.id != who.id));
         let subscribed = creator
             .is_some_and(|who| crate::subscriptions::is_followed(&self.core, &self.site, &who.id));
-        let file =
-            self.file(&state).map(|_| QualityChoice { stream: None, name: l10n().downloaded() });
-        let qualities = quality_menu(state.streams())
-            .into_iter()
-            .map(|choice| QualityChoice { stream: Some(choice.stream as u32), name: choice.name });
+        let file = self.file(&state).map(|_| QualityChoice {
+            stream: None,
+            name: l10n().downloaded(),
+            automatic: false,
+        });
+        let qualities = quality_menu(state.streams()).into_iter().map(|choice| QualityChoice {
+            stream: Some(choice.stream as u32),
+            name: choice.name,
+            automatic: choice.automatic,
+        });
         WatchView {
             title: video.as_ref().map(|video| video.item.title.clone()).unwrap_or_default(),
             facts: video

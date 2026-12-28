@@ -60,8 +60,9 @@ subtitles-off = Subtitles off
 on = On
 off = Off
 automatic = Automatic
+# $name (String) - Such as "Automatic" or "Automatic AV1".
 # $height (Number) - What it chose by itself.
-automatic-now = Automatic, { $height }p
+automatic-now = { $name }, { $height }p
 original = Original
 # $height (Number)
 height = { $height }p

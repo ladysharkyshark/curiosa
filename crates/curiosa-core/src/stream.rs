@@ -45,6 +45,19 @@ pub struct QualityChoice {
     pub stream: usize,
     /// Such as `Automatic` or `1080p`. With the codec, if there are several.
     pub name: String,
+    /// Whether the player chooses the height by itself.
+    pub automatic: bool,
+}
+
+impl QualityChoice {
+    /// What it is called while it plays this height, such as `Automatic, 1080p`.
+    pub fn now(&self, height: u32) -> String {
+        if self.automatic && height > 0 {
+            l10n().automatic_now(self.name.as_str(), height)
+        } else {
+            self.name.clone()
+        }
+    }
 }
 
 impl fmt::Display for QualityChoice {
@@ -86,7 +99,7 @@ fn choice(streams: &[Stream], index: usize) -> QualityChoice {
             None => "",
         };
     }
-    QualityChoice { stream: index, name }
+    QualityChoice { stream: index, name, automatic: stream.quality == Quality::Adaptive }
 }
 
 #[cfg(test)]
@@ -117,6 +130,9 @@ mod tests {
         let expected =
             [(0, "Automatic AV1"), (4, "Automatic H.264"), (2, "720p H.264"), (1, "480p")];
         assert_eq!(found, expected);
+        let now: Vec<_> = choices.iter().map(|choice| choice.now(720)).collect();
+        assert_eq!(now[1..3], ["Automatic H.264, 720p", "720p H.264"]);
+        assert_eq!(choices[1].now(0), "Automatic H.264", "it isn't known yet");
     }
 
     #[test]

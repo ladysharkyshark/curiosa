@@ -82,13 +82,22 @@ pub fn masked_url(url: &str) -> String {
     let is_page = |text: &str| {
         (1..=3).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
     };
-    let known = |part: &str| {
+    let parts: Vec<_> = path.split('/').collect();
+    // A long number can be split into short ones, such as the ID of a video.
+    let is_split = |at: usize| {
+        [at.checked_sub(1), Some(at + 1)]
+            .into_iter()
+            .flatten()
+            .any(|other| parts.get(other).is_some_and(|part| is_page(part)))
+    };
+    let known = |(at, part): (usize, &&str)| {
         // `{page}` or the like is a gap that a script fills in.
         let gap = part.starts_with('{') && part.len() < 10;
-        let fine = part.is_empty() || gap || is_page(part) || KNOWN.contains(&part);
-        if fine { part.into() } else { "*".to_owned() }
+        let page = is_page(part) && !is_split(at);
+        let fine = part.is_empty() || gap || page || KNOWN.contains(part);
+        if fine { (*part).into() } else { "*".to_owned() }
     };
-    let path: Vec<_> = path.split('/').map(known).collect();
+    let path: Vec<_> = parts.iter().enumerate().map(known).collect();
     let keys = query.split('&').filter_map(|pair| pair.split_once('='));
     let keys: Vec<_> = keys
         .map(
@@ -99,4 +108,16 @@ pub fn masked_url(url: &str) -> String {
         .collect();
     let query = if keys.is_empty() { String::new() } else { format!("?{}", keys.join("&")) };
     format!("{start}{}{query}", path.join("/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_split_number_is_not_a_page() {
+        assert_eq!(masked_url("https://example.com/012/345/678/720p.mp4"), "example.com/*/*/*/*");
+        assert_eq!(masked_url("https://example.com/search/12"), "example.com/search/12");
+        assert_eq!(masked_url("https://example.com/videos/3/"), "example.com/videos/3/");
+    }
 }

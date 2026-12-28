@@ -176,10 +176,8 @@ impl Watch {
         let quality = quality_menu(self.streams()).into_iter();
         let quality = quality.filter(|choice| Some(choice.stream) == player.stream);
         // What it chose by itself.
-        let mut quality = quality.map(|choice| match video.size() {
-            Some((_, height)) if choice.name == l10n().automatic() => l10n().automatic_now(height),
-            _ => choice.name,
-        });
+        let height = video.size().map_or(0, |(_, height)| height);
+        let mut quality = quality.map(|choice| choice.now(height));
         let from_file = player.stream.is_none();
         let other = || if from_file { l10n().downloaded() } else { l10n().quality() };
         let quality = words_button(quality.next().unwrap_or_else(other), Message::ToggleMenu);

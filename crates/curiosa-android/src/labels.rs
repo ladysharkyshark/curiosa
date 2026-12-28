@@ -204,10 +204,10 @@ labels! {
     webview_too_old: l10n().webview_too_old(),
 }
 
-/// What the automatic quality is called while it plays this one.
+/// What an automatic quality with this name is called while it plays this height.
 #[uniffi::export]
-pub fn automatic_now(height: u32) -> String {
-    l10n().automatic_now(height)
+pub fn automatic_now(name: String, height: u32) -> String {
+    l10n().automatic_now(name.as_str(), height)
 }
 
 /// What a quality is called in the settings. `None` chooses it automatically.

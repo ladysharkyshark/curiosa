@@ -2,6 +2,7 @@ package io.github.ladysharkyshark.curiosa.ui
 
 import android.widget.ImageView
 import androidx.annotation.DrawableRes
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -65,6 +66,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImage
@@ -349,6 +351,7 @@ fun VideoCard(video: VideoRow, previews: Previews, modifier: Modifier = Modifier
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun PreviewPicture(preview: PlayingPreview, modifier: Modifier) {
     preview.player?.let { player ->
