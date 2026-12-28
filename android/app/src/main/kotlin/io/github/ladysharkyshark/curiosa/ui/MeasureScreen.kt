@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -76,14 +77,15 @@ fun MeasureScreen() {
             } else {
                 // At the bottom, where a thumb reaches it.
                 if (progress.finished) {
-                    PrimaryButton("Share the result") { context.share(progress.report) }
+                    BigButton("Share the result") { context.share(progress.report) }
                 }
-                PrimaryButton(
+                BigButton(
                     when {
                         progress.interrupted -> "Carry on"
                         progress.finished -> "Measure again"
                         else -> "Measure"
                     },
+                    isMain = !progress.finished,
                     onClick = measurements::start,
                 )
             }
@@ -111,12 +113,14 @@ private fun Report(report: String, modifier: Modifier) {
 }
 
 @Composable
-private fun PrimaryButton(words: String, onClick: () -> Unit) {
+private fun BigButton(words: String, isMain: Boolean = true, onClick: () -> Unit) {
     Button(
         onClick,
         Modifier.fillMaxWidth().heightIn(min = 52.dp),
         // Material's buttons are round whatever the theme says.
         shape = MaterialTheme.shapes.small,
+        colors =
+            if (isMain) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
     ) {
         Text(words, style = MaterialTheme.typography.titleMedium)
     }

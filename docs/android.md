@@ -76,8 +76,8 @@ be different, above all with signals, so these are no decisions yet:
 
 - Every way of wasmtime works there, and no broken plugin crashed the app: not with a panic, an endless
   loop or too much memory. Compiling is allowed.
-- The first start took one to two seconds for each plugin. With the results kept on disk, it took 20 to 60 ms.
-- Reading PornHub's search page took 91 ms with the interpreter, and 4 to 18 ms compiled. Without signals, it
+- The first start took one to two seconds for each plugin. With the results kept on disk, it took 10 to 60 ms.
+- Reading PornHub's search page took 91 to 135 ms with the interpreter, and 4 to 19 ms compiled. Without signals, it
   wasn't clearly slower.
 - The web view gave all three cookies of a made-up login, with `HttpOnly`, path and end.
 

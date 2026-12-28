@@ -82,19 +82,26 @@ private suspend fun CookieManager.removeAll() = suspendCancellableCoroutine { wa
     removeAllCookies { waiting.resume(Unit) }
 }
 
-/** Gives everyone the same page, until the server is closed. */
+/**
+ * Answers until the server is closed. Only the page itself sets cookies: the web view also asks for an icon,
+ * perhaps only after we deleted them.
+ */
 private fun answer(server: ServerSocket) {
-    val headers = cookies.joinToString("") { "Set-Cookie: $it\r\n" }
+    val setCookies = cookies.joinToString("") { "Set-Cookie: $it\r\n" }
     val page = "<!doctype html><title>Made up</title>"
-    val answer =
+    val found =
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${page.length}\r\n" +
-            "${headers}Connection: close\r\n\r\n$page"
+            "${setCookies}Connection: close\r\n\r\n$page"
+    val notFound = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     while (!server.isClosed) {
         try {
             server.accept().use { client ->
                 val lines = client.getInputStream().bufferedReader()
-                while (!lines.readLine().isNullOrEmpty()) Unit
-                client.getOutputStream().write(answer.toByteArray())
+                val isPage = lines.readLine().orEmpty().startsWith("GET /account/ ")
+                while (!lines.readLine().isNullOrEmpty()) {
+                    // The headers say nothing that we need.
+                }
+                client.getOutputStream().write((if (isPage) found else notFound).toByteArray())
             }
         } catch (_: java.io.IOException) {
             // Closed, or the web view gave up on one connection.

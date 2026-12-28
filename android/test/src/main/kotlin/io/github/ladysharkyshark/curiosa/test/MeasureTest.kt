@@ -28,6 +28,8 @@ class MeasureTest {
         context.startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         val start = device.wait(Until.findObject(By.text("Measure")), 60_000)
         assertNotNull("the app did not open", start)
+        // The opening animation.
+        Thread.sleep(2_000)
         screenshot("start")
         start.click()
 
