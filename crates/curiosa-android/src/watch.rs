@@ -8,11 +8,16 @@ use curiosa_core::types::{
     Comment, CommentPage, Error, Features, Protocol, Stream, Video, VideoItem,
 };
 use curiosa_core::words::{self, PlayProblem};
-use curiosa_core::{CallError, Comments, Playback, SiteCreator, SiteVideo, Source, quality_menu};
+use curiosa_core::{
+    CallError, Comments, Playback, SiteCreator, SiteVideo, Source, USER_AGENT, quality_menu,
+};
 
 use crate::core::Core;
 use crate::known::{Known, Person, Rows, VideoRow};
 use crate::run::{Listener, Stop, enter, load, log_problem};
+
+/// After that many refusals one after the other, the rest would be refused too, and asking on makes it worse.
+const REFUSALS: u32 = 3;
 
 /// The page of a video.
 #[derive(Clone, Debug, uniffi::Record)]
@@ -176,6 +181,8 @@ struct WatchState {
     playback: Playback,
     /// Why it stopped.
     problem: Option<PlayProblem>,
+    /// How many streams were refused, one after the other.
+    refusals: u32,
     comments: Comments,
     /// The IDs of the comments with visible replies.
     open: HashSet<String>,
@@ -204,6 +211,7 @@ impl Core {
             anyway: false,
             playback: Playback::new(&self.core, &site, &id),
             problem: None,
+            refusals: 0,
             comments: Comments::default(),
             open: HashSet::new(),
             discussion: Discussion::Waiting,
@@ -235,6 +243,7 @@ impl Watch {
             let mut state = self.0.state();
             state.playback.stop();
             state.problem = None;
+            state.refusals = 0;
         }
         self.0.load();
         self.0.listener.changed();
@@ -292,7 +301,9 @@ impl Watch {
 
     /// Call this when there is a picture.
     pub fn works(&self) {
-        self.0.state().playback.works();
+        let mut state = self.0.state();
+        state.playback.works();
+        state.refusals = 0;
     }
 
     /// Call this when the player fails. Returns what to try instead. If there is nothing,
@@ -302,8 +313,11 @@ impl Watch {
         let mut state = self.0.state();
         let stream = state.playback.source();
         log::warn!("{}: {stream:?} failed: {error:?}", self.0.site);
+        state.refusals = if error == PlayError::Refused { state.refusals + 1 } else { 0 };
         let streams = state.streams().to_vec();
-        if let Some(next) = state.playback.failed(&streams) {
+        if state.refusals >= REFUSALS {
+            state.playback.stop();
+        } else if let Some(next) = state.playback.failed(&streams) {
             return self.0.play(&mut state, next);
         }
         state.problem = Some(match error {
@@ -516,7 +530,11 @@ impl Inner {
         let stream = media.streams.get(index)?;
         state.problem = None;
         let position = state.playback.play(source);
-        let headers = stream.headers.iter();
+        let mut headers = HashMap::from([("User-Agent".to_owned(), USER_AGENT.to_owned())]);
+        for header in &stream.headers {
+            headers.retain(|name, _| !name.eq_ignore_ascii_case(&header.name));
+            headers.insert(header.name.clone(), header.value.clone());
+        }
         let subtitles = media.subtitles.iter().map(|subtitle| Subtitle {
             url: subtitle.url.clone(),
             language: subtitle.language.clone(),
@@ -530,7 +548,7 @@ impl Inner {
             stream: index as u32,
             url: stream.url.clone(),
             playlist: stream.protocol == Protocol::Hls,
-            headers: headers.map(|header| (header.name.clone(), header.value.clone())).collect(),
+            headers,
             login: self.core.media_authorization(&self.site, &stream.url),
             position: position.as_millis() as u64,
             subtitles: subtitles.collect(),
@@ -640,6 +658,7 @@ mod tests {
         let first = watch.start().unwrap();
         assert_eq!((first.stream, first.position), (0, 0));
         assert_eq!(first.headers["Referer"], "https://alpha.test/");
+        assert_eq!(first.headers["User-Agent"], USER_AGENT, "or some servers refuse it");
         let next = watch.failed(PlayError::Refused).unwrap();
         assert_eq!(next.stream, 1);
         watch.works();
@@ -670,6 +689,18 @@ mod tests {
         assert_eq!(words, "Alpha only shows this with a paid account.");
         assert!(watch.start().is_none());
         assert!(core.history().read().rows.is_empty());
+    }
+
+    #[test]
+    fn stops_asking_a_site_that_refuses() {
+        let core = made_up::core();
+        let (watch, _) = open(&core, "a-2", &Changes::default());
+        watch.start().unwrap();
+        assert_eq!(watch.failed(PlayError::Refused).unwrap().stream, 1);
+        assert_eq!(watch.failed(PlayError::Refused).unwrap().stream, 2);
+        assert!(watch.failed(PlayError::Refused).is_none(), "although there is a fourth one");
+        let words = words::playback(PlayProblem::Refused).into();
+        assert_eq!(watch.read().state, State::Problem { words });
     }
 
     #[test]

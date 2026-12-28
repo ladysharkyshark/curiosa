@@ -61,6 +61,7 @@ pub use comments::{Comments, Thread};
 pub use core::{Core, StartError};
 pub use download::DownloadChanges;
 pub use feed::{Feed, FeedState, PageRequest, What};
+pub use firefox::USER_AGENT;
 pub use http::{Body, Browser, Cookie, Cookies, Engine, Fetch, Request, Response};
 pub use library::{
     Cursor, Download, DownloadId, DownloadState, HidingList, Imported, Library, LibraryError,

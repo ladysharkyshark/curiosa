@@ -69,6 +69,7 @@ a browser. Requests without a login start without any.
 - There is one HLS playlist per quality. `adaptive.rs` joins them.
 - There are two kinds of HLS servers. Those with `.m4s` parts want a `Referer`. Those with `.ts` parts also
   want a `User-Agent`, and otherwise answer 410. Which one answers is luck, so test HLS several times.
+  From Android, with the name of its HTTP library as `User-Agent`, all nine streams of a video got 410.
 - Who someone follows is in three lists: models, pornstars and channels.
 - Ordinary users have no single list of their videos, so the plugin says `Unsupported` for them.
 - `/subscriptions` has the videos of everyone that the account follows, the newest first, 35 on a page, and

@@ -31,6 +31,10 @@ const HEADERS: [(&str, &str); 11] = [
     ("Priority", "u=0, i"),
     ("TE", "trailers"),
 ];
+/// The name of the browser that the core looks like, for players that load videos themselves. Some video servers
+/// refuse those that send another one, or none.
+pub const USER_AGENT: &str = HEADERS[0].1;
+
 /// Where these go, if a request has them.
 const AFTER_ENCODING: [&str; 2] = ["Referer", "Cookie"];
 

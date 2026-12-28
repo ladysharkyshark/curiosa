@@ -173,11 +173,22 @@ impl Site for MadeUp {
             }],
         };
         // The first one does not work, so the app has to try the next one.
-        let streams = vec![
-            stream("missing", Quality::Adaptive),
-            stream("av1-1080", Quality::Height(1080)),
-            stream("h264-480", Quality::Height(480)),
-        ];
+        let streams = match number {
+            // And here none does.
+            2 => [
+                Quality::Adaptive,
+                Quality::Height(1080),
+                Quality::Height(720),
+                Quality::Height(480),
+            ]
+            .map(|quality| stream("missing", quality))
+            .into(),
+            _ => vec![
+                stream("missing", Quality::Adaptive),
+                stream("av1-1080", Quality::Height(1080)),
+                stream("h264-480", Quality::Height(480)),
+            ],
+        };
         let bea = CreatorItem { id: "bea".into(), name: "Bea".into(), avatar: None, ai: false };
         self.after(Ok(Video {
             item: item(site, words, number),

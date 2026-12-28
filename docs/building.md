@@ -62,6 +62,7 @@ Studio. The first time downloads several GB.
 - The versions of Android's tools are in `flake.nix` and in `android/app/build.gradle.kts`. They have to be
   the same.
 - Phones only get `arm64-v8a`. The emulator on a PC needs `-Pabi=x86_64`, which `test.sh` sets.
+  To build that without the tests, use `nix develop .#emulator --command ./android/build.sh`.
 - After changing the NDK, delete `target/aarch64-linux-android` and `target/x86_64-linux-android`.
   Otherwise BoringSSL's old build stays.
 - Code of the core that is only used on Linux needs a `cfg`, or this build fails with a warning about dead
