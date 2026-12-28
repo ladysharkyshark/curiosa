@@ -56,10 +56,9 @@ class AppTest {
     /** With keys, as if a keyboard was connected. */
     private fun search(words: String) {
         press("Search")
-        val field = find(By.desc("Search all sites"))
-        device.wait(Until.hasObject(By.desc("Search all sites").focused(true)), 5_000)
+        find(By.clazz("android.widget.EditText").focused(true))
         device.executeShellCommand("input text $words")
-        assertTrue("it did not get the words", field.wait(Until.textEquals(words), 5_000))
+        find(By.clazz("android.widget.EditText").text(words))
         device.pressEnter()
     }
 
@@ -109,7 +108,7 @@ class AppTest {
         screenshot("small")
 
         // Large again, and then on the whole screen.
-        find(By.desc("Close")).parent.click()
+        device.click(100, find(By.desc("Close")).visibleCenter.y)
         find(By.text("Related"))
         find(By.desc("Video"))
         if (!device.hasObject(By.desc("Full screen"))) pressIcon("Video")
@@ -148,8 +147,7 @@ class AppTest {
         pressIcon("Settings")
         find(By.text("Hide AI videos"))
         screenshot("settings")
-        val page = find(By.scrollable(true))
-        page.fling(Direction.DOWN)
+        device.findObject(By.scrollable(true))?.fling(Direction.DOWN)
         press("Log")
         find(By.desc("Share the log"))
         screenshot("log")

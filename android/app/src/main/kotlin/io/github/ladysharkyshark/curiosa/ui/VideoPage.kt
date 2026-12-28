@@ -51,7 +51,10 @@ fun VideoPage(curiosa: Curiosa, video: OpenVideo, page: WatchView, onOpen: (Page
         val comments by video.comments.collectAsStateWithLifecycle()
         var tab by rememberSaveable { mutableIntStateOf(0) }
         LazyColumn(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                // Android's buttons would lie on the text.
+                .navigationBarsPadding(),
             rememberLazyListState(),
         ) {
             item("about") { About(video, page, onOpen) }
@@ -77,7 +80,7 @@ fun VideoPage(curiosa: Curiosa, video: OpenVideo, page: WatchView, onOpen: (Page
                 }
             }
             if (tab == 0) related(curiosa, page) else comments(video, comments)
-            item("end") { Box(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) }
+            item("end") { Box(Modifier.padding(bottom = 16.dp)) }
         }
     }
 }

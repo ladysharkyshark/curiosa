@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -129,7 +130,8 @@ private fun CreatorHead(creator: CreatorView, onMark: (Boolean) -> Unit) {
             creator.picture?.let { PictureView(Picture.Person(creator.site, it), Modifier.size(88.dp)) }
             Column(Modifier.weight(1f).align(Alignment.CenterVertically)) {
                 Muted(creator.facts)
-                LinkButton(if (creator.ai) "Not AI" else "Mark as AI") { onMark(!creator.ai) }
+                // Its words start where the other ones do.
+                LinkButton(if (creator.ai) "Not AI" else "Mark as AI", Modifier.offset(x = (-12).dp)) { onMark(!creator.ai) }
             }
         }
         creator.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
