@@ -3,11 +3,13 @@
 use curiosa_plugin::*;
 use serde_json::{Value, json};
 
-use crate::{get, is_id, is_name, item, login, niche_path, send};
+use crate::{followed_niches, get, is_id, is_name, item, login, niche_path, send};
 
 /// The name under which the videos that someone likes are kept, because no video says it itself.
 const LIKES: &str = "likes";
 const LIKES_SECONDS: u32 = 10 * 60;
+/// How many pages of followed niches to look through.
+const MAX_PAGES: u32 = 20;
 
 /// The IDs of all videos that someone likes, or nothing if the site doesn't say. The videos can be shown
 /// without it.
@@ -89,8 +91,7 @@ pub async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()
         }
         FollowTarget::Niche(id) => {
             let path = format!("{}/subscription", niche_path(&id)?);
-            let followed = item::niches(&get("niches/following").await?)?;
-            if followed.iter().any(|niche| niche.id == id) == subscribed {
+            if follows_niche(&id).await? == subscribed {
                 return Ok(());
             }
             let method = if subscribed { Method::Post } else { Method::Delete };
@@ -98,6 +99,20 @@ pub async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()
         }
     }
     Ok(())
+}
+
+/// Looks through all pages of the niches that they follow.
+async fn follows_niche(id: &str) -> Result<bool> {
+    for number in 1..=MAX_PAGES {
+        let page = followed_niches(number).await?;
+        if item::niches(&page)?.iter().any(|niche| niche.id == id) {
+            return Ok(true);
+        }
+        if !item::has_more(&page, number) {
+            return Ok(false);
+        }
+    }
+    Err(Error::SiteChanged("the followed niches never end".into()))
 }
 
 #[cfg(test)]

@@ -9,6 +9,12 @@
  },
  "pages": [
   {
+   "url": "https://api.redgifs.com/v2/niches/sample-niche-2/subscription",
+   "login": true,
+   "method": "Delete",
+   "file": "done.json"
+  },
+  {
    "url": "https://api.redgifs.com/v1/me/follows/samplename",
    "login": true,
    "method": "Put",

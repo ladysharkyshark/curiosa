@@ -614,6 +614,28 @@ async fn tells_the_site_what_someone_does() {
         let results = report(&site.with_login("1")).await;
         assert!(results.iter().all(|result| result.is_ok()), "{results:?}");
         assert!(site.requests().len() >= results.len());
+        if site.has(Features::SET_SUBSCRIBED) && site.has(Features::NICHES) {
+            let (mut cursor, mut niches) = (None, vec![]);
+            loop {
+                let page = site.with_login("1").followed_niches(cursor).await.unwrap();
+                niches.extend(page.items);
+                cursor = page.next;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            for niche in niches {
+                let count = async |follows| {
+                    let plugin = site.with_login("1");
+                    site.requests();
+                    let niche = FollowTarget::Niche(niche.id.clone());
+                    plugin.set_subscribed(niche, follows).await.unwrap();
+                    site.requests().len()
+                };
+                let (same, other) = (count(true).await, count(false).await);
+                assert!(other > same, "doesn't know that {} is followed", niche.id);
+            }
+        }
         if site.has(Features::SET_LIKED) {
             let page = site.with_login("1").video(video.clone()).await.unwrap();
             assert!(page.liked.is_some(), "{}: nobody knows if it is liked", site.folder);

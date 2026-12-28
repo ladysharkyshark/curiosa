@@ -115,10 +115,7 @@ impl Plugin for RedGifs {
     async fn followed_niches(cursor: Option<String>) -> Result<NichePage> {
         login::needed()?;
         let number = page_number(cursor)?;
-        let page = match number {
-            1 => get("niches/following").await?,
-            _ => get(&format!("niches/following?page={number}")).await?,
-        };
+        let page = followed_niches(number).await?;
         let next = item::has_more(&page, number).then(|| (number + 1).to_string());
         Ok(NichePage { items: item::niches(&page)?, next })
     }
@@ -196,6 +193,14 @@ fn creator_page(name: &str, count: u32, number: u32) -> Result<String> {
 
 fn niche_path(id: &str) -> Result<String> {
     if is_name(id) { Ok(format!("niches/{id}")) } else { Err(Error::NotFound) }
+}
+
+/// A page of the niches that they follow.
+async fn followed_niches(number: u32) -> Result<Value> {
+    match number {
+        1 => get("niches/following").await,
+        _ => get(&format!("niches/following?page={number}")).await,
+    }
 }
 
 /// Asks the API. Paths are those of version 2, unless they start with a slash.
