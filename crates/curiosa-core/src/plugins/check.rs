@@ -90,7 +90,11 @@ impl Host {
         let signature = get(&*self.fetch, signature, MAX_SIGNATURE, SHORT).await?;
         let signature = String::from_utf8(signature).map_err(|_| PluginError::Signature)?;
         let wasm = get(&*self.fetch, url, MAX_PLUGIN, LONG).await?;
-        self.verify(&offer.id, version, &offer.key, address.address(), wasm, signature).await
+        let size = wasm.len();
+        let plugin =
+            self.verify(&offer.id, version, &offer.key, address.address(), wasm, signature).await?;
+        log::info!("{}: version {version} is downloaded and signed, {size} bytes", offer.id);
+        Ok(plugin)
     }
 }
 

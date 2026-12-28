@@ -329,6 +329,28 @@ class AppTest {
         find(By.text("Save a copy"), 40)
     }
 
+    @Test
+    fun aPluginFromARepo() {
+        pressIcon("Settings")
+        scrollTo("Add a site")
+        press("Add a site")
+        // Its hint.
+        scrollTo("Address of a Git repository")
+        find(By.desc("Address of a Git repository")).click()
+        type("repo.test")
+        find(By.textStartsWith("Added."))
+        find(By.text("Extra"))
+        press("Install")
+        // It is compiled, which takes a while in an emulator.
+        find(By.textContains("author's key"), 60)
+        screenshot("install")
+        // The page behind the question has a button with the same words, higher up.
+        device.findObjects(By.text("Install")).maxBy { it.visibleCenter.y }.click()
+        find(By.text("Installed."), 60)
+        assertFalse("it is still offered", device.hasObject(By.text("Extra")))
+        screenshot("installed")
+    }
+
     /** Bea has a new video each time that someone asks for her page. */
     @Test
     fun newVideos() {

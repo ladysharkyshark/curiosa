@@ -159,7 +159,11 @@ pub enum AddressError {
 impl RepoAddress {
     /// Takes what someone pasted: a repository on GitHub or GitLab, or the folder with the index.
     pub fn parse(pasted: &str) -> Result<Self, AddressError> {
-        let mut url = Url::parse(pasted.trim()).map_err(|_| AddressError::Invalid)?;
+        let pasted = pasted.trim();
+        // The apps show addresses without it.
+        let short = pasted.contains('.') && !pasted.contains("://") && !pasted.contains('@');
+        let url = if short { Url::parse(&format!("https://{pasted}")) } else { Url::parse(pasted) };
+        let mut url = url.map_err(|_| AddressError::Invalid)?;
         if url.scheme() != "https" {
             return Err(AddressError::NotHttps);
         }
@@ -368,6 +372,7 @@ mod tests {
         for (pasted, address, folder) in [
             (" https://github.com/Owner/repo.x\n", "https://github.com/Owner/repo.x", github),
             ("https://www.github.com/Owner/repo.x/", "https://github.com/Owner/repo.x", github),
+            ("github.com/Owner/repo.x", "https://github.com/Owner/repo.x", github),
             ("https://github.com/Owner/repo.x.git", "https://github.com/Owner/repo.x", github),
             ("https://gitlab.com/group/sub/repo", "https://gitlab.com/group/sub/repo", gitlab),
             ("https://a.test/b", "https://a.test/b/", "https://a.test/b/"),
@@ -387,8 +392,8 @@ mod tests {
     fn refuses_other_addresses() {
         use AddressError::{Extra, Invalid, NotARepository, NotHttps};
         for (pasted, error) in [
-            ("github.com/a/b", Invalid),
             ("", Invalid),
+            ("someone/plugins", Invalid),
             ("http://github.com/a/b", NotHttps),
             ("file:///home/a", NotHttps),
             ("git@github.com:a/b", Invalid),

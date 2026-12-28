@@ -12,7 +12,7 @@ crate-type = ["lib", "cdylib"]
 
 [features]
 # Sites that don't exist instead of the real ones, for tests.
-made-up = []
+made-up = ["dep:minisign"]
 
 [lints]
 workspace = true
@@ -22,6 +22,8 @@ curiosa-core = { path = "../curiosa-core" }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-concatenated"] }
 log = { version = "0.4", features = ["std"] }
+# Signs the plugin of a made-up repo.
+minisign = { version = "0.11.0", optional = true }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 uniffi = "0.33.0"

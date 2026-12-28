@@ -91,6 +91,8 @@ repo-plugins = { $count ->
 }
 # $ago (String) - Such as "3 days ago".
 repo-checked = Checked { $ago }
+# $ago (String)
+repo-tried = Tried { $ago }
 repo-not-checked = Not checked yet
 repo-address = Address of a Git repository
 repo-warning = Only add addresses of people you trust. A plugin decides what Curiosa shows of its site.

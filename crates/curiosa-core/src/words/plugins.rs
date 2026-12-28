@@ -56,7 +56,10 @@ pub fn plugin_source(source: &PluginSource) -> String {
 pub fn plugin_connects(core: &Core, id: &str) -> Option<String> {
     core.site(id).map(|site| {
         let hosts = site.server().map(bare).into_iter().map(str::to_owned);
-        let hosts: Vec<_> = hosts.chain(site.info().site_hosts.iter().cloned()).collect();
+        let mut hosts: Vec<_> = hosts.chain(site.info().site_hosts.iter().cloned()).collect();
+        if core.needs_server(id) {
+            hosts.push(l10n().install_own_server());
+        }
         l10n().plugin_connects(list(&hosts))
     })
 }
@@ -114,6 +117,8 @@ pub fn repo_name(repo: &PluginRepo) -> &str {
 pub fn about_repo(core: &Core, repo: &PluginRepo) -> String {
     let from = if repo.ours { l10n().repo_ours() } else { l10n().repo_yours() };
     let checked = match repo.checked {
+        // The problem says more.
+        Some(time) if repo.problem.is_some() => l10n().repo_tried(ago(time, core.library().now())),
         Some(time) => l10n().repo_checked(ago(time, core.library().now())),
         None => l10n().repo_not_checked(),
     };

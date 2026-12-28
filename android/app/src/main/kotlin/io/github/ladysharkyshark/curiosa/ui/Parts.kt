@@ -159,7 +159,7 @@ fun TabTitle(title: String, actions: @Composable RowScope.() -> Unit = {}) {
     }
 }
 
-/** Asks before something is deleted. */
+/** Asks before something is deleted or installed. [onClose] comes last, also after [onYes]. */
 @Composable
 fun Question(words: String, button: String, onClose: () -> Unit, onYes: () -> Unit) {
     AlertDialog(
@@ -167,8 +167,9 @@ fun Question(words: String, button: String, onClose: () -> Unit, onYes: () -> Un
         text = { Text(words, style = MaterialTheme.typography.bodyLarge) },
         confirmButton = {
             LinkButton(button) {
-                onClose()
+                // Closing can throw away what the question is about.
                 onYes()
+                onClose()
             }
         },
         dismissButton = { LinkButton(labels.cancel, onClick = onClose) },
