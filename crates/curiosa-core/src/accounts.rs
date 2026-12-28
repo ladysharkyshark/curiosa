@@ -9,7 +9,8 @@ use crate::http::Token;
 use crate::library::{Login, Secret};
 use crate::types::{Account, CreatorPage, Error, Features, VideoPage};
 use crate::{
-    Answer, CallError, Cookie, Cookies, Core, Engine, Library, LibraryError, Site, SiteCreator,
+    Answer, CHROME_USER_AGENT, CallError, Cookie, Cookies, Core, Engine, Library, LibraryError,
+    Site, SiteCreator, USER_AGENT,
 };
 
 /// How many pages of subscriptions to copy, in case that a site never stops.
@@ -162,6 +163,20 @@ impl Core {
                 .log_in(&Login { site: id, account: account.clone() }, &Secret::Token(token))?;
             Ok(account)
         })
+    }
+
+    /// The addresses whose cookies [`log_in`](Self::log_in) needs, the site itself first.
+    pub fn login_addresses(&self, site: &str) -> Vec<String> {
+        self.site(site).map(|site| Hosts::of(&*site).addresses()).unwrap_or_default()
+    }
+
+    /// The name of the browser that the core looks like at a site, for players that load the videos of a
+    /// page that the core has read.
+    pub fn user_agent(&self, site: &str) -> &'static str {
+        match self.login(site).map(|login| login.cookies.engine()) {
+            Some(Engine::Chromium) => CHROME_USER_AGENT,
+            _ => USER_AGENT,
+        }
     }
 
     /// Where someone makes a token for [`log_in_with_token`](Self::log_in_with_token), if the site has

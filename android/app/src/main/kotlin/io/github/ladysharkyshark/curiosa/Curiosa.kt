@@ -42,14 +42,20 @@ class Curiosa(app: CuriosaApp, val core: Core) {
     /** By the page that shows them. They stay while another page is on top. */
     private val lists = HashMap<Any, OpenList>()
     private var history: OpenHistory? = null
+    private val sites = HashMap<String, OpenSite>()
 
     fun list(page: Any, kind: ListKind): OpenList =
         lists.getOrPut(page) { OpenList(core, kind, CoroutineScope(scope.coroutineContext + Job())) }
 
     fun history(): OpenHistory = history ?: OpenHistory(core.history(), scope).also { history = it }
 
+    /** The page for logging in is above that of the site, and uses the same. */
+    fun site(id: String): OpenSite =
+        sites.getOrPut(id) { OpenSite(this, id, CoroutineScope(scope.coroutineContext + Job())) }
+
     /** For a page that was closed. */
     fun close(page: Any) {
+        if (page is Page.Site) sites.remove(page.id)?.close()
         lists.remove(page)?.close()
     }
 

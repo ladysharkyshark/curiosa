@@ -18,6 +18,10 @@ sealed interface Page : Parcelable {
 
     @Parcelize data object Log : Page
 
+    @Parcelize data class Site(val id: String) : Page
+
+    @Parcelize data class Login(val id: String) : Page
+
     @Parcelize
     data class Search(
         val words: String,

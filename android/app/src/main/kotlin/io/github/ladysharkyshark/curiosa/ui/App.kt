@@ -122,6 +122,8 @@ private fun Pages(
                         Page.History -> HistoryPage(curiosa, below)
                         Page.Settings -> SettingsPage(curiosa, below, open, back)
                         Page.Log -> LogPage(below, back)
+                        is Page.Site -> SitePage(curiosa, page, below, open, back)
+                        is Page.Login -> LoginPage(curiosa, page, below, back)
                         is Page.Creator -> CreatorPage(curiosa, page, below, back)
                         is Page.Search ->
                             SearchPage(
@@ -159,7 +161,21 @@ private fun Pages(
 }
 
 /** Tells the log what someone opened, but not what they searched for or whom. */
-private fun note(page: Page) = logLine(Level.INFO, "opens the page ${page.javaClass.simpleName}")
+private fun note(page: Page) {
+    // The names of the classes are different in a release.
+    val name =
+        when (page) {
+            Page.Home -> "Home"
+            Page.History -> "History"
+            Page.Settings -> "Settings"
+            Page.Log -> "Log"
+            is Page.Site -> "settings of ${page.id}"
+            is Page.Login -> "login of ${page.id}"
+            is Page.Search -> "Search"
+            is Page.Creator -> "creator on ${page.site}"
+        }
+    logLine(Level.INFO, "opens the page: $name")
+}
 
 @Composable
 private fun BottomBar(pages: List<Page>, onOpen: (Tab) -> Unit) {

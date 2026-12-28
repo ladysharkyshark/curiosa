@@ -69,17 +69,17 @@ pub fn firefox() -> Emulation {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     use super::*;
 
     /// The start of what the client sends to a server that never answers with more than this.
-    async fn sent(scheme: &str, answer: &[u8]) -> Vec<u8> {
+    pub async fn sent(like: Emulation, scheme: &str, answer: &[u8]) -> Vec<u8> {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("{scheme}://{}/", server.local_addr().unwrap());
-        let client = wreq::Client::builder().emulation(firefox()).no_proxy().build().unwrap();
+        let client = wreq::Client::builder().emulation(like).no_proxy().build().unwrap();
         let request = client.get(url).header("cookie", "a=1").header("referer", "https://a.test/");
         let read = async {
             let (mut connection, _) = server.accept().await.unwrap();
@@ -119,7 +119,7 @@ mod tests {
     /// The expected values are from the real Firefox 162.0.2 on Linux.
     #[tokio::test]
     async fn encrypts_like_firefox() {
-        let hello = sent("https", b"").await;
+        let hello = sent(firefox(), "https", b"").await;
         // After the headers of the record and the message, the version and the random number.
         let mut rest = &hello[5 + 4 + 2 + 32..];
         list(&mut rest, 1);
@@ -155,7 +155,7 @@ mod tests {
 
     #[tokio::test]
     async fn has_the_headers_of_firefox() {
-        let request = sent("http", b"HTTP/1.1 204 No Content\r\n\r\n").await;
+        let request = sent(firefox(), "http", b"HTTP/1.1 204 No Content\r\n\r\n").await;
         let request = String::from_utf8(request).unwrap();
         let names = request.lines().skip(1).filter_map(|line| Some(line.split_once(": ")?.0));
         let ours = ["User-Agent", "Accept", "Accept-Language", "Accept-Encoding"];

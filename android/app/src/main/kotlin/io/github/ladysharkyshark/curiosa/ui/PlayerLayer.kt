@@ -245,7 +245,7 @@ fun PlayerLayer(
 
 /** What the small player says for a video from an address, before the site told its title. */
 private fun smallWords(state: State): String =
-    if (state is State.Problem) state.words else "Loading…"
+    if (state is State.Problem) state.words else labels.loading
 
 /** The title and the buttons beside the small video. */
 @Composable

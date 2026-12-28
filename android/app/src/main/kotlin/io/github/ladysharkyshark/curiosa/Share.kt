@@ -1,13 +1,25 @@
 package io.github.ladysharkyshark.curiosa
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 
 /** Opens Android's share sheet with an address. */
 fun Context.share(address: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address)
     startActivity(Intent.createChooser(send, null))
+}
+
+/** Opens an address in someone's browser. */
+fun Context.browse(address: String) {
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, labels.noBrowserApp, Toast.LENGTH_LONG).show()
+    }
 }
 
 /** The same with a file, for text that is too long for other apps to take. */

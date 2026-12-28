@@ -157,6 +157,55 @@ class AppTest {
         assertTrue("there is no small window", "pinned" in windows)
     }
 
+    private fun type(words: String) {
+        device.executeShellCommand("input text $words")
+        device.pressEnter()
+    }
+
+    @Test
+    fun logins() {
+        pressIcon("Settings")
+        press("Alpha")
+        find(By.text("Log in on Alpha's own page, which opens here in the app."))
+        press("Log in")
+        // Nothing is asked before someone says so, and then the site has to agree.
+        find(By.text("Log in as ann"), 60)
+        screenshot("login")
+        press("I'm logged in")
+        find(By.textStartsWith("Nobody is logged in to Alpha there."))
+        press("Log in as ann")
+        find(By.text("Hello, ann."))
+        press("I'm logged in")
+        find(By.text("Logged in as ann"))
+        screenshot("site")
+        press("Log out")
+        press("Log in")
+        // The web view has forgotten it.
+        find(By.text("Nobody is logged in."), 60)
+        device.pressBack()
+
+        find(By.text("Log in"))
+        device.pressBack()
+        press("Gamma")
+        find(By.desc("Server")).click()
+        type("192.168.7.7")
+        // Android's question about the home network.
+        val allow = By.res("com.android.permissioncontroller:id/permission_allow_button")
+        find(allow).click()
+        press("Loud")
+        find(By.desc("Token")).click()
+        type("wrong")
+        find(By.textStartsWith("Gamma doesn't accept this token."))
+        find(By.desc("Token")).click()
+        type("good")
+        find(By.text("Logged in as ann"))
+        screenshot("server")
+        device.pressBack()
+        device.pressBack()
+        press("Popular")
+        find(By.textContains("Gamma"))
+    }
+
     @Test
     fun historyAndSettings() {
         watch()

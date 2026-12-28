@@ -5,10 +5,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use curiosa_core::types::{
-    Block, Comment, CommentPage, Creator, CreatorItem, Error, Features, Header, HomeSection, Info,
-    Link, Media, Protocol, Quality, Query, RequestError, Sort, Stream, Video, VideoItem, VideoPage,
+    Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, Error, Features,
+    Header, HomeSection, Info, Link, Media, NumberSetting, Protocol, Quality, Query, RequestError,
+    Setting, SettingKind, SettingOption, Sort, Stream, Video, VideoItem, VideoPage,
 };
-use curiosa_core::{Answer, CallError, Site};
+use curiosa_core::{Answer, CallError, Cookies, SettingValue, SettingValues, Site};
+use url::Url;
 
 const PAGE: usize = 12;
 const PAGES: usize = 3;
@@ -34,24 +36,55 @@ pub fn stopped() -> usize {
     STOPPED.load(Ordering::SeqCst)
 }
 
-/// Two sites that differ in how fast they are.
+/// Two sites that differ in how fast they are, and one that runs on someone's own server.
 pub fn sites() -> Vec<Arc<dyn Site>> {
-    vec![Arc::new(MadeUp::new("alpha", "Alpha")), Arc::new(MadeUp::new("beta", "Beta"))]
+    [("alpha", "Alpha"), ("beta", "Beta"), ("gamma", "Gamma")]
+        .map(|(id, name)| Arc::new(MadeUp::new(id, name)) as _)
+        .into()
 }
 
-struct MadeUp(Info);
+#[derive(Clone)]
+struct MadeUp {
+    info: Info,
+    /// Only Gamma has one.
+    server: Option<String>,
+    login: Option<Cookies>,
+}
+
+/// What Gamma can be set to.
+fn settings() -> Vec<Setting> {
+    let option = |id: &str, name: &str| SettingOption { id: id.into(), name: name.into() };
+    let order = ChoiceSetting {
+        default: "new".into(),
+        options: vec![option("new", "Newest"), option("old", "Oldest")],
+    };
+    let number = NumberSetting { default: 24, min: 10, max: 100 };
+    let setting = |id: &str, name: &str, description: &str, kind| Setting {
+        id: id.into(),
+        name: name.into(),
+        description: description.into(),
+        kind,
+    };
+    vec![
+        setting("server", "Server", "Where your Gamma is.", SettingKind::Server),
+        setting("loud", "Loud", "", SettingKind::Toggle(false)),
+        setting("per-page", "Videos on a page", "From 10 to 100.", SettingKind::Number(number)),
+        setting("order", "Order", "What comes first.", SettingKind::Choice(order)),
+    ]
+}
 
 impl MadeUp {
     fn new(id: &str, name: &str) -> Self {
-        Self(Info {
+        let own = id == "gamma";
+        let info = Info {
             id: id.into(),
             name: name.into(),
             version: 1,
             site_hosts: vec![format!("{id}.test")],
             media_hosts: vec![],
             login_values: vec![],
-            token_page: None,
-            settings: vec![],
+            token_page: own.then(|| "/tokens".into()),
+            settings: if own { settings() } else { vec![] },
             features: Features::RECOMMENDED
                 | Features::POPULAR
                 | Features::NEWEST
@@ -61,14 +94,19 @@ impl MadeUp {
                 | Features::MIN_DURATION
                 | Features::MAX_DURATION
                 | Features::UPLOADED_AFTER
-                | if id == "alpha" { Features::MIN_HEIGHT } else { Features::empty() },
+                | match id {
+                    "alpha" => Features::MIN_HEIGHT | Features::ACCOUNT | Features::REPORT_WATCHED,
+                    "gamma" => Features::ACCOUNT,
+                    _ => Features::empty(),
+                },
             sorts: vec![Sort::Newest, Sort::MostViewed, Sort::TopRated, Sort::Longest],
             filters: vec![],
-        })
+        };
+        Self { info, server: None, login: None }
     }
 
     fn id(&self) -> &str {
-        &self.0.id
+        &self.info.id
     }
 
     /// Answers after a moment, as a site does.
@@ -137,7 +175,38 @@ impl Drop for Slow {
 
 impl Site for MadeUp {
     fn info(&self) -> &Info {
-        &self.0
+        &self.info
+    }
+
+    fn with_settings(&self, values: &SettingValues) -> Option<Arc<dyn Site>> {
+        let server = match values.get("server") {
+            Some(SettingValue::Server(address)) => Some(address.clone()),
+            _ => None,
+        };
+        Some(Arc::new(Self { server, ..self.clone() }))
+    }
+
+    fn server(&self) -> Option<&str> {
+        self.server.as_deref()
+    }
+
+    fn logged_in(&self, login: Cookies) -> Option<Arc<dyn Site>> {
+        Some(Arc::new(Self { login: Some(login), ..self.clone() }))
+    }
+
+    /// Someone is logged in with the cookie `made-up-login=yes`, or the token `good`.
+    fn account(&self) -> Answer<'_, Account> {
+        let address = self.server.clone().unwrap_or_else(|| format!("https://{}.test", self.id()));
+        let fine =
+            Url::parse(&address).ok().zip(self.login.as_ref()).is_some_and(|(url, login)| {
+                login.header(&url).contains("made-up-login=yes")
+                    || login.authorization(&url).as_deref() == Some("Bearer good")
+            });
+        self.after(if fine {
+            Ok(Account { name: "ann".into(), premium: false })
+        } else {
+            Err(Error::LoginRequired.into())
+        })
     }
 
     fn parse_url<'a>(&'a self, url: &'a str) -> Answer<'a, Option<Link>> {

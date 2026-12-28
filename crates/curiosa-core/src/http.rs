@@ -10,8 +10,8 @@ use url::Url;
 use wreq::cookie::Jar;
 use wreq::redirect::Policy;
 use wreq::{Client, ClientBuilder};
-use wreq_util::{Platform, Profile};
 
+use crate::chromium::chromium;
 use crate::firefox::firefox;
 use crate::hosts::Hosts;
 use crate::masked::masked_url;
@@ -52,6 +52,40 @@ pub struct Cookie {
     pub path: String,
     /// In seconds since 1970, unless it has no end.
     pub expires: Option<i64>,
+}
+
+impl Cookie {
+    /// Reads a `Set-Cookie` header from this host, which is also how Android's web view hands out its
+    /// cookies.
+    pub fn from_header(header: &str, host: &str) -> Option<Self> {
+        let mut parts = header.split(';').map(str::trim);
+        let (name, value) = parts.next()?.split_once('=')?;
+        let mut cookie = Self {
+            name: name.trim().into(),
+            value: value.trim().into(),
+            domain: host.into(),
+            host_only: true,
+            path: "/".into(),
+            expires: None,
+        };
+        for part in parts {
+            let (key, value) = part.split_once('=').unwrap_or((part, ""));
+            let value = value.trim();
+            match key.trim().to_ascii_lowercase().as_str() {
+                "domain" if !value.is_empty() => {
+                    cookie.domain = value.trim_start_matches('.').to_ascii_lowercase();
+                    cookie.host_only = false;
+                }
+                "path" if value.starts_with('/') => cookie.path = value.into(),
+                "expires" => {
+                    let time = jiff::fmt::rfc2822::parse(value).ok();
+                    cookie.expires = time.map(|time| time.timestamp().as_second());
+                }
+                _ => {}
+            }
+        }
+        (!cookie.name.is_empty()).then_some(cookie)
+    }
 }
 
 impl fmt::Debug for Cookie {
@@ -304,11 +338,8 @@ impl Browser {
                 .read_timeout(Duration::from_secs(15))
                 .build()
         };
-        // Otherwise it says macOS, while the login comes from a browser on Linux.
-        let chromium = wreq_util::Emulation::builder();
-        let chromium = chromium.profile(Profile::Chrome149).platform(Platform::Linux).build();
         Ok(Self {
-            chromium: client(Client::builder().emulation(chromium))?,
+            chromium: client(Client::builder().emulation(chromium()))?,
             firefox: client(Client::builder().emulation(firefox()))?,
         })
     }
@@ -459,7 +490,29 @@ mod tests {
         names
     }
 
-    /// Chrome's profile is old and was never compared, and sites refuse old browsers.
+    #[test]
+    fn reads_cookies_from_headers() {
+        let read = |header| Cookie::from_header(header, "www.a.test").unwrap();
+        assert_eq!(
+            read("il=a=b; domain=.A.test; path=/x; expires=Wed, 27 Jan 2027 10:00:00 GMT; secure"),
+            Cookie {
+                name: "il".into(),
+                value: "a=b".into(),
+                domain: "a.test".into(),
+                host_only: false,
+                path: "/x".into(),
+                expires: Some(1_801_044_000),
+            }
+        );
+        let session = read("ss=1");
+        assert_eq!((session.domain.as_str(), session.host_only), ("www.a.test", true));
+        assert_eq!((session.path.as_str(), session.expires), ("/", None));
+        assert!(Cookie::from_header("nothing", "a.test").is_none());
+        assert!(Cookie::from_header("=1; path=/", "a.test").is_none());
+    }
+
+    /// This is the one that was compared with the newest version of the real browser first, and that
+    /// PornHub didn't refuse.
     #[test]
     fn looks_like_firefox_without_a_login() {
         assert_eq!(Cookies::default().engine(), Engine::Firefox);

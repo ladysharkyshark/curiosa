@@ -2,8 +2,9 @@
 
 The plan, from 2026-12-27, and what is built of it. Browsing and watching work: the start page, search,
 creators, videos with their comments, history, a few settings and the log
-([#36](https://github.com/ladysharkyshark/curiosa/issues/36)). Everything under "The order" after step 3
-is missing.
+([#36](https://github.com/ladysharkyshark/curiosa/issues/36)). So do the settings of sites, and logging in with
+a token or the WebView ([#38](https://github.com/ladysharkyshark/curiosa/issues/38)). The rest of "The order" after
+step 3 is missing.
 
 The owner wants it made like [Obelus](https://github.com/ladysharkyshark/obelus), their music player for
 Android, but with the look of our Linux app. Everything about Obelus here comes from its code and documents
@@ -153,14 +154,20 @@ Outside the app, it goes on in Android's small window above other apps. The owne
   and Mozilla's GeckoView, which would make the app much larger.
   - So here someone types the password inside Curiosa, although Curiosa doesn't read it.
   - `CookieManagerCompat.getCookieInfo` in `androidx.webkit` returns the cookies with their domain, path and end,
-    as `Core::log_in` needs them. Afterwards, everything in the WebView is deleted.
+    as `Core::log_in` needs them. Everything in the WebView is deleted before and after a login.
+  - Someone says when they are logged in, by pressing a button. Asking the site after every page could look
+    like an attack, and guessing from the cookies would need rules for every site.
+  - The top of the page always has the host, because someone types a password there. Only HTTPS opens, and other
+    apps can't take part.
+  - The WebView's statistics and Google's Safe Browsing are off, because both tell Google something about it.
   - Sites with a token, such as Lewdex, don't need this.
-- **Which browser we look like**: Firefox without a login, as on Linux. With one, Chrome on Android, because the WebView is made from
-  Chromium. On Linux it is Firefox or Chrome on Linux. `wreq-util` 0.2.1 has a profile for it, but only for
-  Chrome 149. It has to be compared with the phone's real one, as [sites.md](sites.md) did for Firefox,
-  because PornHub has refused us before.
+- **Which browser we look like**: Firefox without a login, as on Linux. With one, Chrome, because the WebView is made from
+  Chromium. Not Chrome on Android but on Linux, because the plugins read the pages for computers. Chrome on
+  Android looks the same when someone asks for those pages. The core and the WebView get the version, the name
+  and the brands from the same place, `chromium.rs`, and [sites.md](sites.md) says how it was compared.
 - **A server at home**, such as someone's own Lewdex, needs Android's permission for the local network since
-  Android 17. The app asks when someone enters such an address, and not before.
+  Android 17. The app asks when someone enters such an address, and not before. Without it, connections only time
+  out.
 - **New videos of subscriptions** are looked for while the app is open, as on Linux.
 - **Moving from Linux** works with the export that exists. It has no logins.
 
@@ -181,7 +188,7 @@ Each step ends with something that the owner can install and try.
 6. **The app lock, tests of updating, and the first release**
    ([#20](https://github.com/ladysharkyshark/curiosa/issues/20)).
 
-Steps 3 to 5 are in [#19](https://github.com/ladysharkyshark/curiosa/issues/19).
+The owner wanted logins before step 4 (2026-12-28). Steps 3 to 5 are in [#19](https://github.com/ladysharkyshark/curiosa/issues/19).
 
 The app ID will be `io.github.ladysharkyshark.curiosa`. It and the signing key can never change after the
 first release. Debug builds are a separate app with their own data.

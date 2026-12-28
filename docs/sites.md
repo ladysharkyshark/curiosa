@@ -50,7 +50,8 @@ a login. Both took 5.6 seconds, and the others about one. Firefox on the same ph
 problem, and neither did the app in an emulator on the same VPN. Without a login, the app looked like Chrome 149
 on Linux until then, which was old and never compared with the real one. A run without a login on the day
 before was refused too, while runs with a login from Firefox weren't. So that is the likely reason, and since
-2026-12-28 the app looks like Firefox without a login. Whether that helps isn't known yet.
+2026-12-28 the app looks like Firefox without a login. Whether that helps on the phone isn't known yet. In the
+emulator, 8 pages and a video at 1080p worked, and no headers took longer than 0.6 seconds.
 
 ## Both
 
@@ -75,8 +76,15 @@ To renew them for a newer Firefox:
    `network.dns.localDomains` to the name of the server, and open it with `firefox --headless`.
 3. Compare with what the app's client sends to the same server.
 
-Known differences that are left: every page looks as if someone typed its address, without a `Referer`, and so
-do pictures. Chrome is still 149, and wasn't compared. Only logins from Chrome and its relatives use it.
+`chromium.rs` does the same for logins from Chrome and its relatives. On 2026-12-28 Chrome for Testing 159 was
+compared with `wreq-util`'s Chrome 149. Besides the version, the place and value of `Accept-Encoding`, `Accept`
+and the priority of HTTP/2 streams differed. Those are fixed. The new signatures with ML-DSA and the extension
+0xca34 are still missing, because the TLS library doesn't have them. To renew it, start Chrome with
+`--host-resolver-rules="MAP look.test 127.0.0.1" --ignore-certificate-errors`, and open the server from above.
+The names and versions of its brands are different each time.
+
+Another difference that is left: every page looks as if someone typed its address, without a `Referer`, and so
+do pictures.
 
 While the app runs, the cookies that a site sets for someone who is logged in stay from call to call, as in
 a browser. Requests without a login start without any, and look like Firefox.
@@ -89,6 +97,7 @@ a browser. Requests without a login start without any, and look like Firefox.
 - There are two kinds of HLS servers. Those with `.m4s` parts want a `Referer`. Those with `.ts` parts also
   want a `User-Agent`, and otherwise answer 410. Which one answers is luck, so test HLS several times.
   From Android, with the name of its HTTP library as `User-Agent`, all nine streams of a video got 410.
+  With Firefox's name they play.
 - Who someone follows is in three lists: models, pornstars and channels.
 - Ordinary users have no single list of their videos, so the plugin says `Unsupported` for them.
 - `/subscriptions` has the videos of everyone that the account follows, the newest first, 35 on a page, and

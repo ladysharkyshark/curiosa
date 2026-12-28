@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection};
 use curiosa_core::{
-    CallError, Feed, FeedState, PageRequest, Share, SiteCreator, What, l10n, words,
+    CallError, Feed, FeedState, Login, PageRequest, SettingValues, Share, SiteCreator, What, l10n,
+    words,
 };
 
 use crate::core::Core;
@@ -117,8 +118,26 @@ struct ListState {
     /// What Kotlin has.
     sent: Vec<VideoRow>,
     creator: Option<About>,
-    /// How many places each site got when it started.
+    /// What the answers of the sites depended on when it started.
+    basis: Basis,
+}
+
+/// If any of this changes, the sites can have other videos.
+#[derive(PartialEq)]
+struct Basis {
+    /// How many places each site gets.
     shares: BTreeMap<String, Share>,
+    /// What someone set for the plugins.
+    plugins: BTreeMap<String, SettingValues>,
+    logins: Vec<Login>,
+}
+
+impl Basis {
+    fn of(core: &curiosa_core::Core) -> Self {
+        let settings = core.library().settings();
+        let logins = log_problem(core.library().logins()).unwrap_or_default();
+        Self { shares: settings.shares, plugins: settings.plugins, logins }
+    }
 }
 
 struct About {
@@ -155,7 +174,7 @@ impl Core {
             loading: HashMap::new(),
             sent: vec![],
             creator,
-            shares: core.library().settings().shares,
+            basis: Basis::of(&core),
         };
         let list = Arc::new(Inner {
             core,
@@ -217,12 +236,12 @@ impl VideoList {
         {
             let mut state = self.0.state();
             let new = new_feed(&self.0.core, state.feed.what(), self.0.site.as_ref());
-            let shares = self.0.core.library().settings().shares;
-            // Someone can have turned a site on or off, or want more of it.
-            if shares != state.shares
+            let basis = Basis::of(&self.0.core);
+            // Someone can have turned a site on or off, or logged in.
+            if basis != state.basis
                 || !new.sites().map(|(site, _)| site).eq(state.feed.sites().map(|(site, _)| site))
             {
-                state.shares = shares;
+                state.basis = basis;
                 state.start_again(new);
             }
             state.feed.refresh();

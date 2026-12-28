@@ -37,8 +37,6 @@ import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.Settings
-import io.github.ladysharkyshark.curiosa.core.Share
-import io.github.ladysharkyshark.curiosa.core.SiteSwitch
 import io.github.ladysharkyshark.curiosa.core.logText
 import io.github.ladysharkyshark.curiosa.core.qualityName
 import io.github.ladysharkyshark.curiosa.labels
@@ -48,18 +46,11 @@ import kotlinx.coroutines.withContext
 
 private val HEIGHTS: List<UInt?> = listOf(null, 2160u, 1440u, 1080u, 720u, 480u)
 
-private fun nameOf(share: Share) =
-    when (share) {
-        Share.LESS -> labels.shareLess
-        Share.NORMAL -> labels.shareNormal
-        Share.MORE -> labels.shareMore
-    }
 
 @Composable
 fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit, onBack: () -> Unit) {
     var settings by remember { mutableStateOf(curiosa.core.settings()) }
     var choosesHeight by remember { mutableStateOf(false) }
-    var choosesShare by remember { mutableStateOf<SiteSwitch?>(null) }
     val change = { new: Settings ->
         settings = new
         curiosa.changeSettings(new)
@@ -85,34 +76,11 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
             }
             Heading(labels.sites)
             for (site in settings.sites) {
-                SwitchLine(site.name, null, site.on) { on ->
-                    val sites = settings.sites.map { if (it.id == site.id) it.copy(on = on) else it }
-                    change(settings.copy(sites = sites))
-                }
-            }
-            Heading(labels.mixedLists)
-            Muted(
-                labels.mixedListsDetails,
-                Modifier.padding(horizontal = EDGE),
-            )
-            for (site in settings.sites.filter { it.on }) {
-                Line(site.name, nameOf(site.share)) { choosesShare = site }
+                Line(site.name, if (site.on) site.account else labels.siteOff) { onOpen(Page.Site(site.id)) }
             }
             Heading(labels.somethingWrong)
             Line(labels.log, labels.logDetails) {
                 onOpen(Page.Log)
-            }
-        }
-    }
-    choosesShare?.let { site ->
-        Sheet({ choosesShare = null }) {
-            for (share in Share.entries) {
-                ChoiceLine(nameOf(share), share == site.share) {
-                    choosesShare = null
-                    val sites =
-                        settings.sites.map { if (it.id == site.id) it.copy(share = share) else it }
-                    change(settings.copy(sites = sites))
-                }
             }
         }
     }
@@ -129,7 +97,7 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
 }
 
 @Composable
-private fun Heading(words: String) {
+fun Heading(words: String) {
     Text(
         words,
         Modifier.padding(EDGE, 20.dp, EDGE, 6.dp).semantics { heading() },
@@ -139,7 +107,7 @@ private fun Heading(words: String) {
 }
 
 @Composable
-private fun Line(title: String, words: String, onClick: () -> Unit) {
+fun Line(title: String, words: String, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
             .clickable(onClick = onClick)
@@ -152,7 +120,7 @@ private fun Line(title: String, words: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SwitchLine(title: String, words: String?, isOn: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchLine(title: String, words: String?, isOn: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .toggleable(isOn, role = Role.Switch, onValueChange = onChange)

@@ -317,6 +317,9 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
 
         override fun onVideoSizeChanged(size: VideoSize) {
             if (size.width == 0 || size.height == 0) return
+            if (_playing.value.hasPicture) {
+                logLine(Level.INFO, "$site: now ${size.width}x${size.height}")
+            }
             val shape = size.width * size.pixelWidthHeightRatio / size.height
             _playing.update { it.copy(shape = shape) }
         }

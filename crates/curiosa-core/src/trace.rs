@@ -78,13 +78,21 @@ pub fn describe(
     text + &format!(", headers after {:.2} s, sent {}", time.as_secs_f32(), names(cookies))
 }
 
-/// The names of cookies. Digits can belong to an account.
+/// The names of cookies. Digits can belong to an account, and long rows of hexadecimal digits can be
+/// calculated from the visitor.
 pub fn names<T: AsRef<str>>(cookies: &[T]) -> String {
     if cookies.is_empty() {
         return "no cookies".into();
     }
-    let names: Vec<_> = cookies.iter().map(|name| mask(name.as_ref())).collect();
+    let names: Vec<_> = cookies.iter().map(|name| masked(name.as_ref())).collect();
     format!("the cookies {}", names.join(" "))
+}
+
+fn masked(name: &str) -> String {
+    let is_code = |part: &str| part.len() >= 12 && part.bytes().all(|b| b.is_ascii_hexdigit());
+    let parts: Vec<_> =
+        name.split('_').map(|part| if is_code(part) { "*".into() } else { mask(part) }).collect();
+    parts.join("_")
 }
 
 #[cfg(test)]
@@ -99,5 +107,6 @@ mod tests {
         assert_eq!(numbers.of("a"), (1, false));
         assert_eq!(names::<&str>(&[]), "no cookies");
         assert_eq!(names(&["il", "u123"]), "the cookies il u000");
+        assert_eq!(names(&["fg_0123456789abcdefabcdef"]), "the cookies fg_*");
     }
 }

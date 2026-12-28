@@ -30,6 +30,7 @@ mod answers;
 #[cfg(target_os = "linux")]
 mod browsers;
 mod checks;
+mod chromium;
 mod comments;
 mod core;
 mod download;
@@ -59,6 +60,7 @@ pub use accounts::{Copied, LoginError};
 #[cfg(target_os = "linux")]
 pub use browsers::{InstalledBrowser, installed_browsers};
 pub use checks::{CHECK, CHECK_AGAIN, CHECK_NOW, Checked, Look};
+pub use chromium::{CHROME_USER_AGENT, chrome_brands};
 pub use comments::{Comments, Thread};
 pub use core::{Core, StartError};
 pub use download::DownloadChanges;
