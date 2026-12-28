@@ -341,6 +341,7 @@ fn is_from_script(request: &Request) -> bool {
     request.method != Method::Get
         || has("x-requested-with", "")
         || has("accept", "application/json")
+        || has("accept", "*/*")
 }
 
 /// Changes the headers for opening a page into those for a script. Recorded from Firefox 162 and
@@ -580,6 +581,7 @@ mod tests {
         };
         assert!(!is_from_script(&request(Method::Get, &[("Referer", "https://www.a.test/")])));
         assert!(is_from_script(&request(Method::Get, &[("x-requested-with", "XMLHttpRequest")])));
+        assert!(is_from_script(&request(Method::Get, &[("Accept", "*/*")])));
         assert!(is_from_script(&request(Method::Post, &[])));
         let site = |from| fetch_site(&request(Method::Post, &[("Origin", from)]));
         assert_eq!(site("https://www.a.test"), "same-origin");

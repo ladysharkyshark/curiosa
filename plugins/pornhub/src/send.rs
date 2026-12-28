@@ -15,6 +15,8 @@ use crate::{SITE, is_id, page};
 const VIEW: &str = "/svvt/add?";
 /// The name under which the last video is kept whose view was reported.
 const VIEWED: &str = "viewed";
+/// The name under which the number of the account is kept.
+const ACCOUNT: &str = "account";
 const VIEWED_SECONDS: u32 = 60 * 60;
 
 /// What the buttons below a video need.
@@ -55,13 +57,37 @@ fn account_number(page: &str) -> Option<&str> {
     Some(&value[..end]).filter(|number| !number.is_empty())
 }
 
+/// Keeps the number of the account for later calls.
+pub fn remember_account(page: &str) {
+    if let Some(number) = account_number(page) {
+        remember(ACCOUNT, number, VIEWED_SECONDS);
+    }
+}
+
+fn with_account(request: Request, number: Option<&str>) -> Request {
+    match number {
+        Some(number) => request.header("__m", number),
+        None => request,
+    }
+}
+
+/// What the older scripts of the site add, which still send most things.
+fn old_script(request: Request) -> Request {
+    request.header("X-Requested-With", "XMLHttpRequest")
+}
+
+/// With the headers of the site's older scripts.
+pub fn as_script(request: Request, from: &str) -> Request {
+    let request = old_script(request).header("Accept", "*/*").header("Referer", from);
+    with_account(request.header("Origin", SITE), recall(ACCOUNT).as_deref())
+}
+
 /// As the site's scripts do. The answer is JSON.
 async fn send(request: Request, from: &str) -> Result<Value> {
-    let request = request
-        .header("Accept", "application/json, text/javascript, */*; q=0.01")
-        .header("X-Requested-With", "XMLHttpRequest")
-        .header("Origin", SITE)
-        .header("Referer", from);
+    let mut request = request.header("Accept", "*/*").header("Referer", from);
+    if request.method != Method::Get {
+        request = request.header("Origin", SITE);
+    }
     let answer = request.send().await?;
     // Nobody has seen all of the answers yet.
     let value = serde_json::from_slice(&answer.body).unwrap_or_default();
@@ -78,13 +104,15 @@ pub async fn view(id: String, ticket: Option<String>) -> Result<()> {
         Some(ticket) => ticket,
         None => {
             let page = page(&from).await?;
+            remember_account(&page);
             if !is_logged_in(&buttons(&page)?) {
                 return Err(Error::LoginRequired);
             }
             view_ticket(&settings(&page)?).or_changed("no address that counts views")?
         }
     };
-    send(Request::get(format!("{SITE}{ticket}")), &from).await?;
+    let request = Request::get(format!("{SITE}{ticket}"));
+    send(with_account(request, recall(ACCOUNT).as_deref()), &from).await?;
     remember(VIEWED, &id, VIEWED_SECONDS);
     Ok(())
 }
@@ -104,24 +132,38 @@ pub async fn like(id: String, liked: bool) -> Result<()> {
         log::debug!("the site knows that already");
         return Ok(());
     }
-    let path = buttons["voteUrl"].as_str().filter(|path| path.starts_with('/'));
-    let body = json!({
-        "id": buttons["itemId"],
-        "vkey": buttons["vkey"],
-        "current": buttons["currentUp"],
-        "value": 1,
-        "token": buttons["token"],
-    });
-    let url = format!("{SITE}{}", path.or_changed("no address for a like")?);
-    let mut request = Request::post_json(url, &body);
-    if let Some(number) = account_number(&page) {
-        request = request.header("__m", number);
-    }
     // The site's page says so once it has reported the view.
-    if recall(VIEWED).is_some_and(|viewed| viewed == id) {
-        request = request.header("X-SVVT", "1");
-    }
-    send(request, &from).await.map(drop)
+    let viewed = recall(VIEWED).is_some_and(|viewed| viewed == id);
+    send(like_request(&buttons, account_number(&page), viewed)?, &from).await.map(drop)
+}
+
+/// What the button sends. The site has a newer way, and the page says which one it uses.
+fn like_request(buttons: &Value, account: Option<&str>, viewed: bool) -> Result<Request> {
+    let path = buttons["voteUrl"].as_str().filter(|path| path.starts_with('/'));
+    let url = format!("{SITE}{}", path.or_changed("no address for a like")?);
+    let request = if buttons["useFetch"] == true {
+        let body = json!({
+            "item_id": buttons["itemId"],
+            "token": buttons["token"],
+            "type": buttons["controller"],
+            "value": true,
+        });
+        // This one only names the account together with the view.
+        with_account(Request::post_json(url, &body), account.filter(|_| viewed))
+    } else {
+        let body = json!({
+            "id": buttons["itemId"],
+            "vkey": buttons["vkey"],
+            "current": buttons["currentUp"],
+            "value": 1,
+            "token": buttons["token"],
+        });
+        let mut request = Request::post(url);
+        request.body = body.to_string().into_bytes();
+        let request = request.header("Content-Type", "application/json; charset=UTF-8");
+        with_account(old_script(request), account)
+    };
+    Ok(if viewed { request.header("X-SVVT", "1") } else { request })
 }
 
 /// The button of a creator's page. It has the addresses for models, pornstars, channels and users, which
@@ -147,16 +189,23 @@ fn subscribe_path(page: &str, subscribed: bool) -> Result<Option<String>> {
     Ok(Some(path.or_changed("no address to subscribe")?.into()))
 }
 
+fn subscribe_request(path: &str, account: Option<&str>) -> Request {
+    let request = Request::post(format!("{SITE}{path}"))
+        .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+    with_account(old_script(request), account)
+}
+
 pub async fn subscribe(creator: String, subscribed: bool) -> Result<()> {
     if creator_id(&format!("/{creator}")).as_ref() != Some(&creator) {
         return Err(Error::NotFound);
     }
     let from = format!("{SITE}/{creator}");
-    let Some(path) = subscribe_path(&page(&from).await?, subscribed)? else {
+    let page = page(&from).await?;
+    let Some(path) = subscribe_path(&page, subscribed)? else {
         log::debug!("the site knows that already");
         return Ok(());
     };
-    let answer = send(Request::post(format!("{SITE}{path}")), &from).await?;
+    let answer = send(subscribe_request(&path, account_number(&page)), &from).await?;
     if answer["success"] == "PASS" {
         Ok(())
     } else {
@@ -186,6 +235,53 @@ mod tests {
         assert_eq!(account_number("var liuIdOrNull = '1234567890';"), Some("1234567890"));
         assert_eq!(account_number("var liuIdOrNull = null;"), None);
         assert_eq!(account_number("<p>"), None);
+    }
+
+    fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
+        request.headers.iter().find(|header| header.name == name).map(|header| &*header.value)
+    }
+
+    #[test]
+    fn likes_as_the_page_does() {
+        let mut values = json!({
+            "voteUrl": "/api/v1/video/rate?token=T", "itemId": 5, "vkey": "v", "currentUp": 3,
+            "token": "T", "controller": "video", "useFetch": false,
+        });
+        let request = like_request(&values, Some("12"), false).unwrap();
+        assert_eq!(request.url, format!("{SITE}/api/v1/video/rate?token=T"));
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        let expected = json!({ "id": 5, "vkey": "v", "current": 3, "value": 1, "token": "T" });
+        assert_eq!(body, expected);
+        assert_eq!(header(&request, "Content-Type"), Some("application/json; charset=UTF-8"));
+        assert_eq!(header(&request, "X-Requested-With"), Some("XMLHttpRequest"));
+        assert_eq!(header(&request, "__m"), Some("12"));
+        assert_eq!(header(&request, "X-SVVT"), None, "no view was reported");
+        let request = like_request(&values, None, true).unwrap();
+        assert_eq!(header(&request, "X-SVVT"), Some("1"));
+        assert_eq!(header(&request, "__m"), None);
+
+        values["useFetch"] = json!(true);
+        let request = like_request(&values, Some("12"), false).unwrap();
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        let expected = json!({ "item_id": 5, "token": "T", "type": "video", "value": true });
+        assert_eq!(body, expected);
+        assert_eq!(header(&request, "X-Requested-With"), None);
+        assert_eq!(header(&request, "__m"), None);
+        let request = like_request(&values, Some("12"), true).unwrap();
+        assert_eq!((header(&request, "__m"), header(&request, "X-SVVT")), (Some("12"), Some("1")));
+
+        values["voteUrl"] = json!("https://elsewhere.test/");
+        assert!(like_request(&values, None, false).is_err());
+    }
+
+    #[test]
+    fn subscribes_as_the_page_does() {
+        let request = subscribe_request("/user/subscribe_add_json?id=1&token=T", Some("12"));
+        assert_eq!(request.url, format!("{SITE}/user/subscribe_add_json?id=1&token=T"));
+        let form = "application/x-www-form-urlencoded; charset=UTF-8";
+        assert_eq!(header(&request, "Content-Type"), Some(form));
+        assert_eq!(header(&request, "X-Requested-With"), Some("XMLHttpRequest"));
+        assert_eq!(header(&request, "__m"), Some("12"));
     }
 
     #[test]

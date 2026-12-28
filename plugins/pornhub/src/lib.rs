@@ -53,6 +53,7 @@ impl Plugin for PornHub {
                 | Features::SUBSCRIPTIONS
                 | Features::NEW_VIDEOS
                 | Features::REPORT_VIEW
+                | Features::WATCH_HISTORY
                 | Features::SET_LIKED
                 | Features::SET_SUBSCRIBED
                 | Features::LIBRARY_SIZE
@@ -135,6 +136,7 @@ impl Plugin for PornHub {
         }
         let url = video::url(&id);
         let page = page(&url).await?;
+        send::remember_account(&page);
         let settings = video::settings(&page)?;
         // The MP4 files are in a list of their own. If that fails, HLS can still work.
         let files = match video::files_url(&settings) {
@@ -188,6 +190,10 @@ impl Plugin for PornHub {
 
     async fn shorts(_: ShortsSource, cursor: Option<String>) -> Result<ShortPage> {
         shorties::shorts(cursor, Self::settings().longest_shorties).await
+    }
+
+    async fn watch_history(cursor: Option<String>) -> Result<VideoPage> {
+        account::watch_history(cursor).await
     }
 
     async fn report_view(video: String, ticket: Option<String>) -> Result<()> {

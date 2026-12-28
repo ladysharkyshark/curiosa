@@ -152,18 +152,36 @@ a browser. Requests without a login start without any, and look like Firefox.
 
 ### Telling it what someone does
 
-Read on 2026-12-28 in the site's pages and scripts, and tried once with a login on the same day. **The like was
-refused** with a 429 and a page about robots, after 18 loads that all worked, at least 10 seconds apart. So the
-test stopped there, and subscriptions weren't tried. The view got a 200, but that doesn't prove that it counted.
+Read on 2026-12-28 in the site's pages and scripts, and tried on the same day with a login, at least 10 seconds
+between two loads.
 
-- The site's script sends two headers with a like that the plugin didn't have then: `__m` with the number of the
-  account, from `liuIdOrNull` on the page, and `X-SVVT: 1` if that page has reported its view. The plugin has both
-  now, the second only if it really reported the view. It isn't known whether that was the reason.
+| | |
+|---|---|
+| Subscribing, and taking it back | Works. Read again after both |
+| Report of a view | 200 and `"ok"`. That doesn't prove that it counted |
+| Watch history | Works, 3 pages read |
+| Like | **Doesn't work.** 429, each of 3 times on 2 videos, with the site's page for errors |
 
+- What was changed for the like, without success: the headers of a script instead of an opened page, `__m`,
+  `X-SVVT: 1` after a reported view, and the token of the same page whose view was reported, with the text of the
+  body exactly as the site's script writes it. A real Firefox sent the same headers to a local server, apart from
+  their order and `TE`. So the reason is still unknown.
+- **A refused like still leaves something behind.** The video is then in the account's `/likedvideos`, although its
+  own page says that it isn't liked. So look there after a test. That page takes one out with
+  `GET /likedvideos/delete?id=NUMBER&type=video`, with `data-video-id` as the number. Its button at the top clears the
+  whole list, so never send that one.
+- The page of the Shorties likes with `POST /shorties/rate?value=1&current=…&vkey=…&token=…`, without a body, and with
+  `X-Request-Token`. That got a 200 with `[]`, but the Shortie wasn't liked afterwards, and wasn't in `/likedvideos`.
+- The site's script sends two headers with a like: `__m` with the number of the account, from `liuIdOrNull` on the
+  page, and `X-SVVT: 1` if that page has reported its view. The plugin sends the second only if it reported the view.
+- **Opening a video's page with a login puts it into the watch history**, before any view is reported. So the
+  setting for reporting views doesn't keep a video out of it.
+- The watch history is at `/users/NAME/videos/recent`, in `ul#moreData`. `#videosContainer` is only its heading. The
+  next pages come from `POST …/recent/ajax?o=mr&page=2`, and `#moreDataBtn` says how many there are.
 - Every page has one token for all of these. `WIDGET_RATINGS_LIKE_FAV` on a video's page is JSON with that
   token, the addresses and how it is now.
 - **Like:** `POST /api/v1/video/rate?token=…` with JSON. `userVotedVideoDetail` is 1 for a like, 0 for a dislike,
-  and `null` for neither. The button sends the same again to take it back, so find out first how it is.
+  and `null` or -1 for neither. The button sends the same again to take it back, so find out first how it is.
   Likes have a list of their own, `/likedvideos`. Favorites are separate, at `/video/favourite`.
 - **Subscribe:** there are three addresses, for users and models, for pornstars, and for channels, and each has
   numbers of its own. So take `data-subscribe-url` or `data-unsubscribe-url` from the button on the creator's
