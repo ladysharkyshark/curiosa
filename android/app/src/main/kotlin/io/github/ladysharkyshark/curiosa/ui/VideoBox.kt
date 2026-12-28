@@ -19,11 +19,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -273,7 +273,11 @@ private fun Seeker(video: OpenVideo, length: Long, modifier: Modifier, onSlide: 
                 chosen = -1f
                 onSlide(false)
             },
-            colors = SliderDefaults.colors(inactiveTrackColor = Color.White.copy(alpha = 0.35f)),
+            // Thin, as on Linux.
+            thumb = {
+                Box(Modifier.size(14.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            },
+            track = { ProgressLine(it.value, height = 4.dp) },
         )
         Text(clock(length), style = MaterialTheme.typography.labelLarge)
     }

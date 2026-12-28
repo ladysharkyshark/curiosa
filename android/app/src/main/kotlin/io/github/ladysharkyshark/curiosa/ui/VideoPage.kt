@@ -148,8 +148,8 @@ private fun About(video: OpenVideo, page: WatchView, onOpen: (Page) -> Unit) {
         Row(Modifier.padding(horizontal = 4.dp)) {
             page.url?.let { url -> LinkButton("Share") { context.share(url) } }
             LinkButton(if (page.ai) "Not AI" else "Mark as AI") { video.mark(!page.ai) }
-            page.creator?.let { creator ->
-                LinkButton(if (page.creatorAi) "${creator.name} isn't AI" else "All of ${creator.name} is AI") {
+            if (page.creator != null) {
+                LinkButton(if (page.creatorAi) "Uploader isn't AI" else "Mark uploader as AI") {
                     video.markCreator(!page.creatorAi)
                 }
             }

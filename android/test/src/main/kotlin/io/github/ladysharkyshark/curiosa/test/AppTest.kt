@@ -133,7 +133,9 @@ class AppTest {
         device.pressBack()
         find(By.text("Related"))
 
-        // Android's small window, only with the video.
+        // Android's small window, only with the video. It has to play for that, and it is short.
+        if (!device.hasObject(By.desc("Full screen"))) pressIcon("Video")
+        device.findObject(By.desc("Play"))?.click()
         device.pressHome()
         screenshot("window")
         val windows = device.executeShellCommand("dumpsys activity activities")
