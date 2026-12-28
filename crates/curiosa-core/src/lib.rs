@@ -45,7 +45,7 @@ mod plugin_log;
 mod plugin_settings;
 mod plugins;
 mod repo;
-mod search;
+pub mod search;
 mod sends;
 mod site;
 mod stream;

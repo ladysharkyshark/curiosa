@@ -54,7 +54,7 @@ impl Core {
     /// Loads all plugins. Folders that don't exist are skipped. Which file is used if several have the
     /// same ID is in `docs/plugin-repos.md`. Needs a Tokio runtime.
     pub async fn load(setup: Setup, library: Library) -> Result<Self, StartError> {
-        let runtime = Runtime::new()?;
+        let runtime = Runtime::with_config(setup.wasmtime.clone().unwrap_or_default())?;
         let fetch = match &setup.fetch {
             Some(fetch) => fetch.clone(),
             None => Arc::new(Browser::new()?),

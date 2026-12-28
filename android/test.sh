@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the app in Android's emulator, without a window or sound. It needs /dev/kvm. The arguments go to
-# Gradle. What the app measured there is printed at the end.
+# Gradle. The pictures of the app are in `android/app/build/screenshots` after that.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -48,14 +48,14 @@ done
 echo "The emulator is ready after $SECONDS s."
 adb logcat -G 16M
 
+adb shell rm -f '/data/local/tmp/curiosa-*'
 result=0
-gradle :test:connectedTrialAndroidTest -Pabi=x86_64 "$@" || result=$?
+gradle :test:connectedSampleAndroidTest -Pabi=x86_64 "$@" || result=$?
+rm -rf app/build/screenshots
 mkdir -p app/build/screenshots
-for picture in start video end; do
-    adb pull "/data/local/tmp/curiosa-$picture.png" app/build/screenshots/ >/dev/null || true
+for picture in $(adb shell ls /data/local/tmp | tr -d '\r' | grep '^curiosa-.*png$'); do
+    adb pull "/data/local/tmp/$picture" "app/build/screenshots/${picture#curiosa-}" >/dev/null || true
 done
-echo "What the app measured:"
-adb logcat -d -v raw -s Measured:I
 if ((result)); then
     adb logcat -d -b main -b crash -v time AndroidRuntime:E DEBUG:F TestRunner:E '*:S' | tail -n 200
 fi

@@ -1,0 +1,360 @@
+//! The app's way into the core.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use curiosa_core::types::{Codec, Error, Link, RequestError};
+use curiosa_core::{CallError, Library, LibraryError, Setup, StartError, words};
+use wasmtime::{Cache, CacheConfig, Config};
+
+use crate::known::{Known, Person};
+use crate::run::run;
+
+/// The sites and the library. There is only one of these.
+#[derive(uniffi::Object)]
+pub struct Core {
+    pub(crate) core: curiosa_core::Core,
+    pub(crate) known: Arc<Known>,
+}
+
+/// Where everything is.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Folders {
+    /// For what has to stay.
+    pub data: String,
+    /// For compiled plugins. Android empties it when the app is updated.
+    pub code: String,
+    /// With the plugins that come with the app.
+    pub plugins: String,
+}
+
+/// How a video is compressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[allow(missing_docs, reason = "their names say it")]
+pub enum VideoCodec {
+    H264,
+    H265,
+    Vp9,
+    Av1,
+}
+
+impl From<VideoCodec> for Codec {
+    fn from(codec: VideoCodec) -> Self {
+        match codec {
+            VideoCodec::H264 => Self::H264,
+            VideoCodec::H265 => Self::H265,
+            VideoCodec::Vp9 => Self::Vp9,
+            VideoCodec::Av1 => Self::Av1,
+        }
+    }
+}
+
+/// What kind of problem it is, for what the app can do about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ProblemKind {
+    /// Someone has to log in first, or again.
+    Login,
+    /// It isn't there, or not any more.
+    Gone,
+    /// There is no connection, or it is too slow.
+    Connection,
+    /// Anything else.
+    Other,
+}
+
+/// Why something didn't work, in words for people.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum Problem {
+    /// A site or its plugin.
+    #[error("{words}")]
+    Site {
+        /// What can be done about it.
+        kind: ProblemKind,
+        /// What to say.
+        words: String,
+    },
+    /// The library on this phone.
+    #[error("{words}")]
+    Library {
+        /// What to say.
+        words: String,
+    },
+    /// The app can't start.
+    #[error("{words}")]
+    Start {
+        /// What to say.
+        words: String,
+    },
+}
+
+impl From<LibraryError> for Problem {
+    fn from(error: LibraryError) -> Self {
+        Self::Library { words: format!("Curiosa's library on this phone has a problem: {error}.") }
+    }
+}
+
+impl From<StartError> for Problem {
+    fn from(error: StartError) -> Self {
+        Self::Start { words: format!("Curiosa can't start: {error}.") }
+    }
+}
+
+impl Problem {
+    /// `name` is that of the site.
+    pub fn of_site(name: &str, error: &CallError) -> Self {
+        let kind = match error {
+            CallError::LoggedOut
+            | CallError::LoginExpired
+            | CallError::Site(Error::LoginRequired) => ProblemKind::Login,
+            CallError::Site(Error::NotFound | Error::Request(RequestError::Status(404 | 410))) => {
+                ProblemKind::Gone
+            }
+            CallError::TimedOut
+            | CallError::Site(Error::Request(RequestError::TimedOut | RequestError::Network(_))) => {
+                ProblemKind::Connection
+            }
+            _ => ProblemKind::Other,
+        };
+        Self::Site { kind, words: words::error(name, error) }
+    }
+}
+
+/// What someone can change. The other settings of the core have no place in the app yet.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Settings {
+    /// Whether videos that were made with AI stay out of all lists.
+    pub hide_ai: bool,
+    /// The best quality to play, such as 720, or `None` to choose it automatically.
+    pub max_height: Option<u32>,
+    /// Whether new videos stay out of the history.
+    pub history_paused: bool,
+    /// All sites, by name.
+    pub sites: Vec<SiteSwitch>,
+}
+
+/// A site that someone can turn off.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SiteSwitch {
+    /// The ID of the site.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+    /// Whether it is in lists and searches.
+    pub on: bool,
+}
+
+/// What is at an address.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Found {
+    /// A video.
+    Video {
+        /// The ID of the site.
+        site: String,
+        /// The video's ID there.
+        id: String,
+    },
+    /// Someone's page.
+    Creator {
+        /// Who. The name isn't known yet, so it is empty.
+        person: Person,
+    },
+}
+
+#[cfg(not(feature = "made-up"))]
+fn sites() -> Vec<Arc<dyn curiosa_core::Site>> {
+    vec![]
+}
+
+#[cfg(feature = "made-up")]
+use crate::made_up::sites;
+
+#[uniffi::export]
+impl Core {
+    /// Opens the library, and loads the plugins. Takes a moment.
+    #[uniffi::constructor]
+    pub async fn open(
+        folders: Folders,
+        slow_codecs: Vec<VideoCodec>,
+    ) -> Result<Arc<Self>, Problem> {
+        run(async move {
+            let data = PathBuf::from(folders.data);
+            let library = Library::open(&data.join("library.db"))?;
+            let mut cache = CacheConfig::new();
+            cache.with_directory(folders.code);
+            let mut wasmtime = Config::new();
+            match Cache::new(cache) {
+                Ok(cache) => _ = wasmtime.cache(Some(cache)),
+                // Then it is only slower.
+                Err(error) => log::warn!("plugins are compiled at every start: {error:#}"),
+            }
+            let setup = Setup {
+                bundled: Some(folders.plugins.into()),
+                installed: Some(data.join("plugins-from-repos")),
+                slow_codecs: slow_codecs.into_iter().map(Into::into).collect(),
+                wasmtime: Some(wasmtime),
+                sites: sites(),
+                ..Setup::default()
+            };
+            // Its answers to most searches are errors.
+            #[cfg(feature = "made-up")]
+            if library.settings().sites_off.is_empty() {
+                library.change_settings(|settings| settings.sites_off.push("test".into()))?;
+            }
+            let core = curiosa_core::Core::load(setup, library).await?;
+            for (file, error) in core.failed() {
+                log::warn!("{} doesn't work: {error}", file.display());
+            }
+            Ok(Arc::new(Self::new(core)))
+        })
+        .await
+    }
+
+    /// Which sites work, for the log.
+    pub fn describe(&self) -> String {
+        let sites = self.core.sites();
+        let sites = sites.iter().map(|site| format!("{} {}", site.info().id, site.info().version));
+        sites.collect::<Vec<_>>().join(", ")
+    }
+
+    /// The picture of a video, as the site has it.
+    pub async fn thumbnail(&self, site: String, id: String) -> Result<Vec<u8>, Problem> {
+        let name = self.core.site_name(&site);
+        let Some(video) = self.known.get(&site, &id) else {
+            let error = CallError::Site(Error::NotFound);
+            return Err(Problem::of_site(&name, &error));
+        };
+        let core = self.core.clone();
+        let picture = run(async move { core.thumbnail(&video).await }).await;
+        picture.map_err(|error| Problem::of_site(&name, &Error::Request(error).into()))
+    }
+
+    /// The picture of a creator.
+    pub async fn picture(&self, site: String, url: String) -> Result<Vec<u8>, Problem> {
+        let (name, core) = (self.core.site_name(&site), self.core.clone());
+        let picture = run(async move { core.image(&site, url).await }).await;
+        picture.map_err(|error| Problem::of_site(&name, &Error::Request(error).into()))
+    }
+
+    /// What is at an address that someone entered, if one of the sites knows it.
+    pub async fn find(&self, url: String) -> Option<Found> {
+        let core = self.core.clone();
+        let found = run(async move { core.find(url).await }).await;
+        found.ok().flatten().map(|(site, link)| match link {
+            Link::Video(id) => Found::Video { site, id },
+            Link::Creator(id) => {
+                Found::Creator { person: Person { site, id, name: String::new() } }
+            }
+        })
+    }
+
+    /// The settings now.
+    pub fn settings(&self) -> Settings {
+        let settings = self.core.library().settings();
+        let sites = self.core.sites();
+        let sites = sites.iter().map(|site| {
+            let info = site.info();
+            let on = !settings.sites_off.contains(&info.id);
+            SiteSwitch { id: info.id.clone(), name: info.name.clone(), on }
+        });
+        let mut sites: Vec<_> = sites.collect();
+        sites.sort_by(|a, b| a.name.cmp(&b.name));
+        Settings {
+            hide_ai: settings.hide_ai,
+            max_height: settings.max_height,
+            history_paused: settings.history_paused,
+            sites,
+        }
+    }
+
+    /// Saves changed settings.
+    pub fn change_settings(&self, settings: Settings) -> Result<(), Problem> {
+        let changed = self.core.library().change_settings(|now| {
+            now.hide_ai = settings.hide_ai;
+            now.max_height = settings.max_height;
+            now.history_paused = settings.history_paused;
+            for SiteSwitch { id, on, .. } in settings.sites {
+                now.sites_off.retain(|off| *off != id);
+                if !on {
+                    now.sites_off.push(id);
+                }
+            }
+        });
+        Ok(changed?)
+    }
+}
+
+impl Core {
+    pub(crate) fn new(core: curiosa_core::Core) -> Self {
+        Self { core, known: Arc::default() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::made_up;
+
+    #[tokio::test]
+    async fn errors_have_a_kind_and_words() {
+        let core = made_up::core();
+        let picture = |site: &str, url: &str| core.picture(site.into(), url.into());
+        let error = picture("alpha", "missing").await.unwrap_err();
+        assert!(matches!(&error, Problem::Site { kind: ProblemKind::Gone, .. }), "{error}");
+        assert_eq!(error.to_string(), "Alpha refused the request (error 404).");
+        let error = picture("nowhere", "1").await.unwrap_err();
+        assert!(matches!(&error, Problem::Site { kind: ProblemKind::Connection, .. }), "{error}");
+        assert!(core.thumbnail("alpha".into(), "unknown".into()).await.is_err());
+        assert!(picture("alpha", "1").await.unwrap().starts_with(b"BM"));
+    }
+
+    #[tokio::test]
+    async fn dropping_a_call_stops_it() {
+        let core = made_up::core();
+        let before = made_up::stopped();
+        let call = core.picture("alpha".into(), "slow".into());
+        assert!(tokio::time::timeout(Duration::from_millis(50), call).await.is_err());
+        for _ in 0..200 {
+            if made_up::stopped() > before {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("it goes on");
+    }
+
+    #[tokio::test]
+    async fn finds_what_is_at_an_address() {
+        let core = made_up::core();
+        let found = core.find("https://alpha.test/video/a-1".into()).await;
+        assert_eq!(found, Some(Found::Video { site: "alpha".into(), id: "a-1".into() }));
+        assert_eq!(core.find("https://elsewhere.test/".into()).await, None);
+    }
+
+    #[test]
+    fn settings_stay() {
+        let core = made_up::core();
+        let mut settings = core.settings();
+        assert_eq!(settings.sites.len(), 2);
+        settings.sites[1].on = false;
+        settings.max_height = Some(720);
+        settings.hide_ai = false;
+        core.change_settings(settings.clone()).unwrap();
+        assert_eq!(core.settings(), settings);
+        settings.sites[1].on = true;
+        core.change_settings(settings.clone()).unwrap();
+        assert_eq!(core.settings(), settings);
+    }
+
+    #[tokio::test]
+    async fn opens_a_library_and_keeps_compiled_plugins() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
+        let folders = || Folders { data: path("data"), code: path("code"), plugins: path("none") };
+        let core = Core::open(folders(), vec![VideoCodec::Av1]).await.unwrap();
+        assert!(folder.path().join("data/library.db").exists());
+        drop(core);
+        assert!(folder.path().join("code").exists());
+    }
+}

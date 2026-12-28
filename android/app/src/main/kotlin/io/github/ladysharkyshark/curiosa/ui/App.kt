@@ -1,0 +1,187 @@
+package io.github.ladysharkyshark.curiosa.ui
+
+import android.graphics.Rect
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavEntryDecorator
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import io.github.ladysharkyshark.curiosa.Curiosa
+import io.github.ladysharkyshark.curiosa.Page
+import io.github.ladysharkyshark.curiosa.R
+import io.github.ladysharkyshark.curiosa.Start
+import io.github.ladysharkyshark.curiosa.pageSaver
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** The heights of what stays at the bottom, without Android's own bar. */
+val BAR = 64.dp
+val SMALL_PLAYER = 72.dp
+
+private enum class Tab(val words: String, @param:DrawableRes val icon: Int, val page: Page) {
+    Home("Home", R.drawable.home, Page.Home),
+    Search("Search", R.drawable.search, Page.Search("")),
+    History("History", R.drawable.history, Page.History),
+}
+
+@Composable
+fun App(starting: StateFlow<Start>, isSmallWindow: StateFlow<Boolean>, videoPlace: MutableStateFlow<Rect?>) {
+    val start by starting.collectAsStateWithLifecycle()
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        when (val now = start) {
+            Start.Loading ->
+                Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+            is Start.Failed ->
+                Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center) {
+                    Text("Curiosa can't start", style = MaterialTheme.typography.headlineSmall)
+                    Text(now.words, Modifier.padding(top = 8.dp))
+                }
+            is Start.Ready -> Pages(now.curiosa, isSmallWindow, videoPlace)
+        }
+    }
+}
+
+@Composable
+private fun Pages(
+    curiosa: Curiosa,
+    isSmallWindow: StateFlow<Boolean>,
+    videoPlace: MutableStateFlow<Rect?>,
+) {
+    val pages = rememberSaveable(saver = pageSaver) { mutableStateListOf(Page.Home) }
+    val video by curiosa.player.open.collectAsStateWithLifecycle()
+    val open: (Page) -> Unit = {
+        // The same page can't be open twice, so it comes to the top.
+        pages.remove(it)
+        pages.add(it)
+        curiosa.player.setLarge(false)
+    }
+    val back: () -> Unit = { if (pages.size > 1) pages.removeAt(pages.lastIndex) }
+    val below = PaddingValues(bottom = if (video == null) 16.dp else SMALL_PLAYER + 16.dp)
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            NavDisplay(
+                pages,
+                Modifier.weight(1f),
+                onBack = back,
+                entryDecorators =
+                    listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        remember(curiosa) {
+                            NavEntryDecorator<Page>(onPop = curiosa::close) { it.Content() }
+                        },
+                    ),
+                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+                popTransitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+            ) { page ->
+                NavEntry(page, contentKey = page) {
+                    when (page) {
+                        Page.Home -> HomePage(curiosa, below, open)
+                        Page.History -> HistoryPage(curiosa, below)
+                        Page.Settings -> SettingsPage(curiosa, below, open, back)
+                        Page.Log -> LogPage(below, back)
+                        is Page.Creator -> CreatorPage(curiosa, page, below, back)
+                        is Page.Search ->
+                            SearchPage(
+                                curiosa,
+                                page,
+                                below,
+                                onSearch = open,
+                                // Another filter is the same search, so back doesn't go through them.
+                                onFilter = {
+                                    back()
+                                    open(it)
+                                },
+                                onOpen = open,
+                                onBack = back,
+                            )
+                    }
+                }
+            }
+            BottomBar(pages) { tab ->
+                // Back always leads to the start page, and from there out of the app.
+                val new = if (tab == Tab.Home) listOf(Page.Home) else listOf(Page.Home, tab.page)
+                if (pages.toList() != new) {
+                    pages.clear()
+                    pages.addAll(new)
+                }
+            }
+        }
+        video?.let { PlayerLayer(curiosa, it, isSmallWindow, videoPlace, open) }
+    }
+}
+
+@Composable
+private fun BottomBar(pages: List<Page>, onOpen: (Tab) -> Unit) {
+    // A search is below the tab with the same name, and a creator below the one it was opened from.
+    val current =
+        pages.asReversed().firstNotNullOf { page ->
+            when (page) {
+                is Page.Search -> Tab.Search
+                Page.History -> Tab.History
+                Page.Home -> Tab.Home
+                else -> null
+            }
+        }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .navigationBarsPadding()
+            .height(BAR)
+    ) {
+        for (tab in Tab.entries) {
+            val color =
+                if (tab == current) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface
+            Column(
+                Modifier.weight(1f)
+                    .height(BAR)
+                    .selectable(tab == current, role = Role.Tab) { onOpen(tab) },
+                Arrangement.Center,
+                Alignment.CenterHorizontally,
+            ) {
+                Icon(painterResource(tab.icon), null, Modifier.size(26.dp), color)
+                Text(
+                    tab.words,
+                    color = color,
+                    style =
+                        if (tab == current) MaterialTheme.typography.labelLarge
+                        else MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+}

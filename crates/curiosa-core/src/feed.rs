@@ -172,6 +172,14 @@ impl Feed {
         self.sites.iter().map(|site| (site.id.as_str(), &site.state))
     }
 
+    /// Whether it doesn't load anything, but could load [`more`](Self::more).
+    pub fn waits(&self) -> bool {
+        let any = |test: fn(&FeedState) -> bool| self.sites.iter().any(|site| test(&site.state));
+        !self.hides_creator
+            && !any(|state| matches!(state, FeedState::Loading))
+            && any(|state| matches!(state, FeedState::More))
+    }
+
     /// Whether a site failed with its first page, so that nothing of it is in the list.
     pub fn failed_first(&self, site: &str) -> bool {
         self.sites.iter().any(|other| {

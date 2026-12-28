@@ -220,7 +220,6 @@ impl List {
                 _ => None,
             })
         };
-        let any = |test: fn(&FeedState) -> bool| self.feed.sites().any(|(_, state)| test(state));
         let hidden = self.feed.hidden();
         let note = words::hidden_ai(hidden).filter(|_| !self.feed.hides_creator()).map(|words| {
             let show = filters::link("Show them", Message::ShowAi(self.id));
@@ -229,34 +228,19 @@ impl List {
         let footer: Element<'_> = if self.feed.hides_creator() {
             let show = filters::link("Show them", Message::ShowAi(self.id));
             look::notice(words::HIDDEN_AI_CREATOR, Some(show))
-        } else if self.feed.sites().next().is_none() {
-            if core.sites().is_empty() {
-                text("There are no plugins, so there are no sites to show.").into()
-            } else {
-                let why = match self.what() {
-                    What::Favourites => "Log in to a site in the settings to see your favourites.",
-                    What::Home(_) if !all_off(core) => "None of your sites has this list.",
-                    _ => "All sites are turned off in the settings.",
-                };
-                text(why).into()
-            }
-        } else if any(|state| matches!(state, FeedState::Loading)) {
-            let loading =
-                self.feed.sites().filter(|(_, state)| matches!(state, FeedState::Loading));
-            let names: Vec<_> = loading.map(|(site, _)| name(names, site)).collect();
-            text(format!("Loading {}…", names.join(" and "))).into()
-        } else if any(|state| matches!(state, FeedState::More)) {
-            sensor(text("Loading…"))
-                .key(self.pages)
-                .anticipate(1000)
-                .on_show(|_| Message::More(self.id))
-                .into()
-        } else if !self.feed.videos().is_empty() {
-            text("That's everything.").style(text::secondary).into()
-        } else if hidden == 0 && any(|state| matches!(state, FeedState::End)) {
-            text("Nothing found.").into()
         } else {
-            text("").into()
+            let end = text(words::feed_end(core, &self.feed));
+            if self.feed.waits() {
+                sensor(end)
+                    .key(self.pages)
+                    .anticipate(1000)
+                    .on_show(|_| Message::More(self.id))
+                    .into()
+            } else if self.is_loaded() && !self.feed.videos().is_empty() {
+                end.style(text::secondary).into()
+            } else {
+                end.into()
+            }
         };
         let top: Option<Element<'_>> = match self.what() {
             What::Home(section) => Some(self.home(*section, width, names, pictures)),
@@ -384,12 +368,6 @@ fn tab<'a>(words: &'a str, section: HomeSection, shown: bool) -> Element<'a> {
         })
         .on_press(Message::Home(section))
         .into()
-}
-
-/// Whether someone turned every site off.
-fn all_off(core: &Core) -> bool {
-    let off = core.library().settings().sites_off;
-    core.sites().iter().all(|site| off.contains(&site.info().id))
 }
 
 impl About {

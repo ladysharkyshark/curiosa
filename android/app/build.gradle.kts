@@ -1,9 +1,12 @@
+import com.android.build.api.variant.Variant
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    // It comes with the Kotlin plugin.
+    id("org.jetbrains.kotlin.plugin.parcelize")
 }
 
 // Phones use arm64-v8a. For an emulator on a PC, build with -Pabi=x86_64.
@@ -38,14 +41,23 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
         }
         // To install by hand, beside a release: just as fast and small, but signed with a key that is not
-        // secret. The tests use this one, because R8 can break what works without it.
+        // secret.
         create("trial") {
             initWith(getByName("release"))
             applicationIdSuffix = ".trial"
             versionNameSuffix = "-trial"
             signingConfig = signingConfigs.getByName("debug")
         }
+        // The same with made-up sites, for the tests. It contacts nobody.
+        create("sample") {
+            initWith(getByName("trial"))
+            applicationIdSuffix = ".sample"
+            versionNameSuffix = "-sample"
+        }
     }
+
+    // `./android/build.sh :app:testSampleUnitTest` runs on this computer.
+    testBuildType = "sample"
 
     buildFeatures { compose = true }
 
@@ -59,6 +71,9 @@ android {
     }
 }
 
+// Its sheets, sliders and pulling to refresh.
+kotlin { compilerOptions { optIn.add("androidx.compose.material3.ExperimentalMaterial3Api") } }
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
@@ -66,12 +81,19 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)
+    implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.ui.compose)
-    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.coil.compose)
 
     // Both are needed by the Kotlin code that UniFFI generates.
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.jna) { artifact { type = "aar" } }
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    // The same library for this computer.
+    testImplementation(libs.jna)
 }
 
 /** Builds the core with `android.sh`, laid out as Android expects: `<abi>/lib*.so`. */
@@ -79,6 +101,7 @@ dependencies {
 abstract class BuildCore : DefaultTask() {
     @get:Internal abstract val workspace: DirectoryProperty
     @get:Input abstract val abi: Property<String>
+    @get:Input abstract val features: Property<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
     @get:Inject abstract val execOps: ExecOperations
     @get:Inject abstract val files: FileSystemOperations
@@ -92,6 +115,7 @@ abstract class BuildCore : DefaultTask() {
             // Always optimized, because plugins would take many times as long to compile.
             commandLine(
                 "./android.sh", "build", "--locked", "--release", "--lib", "--package", "curiosa-android",
+                "--features", features.get(),
             )
         }
         files.sync {
@@ -129,10 +153,30 @@ abstract class GenerateBindings : DefaultTask() {
     }
 }
 
-/** Compiles the plugins, and puts each beside its saved pages: `plugins/<name>/`. */
+/** Builds the core with the made-up sites for this computer, for tests that need no Android. */
+@UntrackedTask(because = "Cargo decides what is out of date")
+abstract class BuildHostCore : DefaultTask() {
+    @get:Internal abstract val workspace: DirectoryProperty
+    @get:Inject abstract val execOps: ExecOperations
+
+    @TaskAction
+    fun build() {
+        execOps.exec {
+            workingDir(workspace)
+            commandLine(
+                "cargo", "build", "--locked", "--lib", "--package", "curiosa-android",
+                "--features", "made-up", "--target-dir", "target/host",
+            )
+        }
+    }
+}
+
+/** Compiles the plugins into `plugins/`. */
 @UntrackedTask(because = "Cargo decides what is out of date")
 abstract class BuildPlugins : DefaultTask() {
     @get:Internal abstract val workspace: DirectoryProperty
+    /** The names of the packages, and of what they become. */
+    @get:Input abstract val plugins: MapProperty<String, String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
     @get:Inject abstract val execOps: ExecOperations
     @get:Inject abstract val files: FileSystemOperations
@@ -142,24 +186,19 @@ abstract class BuildPlugins : DefaultTask() {
         val target = "wasm32-unknown-unknown"
         execOps.exec {
             workingDir(workspace)
-            commandLine(
-                "cargo", "build", "--locked", "--lib", "--profile", "plugin", "--target", target,
-                "-p", "plugin-lewdex", "-p", "plugin-pornhub", "-p", "plugin-xhamster", "-p", "test-plugin",
-            )
+            commandLine("cargo", "build", "--locked", "--lib", "--profile", "plugin", "--target", target)
+            args(plugins.get().keys.flatMap { listOf("--package", it) })
         }
-        val built = workspace.dir("target/$target/plugin").get()
         files.sync {
-            for (name in listOf("lewdex", "pornhub", "xhamster")) {
-                from(built.file("$name.wasm")) { into("plugins/$name") }
-                from(workspace.dir("plugins/$name/tests")) { into("plugins/$name") }
+            for (name in plugins.get().values) {
+                from(workspace.file("target/$target/plugin/$name.wasm")) { into("plugins") }
             }
-            from(built.file("test_plugin.wasm"))
             into(outputDir)
         }
     }
 }
 
-/** Makes the videos with FFmpeg, in `videos/`. */
+/** Makes the videos of the made-up sites with FFmpeg, in `videos/`. */
 @CacheableTask
 abstract class MakeVideos : DefaultTask() {
     @get:InputFile
@@ -179,26 +218,57 @@ androidComponents {
     beforeVariants(selector().withBuildType("debug")) { it.enable = false }
 
     val root = rootProject.layout.projectDirectory
-    val buildCore = tasks.register<BuildCore>("buildCore") {
-        workspace = root.dir("..")
-        abi = targetAbi
-    }
-    val bindings = tasks.register<GenerateBindings>("generateBindings") {
-        workspace = root.dir("..")
-        libraries = buildCore.flatMap { it.outputDir }
-        abi = targetAbi
-        configuration.from(root.file("../Cargo.lock"), root.file("../crates/curiosa-android/uniffi.toml"))
-    }
-    val buildPlugins = tasks.register<BuildPlugins>("buildPlugins") { workspace = root.dir("..") }
     val makeVideos = tasks.register<MakeVideos>("makeVideos") { script = root.file("videos.sh") }
+    val buildHostCore = tasks.register<BuildHostCore>("buildHostCore") { workspace = root.dir("..") }
+    tasks.withType<Test>().configureEach {
+        dependsOn(buildHostCore)
+        val library = root.file("../target/host/debug/libcuriosa_android.so").asFile
+        systemProperty("uniffi.component.curiosa_android.libraryOverride", library.path)
+        inputs.file(library)
+    }
+
+    // The release and the trial have the same core and plugins.
+    fun tasksFor(kind: String, features: String, plugins: Map<String, String>): (Variant) -> Unit {
+        val buildCore = tasks.register<BuildCore>("build${kind}Core") {
+            workspace = root.dir("..")
+            abi = targetAbi
+            this.features = features
+        }
+        val bindings = tasks.register<GenerateBindings>("generate${kind}Bindings") {
+            workspace = root.dir("..")
+            libraries = buildCore.flatMap { it.outputDir }
+            abi = targetAbi
+            configuration.from(
+                root.file("../Cargo.lock"),
+                root.file("../crates/curiosa-android/uniffi.toml"),
+            )
+        }
+        val buildPlugins = tasks.register<BuildPlugins>("build${kind}Plugins") {
+            workspace = root.dir("..")
+            this.plugins = plugins
+        }
+        return { variant ->
+            requireNotNull(variant.sources.jniLibs)
+                .addGeneratedSourceDirectory(buildCore, BuildCore::outputDir)
+            requireNotNull(variant.sources.kotlin)
+                .addGeneratedSourceDirectory(bindings, GenerateBindings::outputDir)
+            requireNotNull(variant.sources.assets)
+                .addGeneratedSourceDirectory(buildPlugins, BuildPlugins::outputDir)
+        }
+    }
+    val real = listOf("lewdex", "pornhub", "xhamster").associateBy { "plugin-$it" }
+    val addReal = tasksFor("Real", "", real)
+    val addSample = tasksFor("Sample", "made-up", mapOf("test-plugin" to "test_plugin"))
+    // Cargo builds both to the same place, from where they are copied.
+    tasks.named("buildSampleCore") { mustRunAfter("buildRealCore") }
 
     onVariants { variant ->
-        requireNotNull(variant.sources.jniLibs)
-            .addGeneratedSourceDirectory(buildCore, BuildCore::outputDir)
-        requireNotNull(variant.sources.kotlin)
-            .addGeneratedSourceDirectory(bindings, GenerateBindings::outputDir)
-        val assets = requireNotNull(variant.sources.assets)
-        assets.addGeneratedSourceDirectory(buildPlugins, BuildPlugins::outputDir)
-        assets.addGeneratedSourceDirectory(makeVideos, MakeVideos::outputDir)
+        if (variant.buildType == "sample") {
+            addSample(variant)
+            requireNotNull(variant.sources.assets)
+                .addGeneratedSourceDirectory(makeVideos, MakeVideos::outputDir)
+        } else {
+            addReal(variant)
+        }
     }
 }

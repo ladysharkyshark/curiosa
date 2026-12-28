@@ -15,13 +15,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    buildTypes { create("trial") { signingConfig = signingConfigs.getByName("debug") } }
+    buildTypes { create("sample") { signingConfig = signingConfigs.getByName("debug") } }
 
     targetProjectPath = ":app"
     experimentalProperties["android.experimental.self-instrumenting"] = true
 }
 
-androidComponents { beforeVariants { it.enable = it.buildType == "trial" } }
+androidComponents { beforeVariants { it.enable = it.buildType == "sample" } }
 
 dependencies {
     implementation(libs.androidx.test.ext.junit)

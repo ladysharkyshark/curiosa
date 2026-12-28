@@ -1408,7 +1408,9 @@ name = "curiosa-android"
 version = "0.0.0"
 dependencies = [
  "curiosa-core",
- "serde_json",
+ "futures-util",
+ "jiff",
+ "log",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
@@ -1427,6 +1429,7 @@ dependencies = [
  "env_logger",
  "futures-util",
  "isobmff",
+ "jiff",
  "log",
  "minisign",
  "minisign-verify",
@@ -6494,7 +6497,6 @@ dependencies = [
  "itertools 0.14.0",
  "log",
  "object",
- "pulley-interpreter",
  "smallvec",
  "target-lexicon",
  "wasmparser",

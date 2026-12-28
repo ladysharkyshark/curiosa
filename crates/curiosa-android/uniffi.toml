@@ -1,3 +1,5 @@
 [bindings.kotlin]
 package_name = "io.github.ladysharkyshark.curiosa.core"
 android = true
+# Android has Java's cleaner too, and only that one also works in tests on a computer.
+android_cleaner = false

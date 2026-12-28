@@ -1,11 +1,35 @@
 //! The core for the Android app. UniFFI makes Kotlin functions from what is exported here.
 //!
-//! So far it only measures how plugins run on a phone, see `docs/android.md`.
+//! What the pages show is ready to be shown: small rows, and words. Pages don't get their data as an answer.
+//! They ask for something, and later a [`Listener`] says that there is something new to read. The other calls
+//! are `async`, and cancelling them in Kotlin cancels them here.
 
 // The code that UniFFI generates for this crate. Nothing else here may be unsafe.
 #![allow(unsafe_code)]
 
-pub mod measure;
-mod saved;
+mod core;
+mod history;
+mod known;
+mod list;
+mod log_file;
+#[cfg(any(test, feature = "made-up"))]
+mod made_up;
+mod run;
+mod search;
+mod watch;
+
+pub use crate::core::{
+    Core, Folders, Found, Problem, ProblemKind, Settings, SiteSwitch, VideoCodec,
+};
+pub use crate::history::{History, HistoryRow, HistoryView};
+pub use crate::known::{Person, VideoRow};
+pub use crate::list::{CreatorView, ListKind, ListView, Note, NoteAction, VideoList};
+pub use crate::log_file::{Level, log_line, log_text, start_log};
+pub use crate::run::Listener;
+pub use crate::search::{Choice, Filter, SearchFor};
+pub use crate::watch::{
+    CommentRow, CommentThread, CommentsView, Play, PlayError, QualityChoice, State, Subtitle,
+    Watch, WatchView,
+};
 
 uniffi::setup_scaffolding!();

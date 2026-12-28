@@ -54,11 +54,10 @@ impl World {
         let setup = Setup {
             bundled: Some(self.path("bundled")),
             own: Some(self.path("own")),
-            slow_codecs: vec![],
             installed: Some(self.path("installed")),
             key: Some(self.ours.pk.to_base64()),
             fetch: Some(self.net.clone()),
-            sites: vec![],
+            ..Setup::default()
         };
         Core::load(setup, Library::open(&self.path("library.db")).unwrap()).await.unwrap()
     }

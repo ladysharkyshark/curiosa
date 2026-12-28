@@ -2,10 +2,14 @@
 
 use std::time::Duration;
 
-use crate::types::{self, Timestamp, VideoItem};
+use jiff::ZonedDateTime;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+
+use crate::types::{self, Comment, Timestamp, VideoItem};
 use crate::{
-    AddressError, Blocked, CallError, Copied, Download, DownloadState, IndexError, LoadError, Look,
-    PluginError, RepoError, SettingError,
+    AddressError, Blocked, CallError, Copied, Core, Criterion, Download, DownloadState, Feed,
+    FeedState, IndexError, LoadError, Look, PluginError, Progress, RepoError, SettingError, What,
 };
 
 /// Says that a site has no recommendations without a login.
@@ -31,6 +35,138 @@ pub const HIDDEN_AI_CREATOR: &str = "Their videos are hidden. This uploader is m
 
 /// Instead of a video that someone opened, for example with its address.
 pub const HIDDEN_AI_VIDEO: &str = "This video was made with AI. Your settings hide such videos.";
+
+/// What is at the end of a list, such as what it still loads or why it is empty. Can be nothing.
+pub fn feed_end(core: &Core, feed: &Feed) -> String {
+    let any = |test: fn(&FeedState) -> bool| feed.sites().any(|(_, state)| test(state));
+    if feed.hides_creator() {
+        String::new()
+    } else if core.sites().is_empty() {
+        "There are no plugins, so there are no sites to show.".into()
+    } else if feed.sites().next().is_none() {
+        let off = core.library().settings().sites_off;
+        let all_off = core.sites().iter().all(|site| off.contains(&site.info().id));
+        match feed.what() {
+            What::Favourites => "Log in to a site in the settings to see your favourites.",
+            What::Home(_) if !all_off => "None of your sites has this list.",
+            _ => "All sites are turned off in the settings.",
+        }
+        .into()
+    } else if any(|state| matches!(state, FeedState::Loading)) {
+        let loading = feed.sites().filter(|(_, state)| matches!(state, FeedState::Loading));
+        let names: Vec<_> = loading.map(|(site, _)| core.site_name(site)).collect();
+        format!("Loading {}…", names.join(" and "))
+    } else if feed.waits() {
+        "Loading…".into()
+    } else if !feed.videos().is_empty() {
+        "That's everything.".into()
+    } else if feed.hidden() == 0 && any(|state| matches!(state, FeedState::End)) {
+        "Nothing found.".into()
+    } else {
+        String::new()
+    }
+}
+
+/// Says which parts of a search a site can't do, if there are any. They are from
+/// [`Search::missing`](crate::Search::missing).
+pub fn missing(site: &str, criteria: &[Criterion]) -> Option<String> {
+    let what = criteria.iter().map(|criterion| match criterion {
+        Criterion::Sort => "sort like this",
+        Criterion::Duration => "filter by length",
+        Criterion::Uploaded => "filter by upload date",
+        Criterion::Height => "filter by quality",
+    });
+    let what = what.collect::<Vec<_>>().join(" or ");
+    (!criteria.is_empty()).then(|| format!("{site} can't {what}."))
+}
+
+/// Instead of the comments, if there are none.
+pub const NO_COMMENTS: &str = "Nobody wrote anything yet.";
+
+/// The same if the site doesn't have any there.
+pub fn no_comments(site: &str) -> String {
+    format!("{site} has no comments on this.")
+}
+
+/// When someone wrote a comment, and how many like it. Can be nothing.
+pub fn comment(comment: &Comment, now: Timestamp) -> String {
+    let posted = comment.posted.map(|posted| ago(posted, now));
+    let likes = comment.likes.filter(|likes| *likes != 0).map(|likes| match likes {
+        1 => "1 like".into(),
+        likes => format!("{likes} likes"),
+    });
+    posted.into_iter().chain(likes).collect::<Vec<_>>().join(", ")
+}
+
+/// For the button that shows the replies to a comment, or hides them if they are `open`.
+pub fn replies(open: bool, count: usize) -> String {
+    match (open, count) {
+        (false, 1) => "Show 1 reply".into(),
+        (false, count) => format!("Show {count} replies"),
+        (true, 1) => "Hide the reply".into(),
+        (true, _) => "Hide the replies".into(),
+    }
+}
+
+/// How far someone watched a video, from 0 to 1 and in words.
+pub fn watched(item: &VideoItem, progress: &Progress) -> (f32, String) {
+    let length = item.duration.map(|seconds| Duration::from_secs(u64::from(seconds)));
+    let position = progress.position;
+    match length {
+        _ if progress.finished => (1.0, "Watched".into()),
+        Some(length) => (
+            (position.as_secs_f32() / length.as_secs_f32().max(1.0)).min(1.0),
+            format!("{} of {}", time(position), time(length)),
+        ),
+        None => (0.0, time(position)),
+    }
+}
+
+/// The day of a time where someone is, such as `Yesterday` or `19 December`.
+pub fn day(at: Timestamp) -> String {
+    let at = i64::try_from(at).ok().and_then(|at| jiff::Timestamp::from_second(at).ok());
+    let at = at.unwrap_or_default().to_zoned_datetime(TimeZone::system()).date();
+    day_from(at, ZonedDateTime::now().date())
+}
+
+fn day_from(day: Date, today: Date) -> String {
+    let age = day.until(today).map_or(0, |span| span.get_days());
+    match age {
+        ..=0 => "Today".into(),
+        1 => "Yesterday".into(),
+        2..=6 => day.strftime("%A").to_string(),
+        _ if day.year() == today.year() => day.strftime("%-d %B").to_string(),
+        _ => day.strftime("%-d %B %Y").to_string(),
+    }
+}
+
+/// Why a player stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayProblem {
+    /// The site refused it, or it isn't there.
+    Refused,
+    /// The connection broke.
+    Connection,
+    /// This device can't play it.
+    Unsupported,
+    /// It has mistakes in it.
+    Damaged,
+    /// Something else.
+    Other,
+}
+
+/// Explains why a video does not play.
+pub fn playback(problem: PlayProblem) -> &'static str {
+    match problem {
+        PlayProblem::Refused => {
+            "The site didn't send the video. Its address may have expired, so try again."
+        }
+        PlayProblem::Connection => "The connection to the video broke.",
+        PlayProblem::Unsupported => "There is no decoder for this video. Try another quality.",
+        PlayProblem::Damaged => "The video is damaged. Try another quality.",
+        PlayProblem::Other => "The video stopped because of a problem.",
+    }
+}
 
 /// Explains an error of a site, and what helps.
 pub fn error(site: &str, error: &CallError) -> String {
@@ -401,6 +537,37 @@ mod tests {
     fn times() {
         assert_eq!(time(Duration::from_secs(5)), "0:05");
         assert_eq!(time(Duration::from_secs(3723)), "1:02:03");
+    }
+
+    #[test]
+    fn days_have_names() {
+        use jiff::civil::date;
+        let today = date(2026, 12, 26);
+        let words = |year, month, day| day_from(date(year, month, day), today);
+        assert_eq!(words(2026, 12, 26), "Today");
+        // The clock was wrong.
+        assert_eq!(words(2026, 12, 27), "Today");
+        assert_eq!(words(2026, 12, 25), "Yesterday");
+        assert_eq!(words(2026, 12, 24), "Thursday");
+        assert_eq!(words(2026, 12, 19), "19 December");
+        assert_eq!(words(2025, 12, 26), "26 December 2025");
+    }
+
+    #[test]
+    fn says_what_a_site_cannot_do() {
+        assert_eq!(missing("A", &[]), None);
+        let words = missing("A", &[Criterion::Sort, Criterion::Height]);
+        assert_eq!(words.as_deref(), Some("A can't sort like this or filter by quality."));
+    }
+
+    #[test]
+    fn says_how_far_someone_watched() {
+        let mut item = crate::testing::item("v");
+        item.duration = Some(120);
+        let mut progress = Progress { position: Duration::from_secs(30), finished: false };
+        assert_eq!(watched(&item, &progress), (0.25, "0:30 of 2:00".into()));
+        progress.finished = true;
+        assert_eq!(watched(&item, &progress), (1.0, "Watched".into()));
     }
 
     #[test]

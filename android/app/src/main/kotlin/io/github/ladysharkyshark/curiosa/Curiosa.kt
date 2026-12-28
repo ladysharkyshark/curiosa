@@ -1,0 +1,159 @@
+package io.github.ladysharkyshark.curiosa
+
+import io.github.ladysharkyshark.curiosa.core.Core
+import io.github.ladysharkyshark.curiosa.core.History
+import io.github.ladysharkyshark.curiosa.core.HistoryRow
+import io.github.ladysharkyshark.curiosa.core.Level
+import io.github.ladysharkyshark.curiosa.core.ListKind
+import io.github.ladysharkyshark.curiosa.core.ListView
+import io.github.ladysharkyshark.curiosa.core.Listener
+import io.github.ladysharkyshark.curiosa.core.NoteAction
+import io.github.ladysharkyshark.curiosa.core.Problem
+import io.github.ladysharkyshark.curiosa.core.Settings
+import io.github.ladysharkyshark.curiosa.core.VideoList
+import io.github.ladysharkyshark.curiosa.core.VideoRow
+import io.github.ladysharkyshark.curiosa.core.logLine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** The core, and what is open. */
+class Curiosa(app: CuriosaApp, val core: Core) {
+    private val scope = app.scope
+    val player = VideoPlayer(app, this)
+
+    /** Goes up when the history, the marks or the settings change, so that pages read them again. */
+    private val _changes = MutableStateFlow(0)
+    val changes: StateFlow<Int> = _changes
+
+    fun changed() = _changes.update { it + 1 }
+
+    /** By the page that shows them. They stay while another page is on top. */
+    private val lists = HashMap<Any, OpenList>()
+    private var history: OpenHistory? = null
+
+    fun list(page: Any, kind: ListKind): OpenList =
+        lists.getOrPut(page) { OpenList(core, kind, CoroutineScope(scope.coroutineContext + Job())) }
+
+    fun history(): OpenHistory = history ?: OpenHistory(core.history(), scope).also { history = it }
+
+    /** For a page that was closed. */
+    fun close(page: Any) {
+        lists.remove(page)?.close()
+    }
+
+    fun changeSettings(settings: Settings) {
+        scope.launch(Dispatchers.IO) {
+            attempt { core.changeSettings(settings) }
+            changed()
+        }
+    }
+}
+
+/** If the library can't be written, the page still shows what is in it. */
+private fun attempt(action: () -> Unit) {
+    try {
+        action()
+    } catch (problem: Problem) {
+        logLine(Level.ERROR, "$problem")
+    }
+}
+
+/** Only keeps in mind that something changed, because it is called while the core waits. */
+class Signal : Listener {
+    private val channel = Channel<Unit>(Channel.CONFLATED)
+
+    override fun changed() {
+        channel.trySend(Unit)
+    }
+
+    /** Runs [read] now, and after every change. */
+    suspend fun follow(read: suspend () -> Unit) {
+        read()
+        for (change in channel) read()
+    }
+}
+
+/** What a page shows of a list. */
+class ListPage(val rows: List<VideoRow>, val view: ListView)
+
+/** A list of videos on a page. */
+class OpenList(core: Core, kind: ListKind, private val scope: CoroutineScope) {
+    private val signal = Signal()
+    private val list: VideoList = core.list(kind, signal)
+    private val _page = MutableStateFlow<ListPage?>(null)
+    val page: StateFlow<ListPage?> = _page
+
+    init {
+        scope.launch(Dispatchers.Default) {
+            signal.follow {
+                val view = list.read()
+                val before = _page.value?.rows.orEmpty()
+                _page.value = ListPage(before.take(view.same.toInt()) + view.rows, view)
+            }
+        }
+    }
+
+    private fun act(action: VideoList.() -> Unit) {
+        scope.launch(Dispatchers.IO) { list.action() }
+    }
+
+    fun more() = act { more() }
+
+    fun refresh() = act { refresh() }
+
+    /** Asks the sites again. */
+    fun reload() = act { reload() }
+
+    fun visible(first: Int, last: Int) = act { visible(first.toUInt(), last.toUInt()) }
+
+    fun markCreator(ai: Boolean) = act { markCreator(ai) }
+
+    fun act(action: NoteAction) = act {
+        when (action) {
+            is NoteAction.Retry -> retry(action.site)
+            NoteAction.ShowAi -> showAi()
+        }
+    }
+
+    fun close() {
+        scope.cancel()
+        list.close()
+    }
+}
+
+class HistoryPage(val rows: List<HistoryRow>, val waits: Boolean, val hidden: String?)
+
+/** What was watched. There is only one of these. */
+class OpenHistory(private val history: History, private val scope: CoroutineScope) {
+    /** It is only used by one thread at a time, so that no answer overtakes another. */
+    private val thread = Dispatchers.IO.limitedParallelism(1)
+    private val _page = MutableStateFlow<HistoryPage?>(null)
+    val page: StateFlow<HistoryPage?> = _page
+
+    private fun act(action: History.() -> Unit) {
+        scope.launch(thread) {
+            attempt { history.action() }
+            val view = history.read()
+            val before = _page.value?.rows.orEmpty()
+            val rows = before.take(view.same.toInt()) + view.rows
+            _page.value = HistoryPage(rows, view.waits, view.hidden)
+        }
+    }
+
+    fun refresh() = act { refresh() }
+
+    fun more() = act { more() }
+
+    fun search(words: String) = act { search(words) }
+
+    fun remove(video: VideoRow) = act { remove(video.site, video.id) }
+
+    fun deleteAll() = act { deleteAll() }
+}

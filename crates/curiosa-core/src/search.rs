@@ -1,3 +1,5 @@
+//! What someone can search for, and choose below the search field.
+
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,45 @@ pub struct Search {
     /// At least this quality, such as 1080.
     pub min_height: Option<u32>,
 }
+
+const DAY: u64 = 24 * 60 * 60;
+
+/// Every order that someone can choose, with its name.
+pub const SORTS: [(Sort, &str); 5] = [
+    (Sort::Relevance, "Relevance"),
+    (Sort::Newest, "Newest"),
+    (Sort::MostViewed, "Most viewed"),
+    (Sort::TopRated, "Top rated"),
+    (Sort::Longest, "Longest"),
+];
+
+/// `min_duration` and `max_duration`.
+pub type Lengths = (Option<u32>, Option<u32>);
+
+/// What someone can choose for [`Lengths`].
+pub const LENGTHS: [(Lengths, &str); 4] = [
+    ((None, None), "Any"),
+    ((None, Some(10 * 60)), "Up to 10 minutes"),
+    ((Some(10 * 60), Some(40 * 60)), "10 to 40 minutes"),
+    ((Some(40 * 60), None), "Over 40 minutes"),
+];
+
+/// What someone can choose for `uploaded_within`.
+pub const AGES: [(Option<Duration>, &str); 5] = [
+    (None, "Any time"),
+    (Some(Duration::from_secs(DAY)), "Today"),
+    (Some(Duration::from_secs(7 * DAY)), "This week"),
+    (Some(Duration::from_secs(30 * DAY)), "This month"),
+    (Some(Duration::from_secs(365 * DAY)), "This year"),
+];
+
+/// What someone can choose for `min_height`.
+pub const HEIGHTS: [(Option<u32>, &str); 4] = [
+    (None, "Any"),
+    (Some(720), "720p and up"),
+    (Some(1080), "1080p and up"),
+    (Some(2160), "2160p and up"),
+];
 
 /// A part of a [`Search`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

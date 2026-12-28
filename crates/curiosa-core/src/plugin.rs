@@ -153,7 +153,7 @@ impl Runtime {
         Self::with_config(Config::new())
     }
 
-    /// The same with other settings of wasmtime, to measure them on phones.
+    /// The same with other settings of wasmtime.
     pub fn with_config(mut config: Config) -> wasmtime::Result<Self> {
         config.epoch_interruption(true);
         let engine = Engine::new(&config)?;

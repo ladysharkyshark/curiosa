@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Makes the videos that the app plays to measure the phone, into the folder that it gets. Gradle calls it.
+# Makes the videos of the made-up sites, into the folder that it gets. Gradle calls it.
 #
 # They are moving test pictures with noise, which is hard to decode, and a tone. The formats are those of the
 # sites: AV1 in `.mp4` parts, and H.264 in `.ts` parts.
 set -euo pipefail
 out=$1
-seconds=8
+seconds=20
 rm -rf "$out"
 
 # name, size, bitrate, and what goes to the encoder.
@@ -22,7 +22,5 @@ make() {
 
 parts=(-hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4)
 make av1-1080 1920x1080 4M libsvtav1 -preset 10
-make av1-2160 3840x2160 12M libsvtav1 -preset 11
 parts=(-hls_segment_type mpegts)
 make h264-480 854x480 1M libx264 -preset veryfast -profile:v main
-make h264-1080 1920x1080 5M libx264 -preset veryfast -profile:v high

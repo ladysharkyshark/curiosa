@@ -1,0 +1,264 @@
+package io.github.ladysharkyshark.curiosa.ui
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import io.github.ladysharkyshark.curiosa.Picture
+import io.github.ladysharkyshark.curiosa.R
+import io.github.ladysharkyshark.curiosa.core.Note
+import io.github.ladysharkyshark.curiosa.core.NoteAction
+import io.github.ladysharkyshark.curiosa.core.VideoRow
+import io.github.ladysharkyshark.curiosa.picture
+
+/** The space at both sides of a page. */
+val EDGE = 16.dp
+
+@Composable
+fun BigButton(
+    words: String,
+    modifier: Modifier = Modifier,
+    isMain: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick,
+        modifier.heightIn(min = 48.dp),
+        // Material's buttons are round whatever the theme says.
+        shape = MaterialTheme.shapes.small,
+        colors =
+            if (isMain) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+    ) {
+        Text(words, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** Pink words that do something. */
+@Composable
+fun LinkButton(words: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    TextButton(onClick, modifier, shape = MaterialTheme.shapes.small) {
+        Text(words, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+fun IconAction(
+    @DrawableRes icon: Int,
+    words: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 24.dp,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick, modifier.size(48.dp)) {
+        Icon(painterResource(icon), words, Modifier.size(size))
+    }
+}
+
+/** The bar at the top of a page that is not one of the tabs. */
+@Composable
+fun TopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconAction(R.drawable.back, "Back", onClick = onBack)
+        Text(
+            title,
+            Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        actions()
+    }
+}
+
+/** A sentence, with a button if someone can do something about it. */
+@Composable
+fun Notice(words: String, modifier: Modifier = Modifier, button: String? = null, onClick: () -> Unit = {}) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .heightIn(min = 48.dp)
+            .padding(start = EDGE),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(words, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
+        if (button == null) Box(Modifier.width(EDGE)) else LinkButton(button, onClick = onClick)
+    }
+}
+
+@Composable
+fun NoteView(note: Note, modifier: Modifier = Modifier, onAction: (NoteAction) -> Unit) {
+    val button =
+        when (note.action) {
+            is NoteAction.Retry -> "Try again"
+            NoteAction.ShowAi -> "Show them"
+            null -> null
+        }
+    Notice(note.words, modifier, button) { note.action?.let(onAction) }
+}
+
+@Composable
+fun PictureView(picture: Picture?, modifier: Modifier = Modifier) {
+    AsyncImage(
+        picture,
+        null,
+        modifier.background(MaterialTheme.colorScheme.surfaceContainer),
+        contentScale = ContentScale.Crop,
+    )
+}
+
+/** The picture of a video, with notches for its length and for whether someone watched it. */
+@Composable
+fun Thumbnail(video: VideoRow, modifier: Modifier = Modifier, isSmall: Boolean = false) {
+    val ground = MaterialTheme.colorScheme.background
+    Box(modifier.aspectRatio(16f / 9)) {
+        PictureView(video.picture, Modifier.matchParentSize())
+        video.length?.let {
+            Text(
+                it,
+                Modifier.align(Alignment.BottomEnd)
+                    .background(ground)
+                    .padding(start = 8.dp, top = 3.dp, end = if (isSmall) 2.dp else EDGE / 2),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        if (video.watched) {
+            Icon(
+                painterResource(R.drawable.check),
+                "Watched",
+                Modifier.align(Alignment.TopEnd)
+                    .background(ground)
+                    .padding(start = 4.dp, bottom = 4.dp)
+                    .size(if (isSmall) 18.dp else 24.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+/** A video in a list, as wide as its column. */
+@Composable
+fun VideoCard(video: VideoRow, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick).padding(bottom = 18.dp)) {
+        Thumbnail(video, Modifier.fillMaxWidth())
+        Text(
+            video.title,
+            Modifier.padding(start = EDGE, top = 8.dp, end = EDGE),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Muted(video.facts, Modifier.padding(horizontal = EDGE), maxLines = 1)
+    }
+}
+
+/** A video with its picture at the left. [more] is below the names. */
+@Composable
+fun VideoLine(
+    video: VideoRow,
+    modifier: Modifier = Modifier,
+    more: @Composable () -> Unit = {},
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = EDGE, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Thumbnail(video, Modifier.width(140.dp), isSmall = true)
+        Column(Modifier.weight(1f)) {
+            Text(
+                video.title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Muted(video.facts, maxLines = 1)
+            more()
+        }
+    }
+}
+
+/** Text that is less important. */
+@Composable
+fun Muted(words: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    Text(
+        words,
+        modifier,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+/** How far something is, from 0 to 1. */
+@Composable
+fun ProgressLine(part: Float, modifier: Modifier = Modifier, height: Dp = 4.dp) {
+    val color = MaterialTheme.colorScheme.primary
+    val rest = LocalContentColor.current.copy(alpha = 0.25f)
+    Box(modifier.fillMaxWidth().heightIn(min = height).background(rest)) {
+        Box(Modifier.fillMaxWidth(part.coerceIn(0f, 1f)).heightIn(min = height).background(color))
+    }
+}
+
+/** One of several choices in a menu at the bottom. */
+@Composable
+fun ChoiceLine(words: String, isChosen: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val color = if (isChosen) MaterialTheme.colorScheme.primary else Color.Unspecified
+        Text(
+            words,
+            Modifier.weight(1f),
+            color = color,
+            style =
+                if (isChosen) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+        )
+        if (isChosen) {
+            Icon(
+                painterResource(R.drawable.check),
+                null,
+                Modifier.size(24.dp).semantics { contentDescription = "Chosen" },
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}

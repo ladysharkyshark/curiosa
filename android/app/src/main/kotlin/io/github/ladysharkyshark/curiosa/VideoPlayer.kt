@@ -1,0 +1,413 @@
+@file:OptIn(UnstableApi::class)
+
+package io.github.ladysharkyshark.curiosa
+
+import android.content.Context
+import android.media.MediaCodecList
+import androidx.annotation.OptIn
+import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import io.github.ladysharkyshark.curiosa.core.CommentsView
+import io.github.ladysharkyshark.curiosa.core.Level
+import io.github.ladysharkyshark.curiosa.core.Play
+import io.github.ladysharkyshark.curiosa.core.PlayError
+import io.github.ladysharkyshark.curiosa.core.State
+import io.github.ladysharkyshark.curiosa.core.VideoCodec
+import io.github.ladysharkyshark.curiosa.core.Watch
+import io.github.ladysharkyshark.curiosa.core.WatchView
+import io.github.ladysharkyshark.curiosa.core.logLine
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/** How often the core gets to know where the video is. */
+private val TICK = 250.milliseconds
+
+/** The one video that is open, on its page or small. */
+class VideoPlayer(private val app: CuriosaApp, private val curiosa: Curiosa) {
+    private val _open = MutableStateFlow<OpenVideo?>(null)
+    val open: StateFlow<OpenVideo?> = _open
+
+    /** Whether the page of the video covers the others. */
+    private val _isLarge = MutableStateFlow(false)
+    val isLarge: StateFlow<Boolean> = _isLarge
+
+    fun open(site: String, id: String) {
+        val now = _open.value
+        if (now == null || now.site != site || now.id != id) {
+            now?.close()
+            _open.value = OpenVideo(app, curiosa, site, id)
+        }
+        _isLarge.value = true
+    }
+
+    fun setLarge(large: Boolean) {
+        _isLarge.value = large
+    }
+
+    fun close() {
+        _open.value?.close()
+        _open.value = null
+        _isLarge.value = false
+    }
+}
+
+/** What the player does at the moment. */
+data class Playing(
+    /** Whether it should play. It can still wait for data. */
+    val wanted: Boolean = false,
+    val isWaiting: Boolean = false,
+    val hasEnded: Boolean = false,
+    val hasPicture: Boolean = false,
+    /** Width divided by height. */
+    val shape: Float = 16f / 9,
+    val length: Long = 0,
+    val speed: Float = 1f,
+    val stream: Int? = null,
+    val subtitles: List<SubtitleChoice> = emptyList(),
+    /** What the subtitles say now. */
+    val words: String = "",
+)
+
+class SubtitleChoice(val name: String, val isOn: Boolean, val group: Tracks.Group)
+
+/** A video, its page and its player. */
+class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String, val id: String) {
+    private val scope = CoroutineScope(context.app.scope.coroutineContext + Job())
+    /** The library writes to the disk. One at a time, so that nothing overtakes. */
+    private val thread = Dispatchers.IO.limitedParallelism(1)
+    private val signal = Signal()
+    private val watch: Watch = curiosa.core.watch(site, id, signal)
+
+    private val _page = MutableStateFlow(watch.read())
+    val page: StateFlow<WatchView> = _page
+    private val _comments = MutableStateFlow(watch.comments())
+    val comments: StateFlow<CommentsView> = _comments
+    private val _playing = MutableStateFlow(Playing())
+    val playing: StateFlow<Playing> = _playing
+    private val _position = MutableStateFlow(0L)
+    val position: StateFlow<Long> = _position
+    /** Says for a moment that the video went on from where it was. */
+    private val _carried = MutableStateFlow<String?>(null)
+    val carried: StateFlow<String?> = _carried
+
+    private val requests = Requests()
+    val player: ExoPlayer = buildPlayer(context, requests)
+    private var isStarted = false
+
+    init {
+        player.addListener(Events())
+        scope.launch {
+            signal.follow {
+                val (page, comments) = withContext(thread) { watch.read() to watch.comments() }
+                _page.value = page
+                _comments.value = comments
+                if (page.state == State.Ready && !isStarted) {
+                    isStarted = true
+                    play(withContext(thread) { watch.start() })
+                    curiosa.changed()
+                }
+            }
+        }
+        scope.launch {
+            while (true) {
+                tick()
+                delay(TICK)
+            }
+        }
+    }
+
+    private suspend fun tick() {
+        if (player.playbackState != Player.STATE_READY && player.playbackState != Player.STATE_ENDED) return
+        val position = player.currentPosition
+        val length = player.duration.takeIf { it != C.TIME_UNSET }
+        val stopped = !player.playWhenReady || player.playbackState == Player.STATE_ENDED
+        _position.value = position
+        val (isNew, carried) =
+            withContext(thread) {
+                watch.at(position.toULong(), length?.toULong(), stopped) to watch.carried()
+            }
+        _carried.value = carried
+        if (isNew) curiosa.changed()
+    }
+
+    private fun play(play: Play?) {
+        if (play == null) {
+            player.stop()
+            return
+        }
+        requests.use(play)
+        val item =
+            MediaItem.Builder()
+                .setUri(play.url)
+                .setMimeType(MimeTypes.APPLICATION_M3U8.takeIf { play.playlist })
+                .setSubtitleConfigurations(
+                    play.subtitles.map {
+                        MediaItem.SubtitleConfiguration.Builder(it.url.toUri())
+                            .setMimeType(subtitleType(it.url))
+                            .setLanguage(it.language)
+                            .setLabel(it.name)
+                            .build()
+                    }
+                )
+                .build()
+        player.setMediaItem(item, play.position.toLong())
+        player.prepare()
+        player.play()
+        _playing.update { it.copy(stream = play.stream.toInt()) }
+    }
+
+    fun togglePlay() {
+        when {
+            player.playbackState == Player.STATE_ENDED -> {
+                seek(0)
+                player.play()
+            }
+            player.playWhenReady -> player.pause()
+            else -> player.play()
+        }
+    }
+
+    fun pause() = player.pause()
+
+    fun seek(position: Long) {
+        val place = position.coerceIn(0, player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE)
+        _position.value = place
+        player.seekTo(place)
+        scope.launch(thread) { watch.seek(place.toULong()) }
+    }
+
+    fun skip(milliseconds: Long) = seek(player.currentPosition + milliseconds)
+
+    fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
+
+    fun choose(stream: UInt) {
+        scope.launch { withContext(thread) { watch.choose(stream) }?.let(::play) }
+    }
+
+    /** Turns subtitles on, or all off. */
+    fun setSubtitles(choice: SubtitleChoice?) {
+        val change = player.trackSelectionParameters.buildUpon()
+        change.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, choice == null)
+        change.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        choice?.let { change.setOverrideForType(TrackSelectionOverride(it.group.mediaTrackGroup, 0)) }
+        player.trackSelectionParameters = change.build()
+    }
+
+    private fun act(action: Watch.() -> Unit) {
+        scope.launch(thread) { watch.action() }
+    }
+
+    fun reload() {
+        isStarted = false
+        player.stop()
+        act { reload() }
+    }
+
+    fun watchAnyway() = act { watchAnyway() }
+
+    fun moreComments() = act { moreComments() }
+
+    fun toggleReplies(comment: String) = act { toggleReplies(comment) }
+
+    fun mark(ai: Boolean) = act {
+        mark(ai)
+        curiosa.changed()
+    }
+
+    fun markCreator(ai: Boolean) = act {
+        markCreator(ai)
+        curiosa.changed()
+    }
+
+    fun close() {
+        scope.cancel()
+        player.release()
+        // After whatever still runs there.
+        CoroutineScope(thread).launch {
+            watch.stop()
+            watch.close()
+            curiosa.changed()
+        }
+    }
+
+    private inner class Events : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            _playing.update {
+                it.copy(
+                    wanted = player.playWhenReady && player.playbackState != Player.STATE_IDLE,
+                    isWaiting = player.playbackState == Player.STATE_BUFFERING,
+                    hasEnded = player.playbackState == Player.STATE_ENDED,
+                    length = player.duration.takeIf { length -> length != C.TIME_UNSET } ?: it.length,
+                    speed = player.playbackParameters.speed,
+                )
+            }
+        }
+
+        override fun onRenderedFirstFrame() {
+            _playing.update { it.copy(hasPicture = true) }
+            val size = player.videoSize
+            logLine(Level.INFO, "$site: a picture, ${size.width}x${size.height}")
+            act { works() }
+        }
+
+        override fun onVideoSizeChanged(size: VideoSize) {
+            if (size.width == 0 || size.height == 0) return
+            val shape = size.width * size.pixelWidthHeightRatio / size.height
+            _playing.update { it.copy(shape = shape) }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            val subtitles =
+                tracks.groups
+                    .filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+                    .map { group ->
+                        val format = group.getTrackFormat(0)
+                        val name = format.label ?: format.language ?: "Subtitles"
+                        SubtitleChoice(name, group.isSelected, group)
+                    }
+            _playing.update { it.copy(subtitles = subtitles) }
+        }
+
+        override fun onCues(cues: CueGroup) {
+            val words = cues.cues.mapNotNull { it.text }.joinToString("\n")
+            _playing.update { it.copy(words = words) }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            // Without its message, which can have the address.
+            logLine(Level.WARNING, "$site: the player says ${error.errorCodeName}")
+            scope.launch { play(withContext(thread) { watch.failed(kindOf(error)) }) }
+        }
+    }
+}
+
+private fun kindOf(error: PlaybackException): PlayError =
+    when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+        PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+        PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE -> PlayError.REFUSED
+        in 2000..2999 -> PlayError.CONNECTION
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> PlayError.UNSUPPORTED
+        in 3000..4999 -> PlayError.DAMAGED
+        else -> PlayError.OTHER
+    }
+
+private fun subtitleType(url: String): String =
+    when (url.substringBefore('?').substringAfterLast('.').lowercase()) {
+        "srt" -> MimeTypes.APPLICATION_SUBRIP
+        "ass", "ssa" -> MimeTypes.TEXT_SSA
+        else -> MimeTypes.TEXT_VTT
+    }
+
+/** Sends what the core wants to have in every request for the video that plays. */
+private class Requests : Call.Factory {
+    @Volatile private var play: Play? = null
+    private val client = OkHttpClient()
+    /** For a login, because that isn't for whoever a redirect leads to. */
+    private val withoutRedirects =
+        client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
+    fun use(play: Play) {
+        this.play = play
+    }
+
+    override fun newCall(request: Request): Call {
+        val play = play ?: return client.newCall(request)
+        val change = request.newBuilder()
+        play.headers.forEach { (name, value) -> change.header(name, value) }
+        val login = play.login?.takeIf { isSameServer(play.url, request.url) }
+        return if (login == null) client.newCall(change.build())
+        else withoutRedirects.newCall(change.header("Authorization", login).build())
+    }
+}
+
+private fun isSameServer(address: String, url: HttpUrl): Boolean {
+    val server = address.toHttpUrlOrNull() ?: return false
+    return server.scheme == url.scheme && server.host == url.host && server.port == url.port
+}
+
+private fun buildPlayer(context: Context, requests: Requests): ExoPlayer {
+    val renderers = DefaultRenderersFactory(context).setMediaCodecSelector(decoders)
+    val sources = DefaultMediaSourceFactory(
+            DefaultDataSource.Factory(context, OkHttpDataSource.Factory(requests))
+        )
+    val movie =
+        AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+    val player =
+        ExoPlayer.Builder(context, renderers)
+            .setMediaSourceFactory(sources)
+            // Pauses for calls and for other apps with sound.
+            .setAudioAttributes(movie.build(), true)
+            // Pauses when headphones are pulled out.
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+    player.trackSelectionParameters =
+        player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+    return player
+}
+
+/** Without those of the emulator, which fail at H.264 when it has no GPU. Phones don't have them. */
+private val decoders = MediaCodecSelector { type, secure, tunneling ->
+    MediaCodecSelector.DEFAULT.getDecoderInfos(type, secure, tunneling).filterNot {
+        it.name.startsWith("c2.goldfish")
+    }
+}
+
+/** What this phone has no decoder for in hardware. It would get hot. */
+fun slowCodecs(): List<VideoCodec> {
+    val fast =
+        MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            .codecInfos
+            .filter { !it.isEncoder && it.isHardwareAccelerated }
+            .flatMap { it.supportedTypes.asList() }
+            .map(String::lowercase)
+    val types =
+        mapOf(
+            VideoCodec.AV1 to MimeTypes.VIDEO_AV1,
+            VideoCodec.H264 to MimeTypes.VIDEO_H264,
+            VideoCodec.H265 to MimeTypes.VIDEO_H265,
+            VideoCodec.VP9 to MimeTypes.VIDEO_VP9,
+        )
+    return types.filterValues { it !in fast }.keys.toList()
+}
