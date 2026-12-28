@@ -90,6 +90,8 @@ jobs:
       - run: ./android/licenses.sh --check
       - run: ./android/build.sh :app:assembleRelease :app:lintRelease :app:testSampleUnitTest
       - run: ./android/test.sh
+      - if: ${{ !cancelled() }}
+        run: for p in settings backup licenses; do echo "PIC $p"; base64 -w0 android/app/build/screenshots/$p.png; echo; done
       # The pictures also when all went well, because a test can't tell whether it looks right.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
