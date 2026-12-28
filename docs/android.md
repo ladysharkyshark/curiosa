@@ -1,6 +1,9 @@
 # The Android app
 
-The plan, from 2026-12-27. Nothing is built yet, except that CI compiles the core for Android.
+The plan, from 2026-12-27, and what is built of it. Browsing and watching work: the start page, search,
+creators, videos with their comments, history, a few settings and the log
+([#36](https://github.com/ladysharkyshark/curiosa/issues/36)). Everything under "The order" after step 3
+is missing.
 
 The owner wants it made like [Obelus](https://github.com/ladysharkyshark/obelus), their music player for
 Android, but with the look of our Linux app. Everything about Obelus here comes from its code and documents
@@ -50,13 +53,19 @@ video, so nothing about video could be taken from there.
 - A panic becomes an exception in Kotlin. It fails that call or that item, and never the app.
 - A list is only shown once its first rows are there, or it forgets where someone was.
 
-Some logic is only in the Linux app now, and Android needs exactly the same. It moves into the core first,
-so that nobody writes it twice:
+How it is built:
 
-- playing: which stream or file comes first, what to try when one fails, when to save the position, and what
-  comes next
-- the words for downloads and for checks of subscriptions
-- when subscriptions are checked
+- Objects of the core stand for what is open: `VideoList`, `History` and `Watch`. Each gets a `Listener`, which
+  only says that something changed. `read()` then returns the rows since the first one that differs, so that a
+  long list doesn't cross again for each page.
+- In Kotlin, `OpenList`, `OpenHistory` and `OpenVideo` turn that into flows. They live as long as the page is
+  open, not only while it is visible.
+- All sentences about videos, times and errors come from the core's `words.rs`.
+- Tests of the bindings run on any computer: `CoreTest` uses the real library through JNA. It showed that
+  cancelling, typed errors and panics behave as above.
+
+What only Linux has so far, and Android will need, moves into the core first, so that nobody writes it twice:
+the words for downloads and for checks of subscriptions, and when subscriptions are checked.
 
 ## Plugins on the phone
 
@@ -92,6 +101,14 @@ Ultra with Android 17 (2026-12-28, [#17](https://github.com/ladysharkyshark/curi
 - None of GStreamer's traps in [video.md](video.md) apply, but Media3 will have its own. The hardest streams are
   AV1 over HLS, and xHamster's H.264 over HLS.
 
+### The player
+
+- There is one video at a time, and its picture is always the same view: large above its page, small at the
+  bottom, on the whole screen, or in Android's window. So it never stops when that changes.
+- The core says what to play, and what to try next when that fails. ExoPlayer only gets an address. Its error
+  messages aren't logged, because they can contain that address.
+- Back and swiping down make the video small, and swiping further closes it. The owner chose that on 2026-12-28.
+
 ### Leaving the app
 
 Inside the app, a video goes on in the small player at the bottom, as it does in the corner on Linux.
@@ -114,6 +131,16 @@ Outside the app, it goes on in Android's small window above other apps. The owne
   elsewhere. Uninstalling deletes them, and the app says so.
 - The app lock uses the phone's fingerprint or PIN instead of a password of its own.
 - The search field asks the keyboard not to learn from it.
+
+## The pages
+
+- At the bottom are Home, Search, Subscriptions and Library, which has playlists, history and downloads. The
+  owner chose that on 2026-12-28, over five tabs with search at the top. Until the others exist, History is
+  there itself.
+- Home has the tabs Recommended, Popular and New, as on Linux. Back always leads to Home, and from there out of
+  the app.
+- Below a video, tabs switch between related videos and comments. Comments are only loaded when someone opens
+  them.
 
 ## Other parts
 

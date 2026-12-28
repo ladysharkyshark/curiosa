@@ -92,4 +92,5 @@ Nobody objected to these, but the owner didn't pick them either. They can change
   roadmap, under "The core's API". Comments are not kept while the history is paused.
 - The app lock only hides the app. It encrypts nothing.
 - Android: only version 17 and newer, like Obelus. Downloads stay in the app's own folder, and the app lock
-  uses the phone's fingerprint or PIN. More is in the [plan](android.md).
+  uses the phone's fingerprint or PIN. Its bar at the bottom has Home, Search, Subscriptions and Library. More
+  is in the [plan](android.md).

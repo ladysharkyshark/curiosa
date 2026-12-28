@@ -51,6 +51,7 @@ Studio. The first time downloads several GB.
 | `android/build.sh :app:installTrial` | Builds the app and puts it on the phone that is connected through `adb` |
 | `android/build.sh :app:assembleTrial` | Only builds it: `android/app/build/outputs/apk/trial/app-trial.apk` |
 | `android/build.sh :app:lintRelease` | Android's own checks |
+| `android/build.sh :app:testSampleUnitTest` | Tests the core behind its Kotlin side, without Android |
 | `android/test.sh` | Uses the app in an emulator without a window. It needs `/dev/kvm` |
 | `./android.sh build -p curiosa-android --release` | Only the Rust side, inside `nix develop .#android` |
 
@@ -65,7 +66,8 @@ Studio. The first time downloads several GB.
   Otherwise BoringSSL's old build stays.
 - Code of the core that is only used on Linux needs a `cfg`, or this build fails with a warning about dead
   code.
-
-So far the app only measures: how fast our plugins run on saved pages in every way that wasmtime has,
-whether broken plugins can crash it, which videos the phone plays, and whether its web view hands over all
-cookies. It contacts no site. If a step crashes the app, the next start says so and carries on after it.
+- `sample` is the same app with made-up sites, Alpha and Beta, and contacts nobody. The tests use it. A search
+  there for "panic", "blocked" or "robots" shows what the app does then. The site "Test", which is off at first,
+  is a real plugin with mistakes to search for: "panic", "loop" and "memory".
+- `test.sh` leaves pictures of all pages in `android/app/build/screenshots`. Look at them after changes, because
+  a test can't tell whether a page looks right.

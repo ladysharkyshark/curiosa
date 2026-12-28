@@ -85,7 +85,7 @@ jobs:
             ~/.gradle/caches
           key: android-${{ hashFiles('Cargo.lock', 'flake.lock', 'android/gradle/libs.versions.toml') }}
           restore-keys: android-
-      - run: ./android/build.sh :app:assembleRelease :app:lintRelease
+      - run: ./android/build.sh :app:assembleRelease :app:lintRelease :app:testSampleUnitTest
       - run: ./android/test.sh
       # The pictures also when all went well, because a test can't tell whether it looks right.
       - if: ${{ !cancelled() }}

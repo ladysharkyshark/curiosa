@@ -1,7 +1,7 @@
 # Curiosa roadmap
 
 A native app that browses, plays and downloads porn from several sites in one place.
-Linux first, Android later. No servers of our own. Sites are added by plugins.
+Linux first, then Android. No servers of our own. Sites are added by plugins.
 
 This is the plan and what was found out on the way. What is left to do is in the
 [issues](https://github.com/ladysharkyshark/curiosa/issues), sorted by
@@ -16,7 +16,7 @@ work on them.
 | 4. The Linux app | Built. Not all of it was tried with the real sites |
 | 5. Downloads | Built. Long and interrupted ones weren't tried with the real sites |
 | 6. Plugin repos and accounts | Accounts are built, and partly tried. **Plugin repos are next**, and [planned](docs/plugin-repos.md) |
-| 7. Android | [Planned](docs/android.md). CI builds the core for it |
+| 7. Android | [Started](docs/android.md). Browsing and watching work |
 
 ## Decisions
 
@@ -25,7 +25,7 @@ work on them.
 | Linux UI | Iced (Wayland first) |
 | Video on Linux | GStreamer, zero-copy, in its own crate |
 | Look | The same on Linux and Android: Alegreya Sans and Material Symbols Sharp, colours in `look.rs`, square corners |
-| Android (later) | Kotlin, Compose and Media3 over the Rust core, made like Obelus. See [docs/android.md](docs/android.md) |
+| Android | Kotlin, Compose and Media3 over the Rust core, made like Obelus. See [docs/android.md](docs/android.md) |
 | Plugins | WebAssembly components with a WIT interface, run by wasmtime |
 | HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |
 | Plugin repos | Git repos with an index and signed `.wasm` files, read over HTTPS. See [docs/plugin-repos.md](docs/plugin-repos.md) |
@@ -313,8 +313,7 @@ Done when: a third-party plugin installs from a git URL, and a bad signature is 
 ## 7. Android
 
 Made like Obelus, with our look. The plan is in [docs/android.md](docs/android.md): what we take from
-Obelus, what is different, and the order. It starts with a first app that measures whether wasmtime runs
-well on a phone. Its interpreter is the fallback.
+Obelus, what is different, and the order. The owner's phone runs the plugins compiled, as Linux does. Browsing and watching came first.
 
 Done when: it can replace the Linux app on the phone, and updates keep the library.
 
