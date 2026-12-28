@@ -13,6 +13,9 @@ use crate::{SITE, is_id, page};
 
 /// Where the site counts views. The rest of the address is signed.
 const VIEW: &str = "/svvt/add?";
+/// The name under which the last video is kept whose view was reported.
+const VIEWED: &str = "viewed";
+const VIEWED_SECONDS: u32 = 60 * 60;
 
 /// What the buttons below a video need.
 fn buttons(page: &str) -> Result<Value> {
@@ -41,6 +44,15 @@ pub fn liked(page: &str) -> Option<bool> {
 /// The address that counts a view, from a video's settings or from a Shortie.
 pub fn view_ticket(from: &Value) -> Option<String> {
     from["vcServerUrl"].as_str().filter(|path| path.starts_with(VIEW)).map(Into::into)
+}
+
+/// The number of the account, which the site's scripts send with a like if the page has one.
+fn account_number(page: &str) -> Option<&str> {
+    let (_, rest) = page.split_once("var liuIdOrNull")?;
+    let value = rest.trim_start().strip_prefix('=')?.trim_start();
+    let value = value.trim_start_matches(['"', '\'']);
+    let end = value.find(|c: char| !c.is_ascii_digit()).unwrap_or(value.len());
+    Some(&value[..end]).filter(|number| !number.is_empty())
 }
 
 /// As the site's scripts do. The answer is JSON.
@@ -72,7 +84,9 @@ pub async fn view(id: String, ticket: Option<String>) -> Result<()> {
             view_ticket(&settings(&page)?).or_changed("no address that counts views")?
         }
     };
-    send(Request::get(format!("{SITE}{ticket}")), &from).await.map(drop)
+    send(Request::get(format!("{SITE}{ticket}")), &from).await?;
+    remember(VIEWED, &id, VIEWED_SECONDS);
+    Ok(())
 }
 
 /// The button of the site switches the like on and off, so this has to know how it is.
@@ -81,7 +95,8 @@ pub async fn like(id: String, liked: bool) -> Result<()> {
         return Err(Error::NotFound);
     }
     let from = video::url(&id);
-    let buttons = buttons(&page(&from).await?)?;
+    let page = page(&from).await?;
+    let buttons = buttons(&page)?;
     if !is_logged_in(&buttons) {
         return Err(Error::LoginRequired);
     }
@@ -98,7 +113,15 @@ pub async fn like(id: String, liked: bool) -> Result<()> {
         "token": buttons["token"],
     });
     let url = format!("{SITE}{}", path.or_changed("no address for a like")?);
-    send(Request::post_json(url, &body), &from).await.map(drop)
+    let mut request = Request::post_json(url, &body);
+    if let Some(number) = account_number(&page) {
+        request = request.header("__m", number);
+    }
+    // The site's page says so once it has reported the view.
+    if recall(VIEWED).is_some_and(|viewed| viewed == id) {
+        request = request.header("X-SVVT", "1");
+    }
+    send(request, &from).await.map(drop)
 }
 
 /// The button of a creator's page. It has the addresses for models, pornstars, channels and users, which
@@ -155,6 +178,14 @@ mod tests {
         assert_eq!(liked(&with(r#""userVotedVideoDetail":0"#)), Some(false), "a dislike");
         assert_eq!(liked(include_str!("../tests/video.html")), None);
         assert_eq!(liked("<p>"), None);
+    }
+
+    #[test]
+    fn finds_the_number_of_the_account() {
+        assert_eq!(account_number("var liuIdOrNull = 1234567890;"), Some("1234567890"));
+        assert_eq!(account_number("var liuIdOrNull = '1234567890';"), Some("1234567890"));
+        assert_eq!(account_number("var liuIdOrNull = null;"), None);
+        assert_eq!(account_number("<p>"), None);
     }
 
     #[test]

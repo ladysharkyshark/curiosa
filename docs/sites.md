@@ -148,8 +148,13 @@ a browser. Requests without a login start without any, and look like Firefox.
 
 ### Telling it what someone does
 
-Read on 2026-12-28 in the site's pages and scripts, without a login. The plugin does it in the same way, but
-that **wasn't tried on the real site yet**.
+Read on 2026-12-28 in the site's pages and scripts, and tried once with a login on the same day. **The like was
+refused** with a 429 and a page about robots, after 18 loads that all worked, at least 10 seconds apart. So the
+test stopped there, and subscriptions weren't tried. The view got a 200, but that doesn't prove that it counted.
+
+- The site's script sends two headers with a like that the plugin didn't have then: `__m` with the number of the
+  account, from `liuIdOrNull` on the page, and `X-SVVT: 1` if that page has reported its view. The plugin has both
+  now, the second only if it really reported the view. It isn't known whether that was the reason.
 
 - Every page has one token for all of these. `WIDGET_RATINGS_LIKE_FAV` on a video's page is JSON with that
   token, the addresses and how it is now.
@@ -216,8 +221,8 @@ requests.
 - Nothing in its lists says that a video is AI. Of 45 videos in the category, 21 had no AI in the title or
   the uploader's name.
 - When a search finds nothing, it shows unrelated videos and doesn't say so.
-- Telling it what someone does was read on 2026-12-28 in its scripts, without a login. The plugin does it in the
-  same way, but that **wasn't tried on the real site yet**:
+- Telling it what someone does was tried on 2026-12-28 with a login, once: a like, a subscription to a creator, and
+  taking both back. All of it worked, and the site's pages said so afterwards:
   - All of it is a `POST` with JSON to `/api/front/…`, with the header and cookie that comments need too. A 403
     with `extras.showCaptcha` means a check for humans.
   - **Like:** `rating/rate` with `entityModel`, `entityId` and `isLike`, and `rating/undo-video` with `videoId`.
@@ -226,8 +231,8 @@ requests.
   - **Subscribe:** `subscribe/entity` with `entityModel`, `entityID` and `state`. The first two are in
     `subscribeButtonProps` on the page of a creator or channel, and in `displayUserModel` on that of a user. That
     the site takes ordinary users is a guess.
-  - **Views:** the page only keeps a history by itself if nobody is logged in. So loading a video's page with a
-    login is probably what fills `/my/watch-history`, and the plugin sends nothing more.
+  - **Views:** the page only keeps a history by itself if nobody is logged in. Loading a video's page with a
+    login puts it into `/my/watch-history` at once, so the plugin sends nothing more.
 
 ## XVideos
 
