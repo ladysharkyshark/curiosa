@@ -1,0 +1,111 @@
+# Releases a new version by itself, once CI passed on master. Nobody has to approve anything.
+# docs/releasing.md explains how, and what it needs.
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+
+# One after the other, so that two can't release the same version.
+concurrency: release
+
+env:
+  # What CI tested. `github.sha` is the newest commit, which can be another one.
+  COMMIT: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  check:
+    # Not for pull requests, which can also come from a branch that is called master.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(./release/version.sh)
+          if [[ $version == 0.0.0 ]]; then
+            echo "Nothing was ever released, and this version says that it isn't time yet."
+            exit
+          fi
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not).tag_name')
+          if grep -qxF "v$version" <<<"$released"; then
+            echo "Version $version is released already."
+            exit
+          fi
+          newest=$(printf '%s\n' "$released" "v$version" | sort -V | tail -n 1)
+          if [[ $newest != "v$version" ]]; then
+            echo "::error::$newest is released, and phones refuse to go back to $version."
+            exit 1
+          fi
+          ./release/version.sh notes
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+  # Runs the code of every dependency, so it never sees the key.
+  build:
+    needs: check
+    if: needs.check.outputs.version
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      # The build needs more space than the runner has left.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      # Without a cache, because a release shouldn't contain anything left over from other runs.
+      - run: ./android/build.sh :app:assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+  # Only runs our own few lines and GitHub's and Google's tools, because the key is here.
+  sign:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Has the key. Only jobs on master get it.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/unsigned
+      - name: Sign
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          CERTIFICATE: ${{ vars.CERTIFICATE }}
+        run: ./release/sign.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/curiosa-$VERSION.apk"
+      # This also creates the tag. The release stays hidden until its file is there.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./release/version.sh notes >"$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "$RUNNER_TEMP/curiosa-$VERSION.apk" --target "$COMMIT" \
+            --title "Curiosa $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

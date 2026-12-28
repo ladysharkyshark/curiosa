@@ -24,6 +24,10 @@ log = Log
     .details = What Curiosa did, without titles or addresses. You can share it.
     .share = Share the log
 
+about = About Curiosa
+licenses = Licenses
+    .details = Of the free software, fonts and icons inside the app
+
 # Below "Lock Curiosa".
 lock-on-phone = Asks for your fingerprint or the PIN of the phone at the start, and after a minute in other apps. It keeps others out of the app, but encrypts nothing
 lock-needs-screen-lock = The phone has no screen lock. Set one up in Android's settings first.

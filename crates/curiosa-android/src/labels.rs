@@ -20,6 +20,7 @@ macro_rules! labels {
 }
 
 labels! {
+    about: l10n().about(),
     account: l10n().account(),
     add: l10n().add(),
     add_site: l10n().add_site(),
@@ -95,6 +96,8 @@ labels! {
     loading: l10n().loading(),
     lock_needs_screen_lock: l10n().lock_needs_screen_lock(),
     lock_on_phone: l10n().lock_on_phone(),
+    licenses: l10n().licenses(),
+    licenses_details: l10n().licenses_details(),
     log: l10n().log(),
     log_details: l10n().log_details(),
     log_in: l10n().log_in(),

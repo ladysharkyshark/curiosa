@@ -81,6 +81,12 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - The apps are in American English: "favorites", "color". Their text comes from Fluent files that Linux and
   Android share. Other languages may come later. How they work is in [text.md](text.md).
 
+**Releases** ([how](releasing.md))
+
+- A new version on `master` is built, signed and published without anyone's approval (2026-12-28). So the signing
+  key is on GitHub, where anyone who can push to `master` could misuse it.
+- The owner keeps signing our own plugins on their laptop, although the apps are signed on GitHub.
+
 **Development**
 
 - Everything goes straight to `master`, without pull requests.

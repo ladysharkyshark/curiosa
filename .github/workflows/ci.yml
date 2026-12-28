@@ -41,6 +41,8 @@ jobs:
           key: lint-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: lint-
       - run: cargo fmt --all --check
+      # Otherwise a release would only notice it at the end.
+      - run: '[[ $(./release/version.sh) == 0.0.0 ]] || ./release/version.sh notes'
       - run: cargo clippy --workspace --all-targets --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked
       - run: cargo doc --workspace --no-deps --locked
@@ -85,6 +87,7 @@ jobs:
             ~/.gradle/caches
           key: android-${{ hashFiles('Cargo.lock', 'flake.lock', 'android/gradle/libs.versions.toml') }}
           restore-keys: android-
+      - run: ./android/licenses.sh --check
       - run: ./android/build.sh :app:assembleRelease :app:lintRelease :app:testSampleUnitTest
       - run: ./android/test.sh
       # The pictures also when all went well, because a test can't tell whether it looks right.

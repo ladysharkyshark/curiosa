@@ -63,6 +63,7 @@ Studio. The first time downloads several GB.
 | `android/build.sh :app:assembleTrial` | Only builds it: `android/app/build/outputs/apk/trial/app-trial.apk` |
 | `android/build.sh :app:lintRelease` | Android's own checks |
 | `android/build.sh :app:testSampleUnitTest` | Tests the core behind its Kotlin side, without Android |
+| `android/licenses.sh` | Lists the licenses of the Rust crates for the app, after changing dependencies |
 | `android/test.sh` | Uses the app in an emulator without a window. It needs `/dev/kvm` |
 | `./android.sh build -p curiosa-android --release` | Only the Rust side, inside `nix develop .#android` |
 
