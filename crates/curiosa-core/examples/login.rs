@@ -11,6 +11,8 @@
 //!
 //! With `send`, it changes the account: it opens a video from the first page, reports a view, likes it and
 //! follows its uploader, and takes the last two back. Only do that if the owner of the account says so.
+//! It can't take back everything if the site refuses something: see "Telling it what someone does" in
+//! `docs/sites.md`.
 //!
 //! `RUST_LOG=curiosa=debug` shows more.
 //!
@@ -36,7 +38,7 @@ use tokio::sync::Mutex;
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
 /// How many pages of a list to look at.
-const MAX_PAGES: usize = 6;
+const MAX_PAGES: usize = 10;
 
 /// The answer to a request, for asking the plugin again without asking the site again.
 #[derive(Clone)]
@@ -202,7 +204,8 @@ async fn in_history(core: &Core, id: &str, slow: &Slow, video: &str) -> Result<(
         slow.saved.lock().await.clear();
         let call = || core.watch_history(id, None);
         slow.step("watch history", call, |page| {
-            format!("has the video: {}", page.items.iter().any(|item| item.id == video))
+            let place = page.items.iter().position(|item| item.id == video);
+            format!("has the video: {}, as the first: {}", place.is_some(), place == Some(0))
         })
         .await?;
     }
@@ -293,6 +296,8 @@ async fn send(core: &Core, id: &str, slow: &Slow) -> Result<()> {
     // The log says that the site knows it already the second time.
     let subscribed = set(true).await;
     let again = set(true).await;
+    set(false).await?;
+    println!("once more, which should find nothing to take back:");
     set(false).await?;
     subscribed.and(again)
 }

@@ -4,7 +4,7 @@ use curiosa_plugin::*;
 use scraper::{ElementRef, Html};
 
 use crate::list::{all, creator_id, first, ids, shape, text, videos};
-use crate::{SITE, refused};
+use crate::{SITE, refused, send};
 
 /// The new videos of everyone that someone follows. Every account has this page, so it is also for
 /// finding out whose it is.
@@ -87,6 +87,71 @@ pub async fn favourites(cursor: Option<String>) -> Result<VideoPage> {
     let (items, more) = videos(&page, "ul#moreData", now())?;
     let next = (more || has_more(&page, number)).then(|| format!("{user}:0:{}", number + 1));
     Ok(VideoPage { items, next })
+}
+
+/// The videos whose pages someone opened, the last one first.
+pub async fn watch_history(cursor: Option<String>) -> Result<VideoPage> {
+    let (user, number, last) = match &cursor {
+        Some(cursor) => read_history_cursor(cursor).ok_or(Error::NotFound)?,
+        None => {
+            let (_, user) = own_page(START).await?;
+            let response = Request::get(history_url(&user)).send().await?;
+            let page = response.text();
+            if let Some(block) = refused(&page) {
+                return Err(Error::Blocked(block));
+            }
+            send::remember_account(&page);
+            let page = Html::parse_document(&page);
+            let (items, _) = videos(&page, HISTORY, now())?;
+            return Ok(VideoPage { items, next: next_history(&user, 1, history_pages(&page)) });
+        }
+    };
+    // The button for more, which the page has instead of links, does this.
+    let from = history_url(user);
+    let request = Request::post(format!("{from}/ajax?o=mr&page={number}"));
+    let answer = send::as_script(request, &from).send().await?;
+    let list = Html::parse_document(&history_part(&answer.text())?);
+    let (items, _) = videos(&list, HISTORY, now())?;
+    Ok(VideoPage { items, next: next_history(user, number, last) })
+}
+
+const HISTORY: &str = "ul#moreData";
+
+fn history_url(user: &str) -> String {
+    format!("{SITE}/users/{user}/videos/recent")
+}
+
+/// How many pages there are, from `loadMoreData('…', '12', '1')`.
+fn history_pages(page: &Html) -> u32 {
+    let button = first(page.root_element(), "#moreDataBtn[onclick*='/videos/recent/ajax']");
+    let call = button.and_then(|button| button.attr("onclick")).unwrap_or_default();
+    call.split('\'').nth(3).and_then(|number| number.parse().ok()).unwrap_or(1)
+}
+
+fn next_history(user: &str, number: u32, last: u32) -> Option<String> {
+    (number < last).then(|| format!("{user}:{}:{last}", number + 1))
+}
+
+/// Whose history, the page, and the last page.
+fn read_history_cursor(cursor: &str) -> Option<(&str, u32, u32)> {
+    let (rest, last) = cursor.rsplit_once(':')?;
+    let (user, number) = rest.rsplit_once(':')?;
+    let fine = creator_id(&format!("/users/{user}")).as_deref() == Some(&*format!("users/{user}"));
+    fine.then_some((user, number.parse().ok()?, last.parse().ok()?))
+}
+
+/// The answer only has the entries of the list. Some of the site's lists put them into JSON.
+fn history_part(answer: &str) -> Result<String> {
+    let json: Option<serde_json::Value> = serde_json::from_str(answer).ok();
+    let entries = match &json {
+        Some(json) => json["itemsHtml"].as_str().or_changed("no entries of the history")?,
+        None => answer,
+    };
+    // What the site's script takes as a wish to load the page again.
+    if entries == "REFRESH" {
+        return Err(Error::LoginRequired);
+    }
+    Ok(format!("<ul id='moreData'>{entries}</ul>"))
 }
 
 pub async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
@@ -202,6 +267,32 @@ mod tests {
         let items = followed(&list(picture)).unwrap();
         assert_eq!((&*items[0].id, &*items[0].name), ("pornstar/a", "A"));
         assert!(followed(&Html::parse_document("<p>")).is_err());
+    }
+
+    #[test]
+    fn reads_the_history() {
+        let page = Html::parse_document(include_str!("../tests/my-history.html"));
+        assert_eq!(videos(&page, HISTORY, 0).unwrap().0.len(), 2);
+        assert_eq!(history_pages(&page), 2);
+        assert_eq!(history_pages(&Html::parse_document("<p>")), 1, "no button");
+
+        let entries = include_str!("../tests/my-history-2.html");
+        let json = serde_json::json!({ "itemsHtml": entries }).to_string();
+        for answer in [entries, &json] {
+            let page = Html::parse_document(&history_part(answer).unwrap());
+            assert_eq!(videos(&page, HISTORY, 0).unwrap().0.len(), 1);
+        }
+        let end = Html::parse_document(&history_part("").unwrap());
+        assert_eq!(videos(&end, HISTORY, 0).unwrap().0.len(), 0);
+        assert_eq!(history_part("REFRESH"), Err(Error::LoginRequired));
+        assert!(history_part("{}").is_err());
+
+        assert_eq!(next_history("a-b", 1, 2).as_deref(), Some("a-b:2:2"));
+        assert_eq!(next_history("a-b", 2, 2), None);
+        assert_eq!(read_history_cursor("a-b:2:12"), Some(("a-b", 2, 12)));
+        for broken in ["", "a", "a:1", "a/b:1:2", "..:1:2", "a:b:1:2", "a:x:2"] {
+            assert_eq!(read_history_cursor(broken), None, "{broken}");
+        }
     }
 
     #[test]
