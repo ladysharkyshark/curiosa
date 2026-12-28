@@ -85,6 +85,14 @@ class VideoPlayer(private val app: CuriosaApp, private val curiosa: Curiosa) {
         _isLarge.value = true
     }
 
+    /** The ordinary page of a short, which stays out of the history of other videos. */
+    fun openShort(site: String, id: String) {
+        close()
+        logLine(Level.INFO, "$site: opens the page of a short")
+        _open.value = OpenVideo(app, curiosa, site, id) { curiosa.core.watchShort(site, id, it) }
+        _isLarge.value = true
+    }
+
     private fun setQueue(videos: List<VideoRow>) {
         queue.clear()
         queue.addAll(videos)
@@ -161,12 +169,20 @@ data class Playing(
 class SubtitleChoice(val name: String, val isOn: Boolean, val group: Tracks.Group)
 
 /** A video, its page and its player. */
-class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String, val id: String) {
+class OpenVideo(
+    context: Context,
+    private val curiosa: Curiosa,
+    val site: String,
+    val id: String,
+    /** The page for shorts, if it plays there again and again. */
+    private val shorts: OpenShorts? = null,
+    open: (Signal) -> Watch = { curiosa.core.watch(site, id, it) },
+) {
     private val scope = CoroutineScope(context.app.scope.coroutineContext + Job())
     /** The library writes to the disk. One at a time, so that nothing overtakes. */
     private val thread = Dispatchers.IO.limitedParallelism(1)
     private val signal = Signal()
-    private val watch: Watch = curiosa.core.watch(site, id, signal)
+    private val watch: Watch = open(signal)
 
     private val _page = MutableStateFlow(watch.read())
     val page: StateFlow<WatchView> = _page
@@ -196,6 +212,10 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
 
     init {
         player.addListener(Events())
+        if (shorts != null) {
+            player.repeatMode = Player.REPEAT_MODE_ONE
+            setMuted(shorts.isMuted.value)
+        }
         scope.launch {
             signal.follow {
                 val (page, comments) = withContext(thread) { watch.read() to watch.comments() }
@@ -282,6 +302,12 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
 
     fun skip(milliseconds: Long) = seek(player.currentPosition + milliseconds)
 
+    /** Without sound, it leaves the music of another app alone. */
+    fun setMuted(muted: Boolean) {
+        player.volume = if (muted) 0f else 1f
+        player.setAudioAttributes(player.audioAttributes, !muted)
+    }
+
     fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
 
     fun choose(stream: UInt?) {
@@ -306,7 +332,7 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
         logLine(Level.INFO, "$site: tries the video again")
         isStarted = false
         player.stop()
-        act { reload() }
+        if (shorts != null) shorts.reload() else act { reload() }
     }
 
     fun watchAnyway() = act { watchAnyway() }
@@ -369,6 +395,11 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
                     speed = player.playbackParameters.speed,
                 )
             }
+        }
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+            act { if (ended()) curiosa.changed() }
         }
 
         override fun onRenderedFirstFrame() {

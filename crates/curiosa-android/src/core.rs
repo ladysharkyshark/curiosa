@@ -147,6 +147,8 @@ pub struct Settings {
     pub max_height: Option<u32>,
     /// Whether new videos stay out of the history.
     pub history_paused: bool,
+    /// Whether shorts play without sound.
+    pub shorts_muted: bool,
     /// The best quality to download, or `None` for the best that there is.
     pub download_height: Option<u32>,
     /// How many downloads run together.
@@ -348,6 +350,7 @@ impl Core {
             hide_ai: settings.hide_ai,
             max_height: settings.max_height,
             history_paused: settings.history_paused,
+            shorts_muted: settings.shorts_muted,
             download_height: settings.download_height,
             downloads_at_once: settings.downloads_at_once as u32,
             previews: settings.previews(),
@@ -363,6 +366,7 @@ impl Core {
             now.hide_ai = settings.hide_ai;
             now.max_height = settings.max_height;
             now.history_paused = settings.history_paused;
+            now.shorts_muted = settings.shorts_muted;
             now.download_height = settings.download_height;
             now.downloads_at_once = settings.downloads_at_once as usize;
             now.set_previews(settings.previews);
@@ -387,6 +391,12 @@ impl Core {
 impl Core {
     pub(crate) fn new(core: curiosa_core::Core, downloads: PathBuf) -> Self {
         Self { core, known: Arc::default(), downloads }
+    }
+
+    /// The same core, for something that opens videos by itself.
+    pub(crate) fn share(&self) -> Self {
+        let Self { core, known, downloads } = self;
+        Self { core: core.clone(), known: known.clone(), downloads: downloads.clone() }
     }
 }
 

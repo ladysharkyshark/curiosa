@@ -38,6 +38,7 @@ home = Home
 playlists = Playlists
 quality = Quality
 settings = Settings
+shorts = Shorts
 sites = Sites
 speed = Speed
 subscriptions = Subscriptions

@@ -101,6 +101,7 @@ key-escape = Esc
 key-does-play = Play or pause
 key-does-skip = Back or forward 10 seconds
 key-does-volume = Volume
+key-does-shorts = Previous or next one, in Shorts
 key-does-mute = Mute
 key-does-fullscreen = Fullscreen
 key-does-speed = Slower or faster

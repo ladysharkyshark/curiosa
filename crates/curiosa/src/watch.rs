@@ -109,6 +109,8 @@ pub struct Watch {
     pub discussion: Discussion,
     /// Whether another video follows this one.
     pub has_next: bool,
+    /// Whether it is on the page for shorts, where it plays again and again.
+    pub is_short: bool,
 }
 
 /// The list to choose playlists for the video from.
@@ -121,8 +123,8 @@ struct Playlists {
 }
 
 pub enum Details {
-    /// Loading stops when this is dropped.
-    Loading(#[allow(dead_code, reason = "it is only dropped")] task::Handle),
+    /// Loading stops when this is dropped. The page for shorts loads them itself.
+    Loading(#[allow(dead_code, reason = "it is only dropped")] Option<task::Handle>),
     Ready(Arc<types::Video>),
     Failed(Arc<CallError>),
 }
@@ -143,6 +145,40 @@ impl Watch {
     ) -> (Self, Task<crate::Message>) {
         let (details, task) = load(id, &site.0, video, core);
         let playback = Playback::new(core, &site.0, video);
+        (Self::with(id, site, video, item, details, playback, core), task)
+    }
+
+    /// For the page with shorts, which gives it the details.
+    pub fn short(id: u64, site_name: String, video: &SiteVideo, core: &Core) -> Self {
+        let (site, item) = ((video.site.clone(), site_name), Some(video.item.clone()));
+        let playback = Playback::short(core, video);
+        let details = Details::Loading(None);
+        let watch = Self::with(id, site, &video.item.id, item, details, playback, core);
+        Self { is_short: true, ..watch }
+    }
+
+    /// The ordinary page of a short, which stays out of the history of other videos.
+    pub fn page_of_short(
+        id: u64,
+        site_name: String,
+        video: &SiteVideo,
+        core: &Core,
+    ) -> (Self, Task<crate::Message>) {
+        let (site, item) = ((video.site.clone(), site_name), Some(video.item.clone()));
+        let (details, task) = load(id, &video.site, &video.item.id, core);
+        let playback = Playback::short(core, video);
+        (Self::with(id, site, &video.item.id, item, details, playback, core), task)
+    }
+
+    fn with(
+        id: u64,
+        site: (String, String),
+        video: &str,
+        item: Option<VideoItem>,
+        details: Details,
+        playback: Playback,
+        core: &Core,
+    ) -> Self {
         let mut watch = Self {
             id,
             scroll: 0.0,
@@ -168,9 +204,19 @@ impl Watch {
             file: None,
             discussion: Discussion::default(),
             has_next: false,
+            is_short: false,
         };
         watch.refresh(core);
-        (watch, task)
+        watch
+    }
+
+    /// Whether this is the page of a video.
+    pub fn is_of(&self, video: &SiteVideo) -> bool {
+        self.site == video.site && self.video == video.item.id
+    }
+
+    pub fn is_loading(&self) -> bool {
+        matches!(self.details, Details::Loading(_))
     }
 
     /// Loads everything again, because the addresses of the streams expire. It continues where it
@@ -244,7 +290,7 @@ impl Watch {
             self.open_in_library();
             self.play(first, sound);
         }
-        if self.discussion.is_new() {
+        if self.discussion.is_new() && !self.is_short {
             return self.discussion.more(self.id, &self.site, &self.video, core);
         }
         Task::none()
@@ -486,6 +532,12 @@ impl Watch {
                 if matches!(state, State::Playing | State::Paused) {
                     self.playback.works();
                 }
+                if state == State::Ended {
+                    self.playback.ended();
+                    if self.is_short {
+                        video.play();
+                    }
+                }
                 let (index, size, memory) = (player.stream, video.size(), video.memory());
                 log::info!("{}: stream {index:?} is {state:?}, {size:?}, {memory:?}", self.site);
             }
@@ -639,6 +691,55 @@ impl Watch {
         column![player, container(below).padding([18.0, PADDING])].into()
     }
 
+    /// What is beside a short.
+    pub fn about_short(&self) -> Element<'_> {
+        let watch = crate::Message::Watch;
+        let keeps = !self.core.library().incognito();
+        let title: String = self.title().chars().take(160).collect();
+        let creator = self.creator().map(|creator| {
+            let subscribe = list::subscribe(&creator, self.subscribed, keeps);
+            let SiteCreator { site, item } = creator;
+            let name = container(text(item.name.clone()).font(look::BOLD)).center_y(Fill);
+            let name = iced::widget::button(name)
+                .height(look::HEIGHT)
+                .padding(0)
+                .style(look::plain)
+                .on_press(crate::Message::Creator(site, item.id, item.name));
+            row![name, subscribe].spacing(14).align_y(Center).wrap()
+        });
+        let length = self.item.as_ref().and_then(|item| item.duration);
+        let length = length.map(|seconds| words::time(Duration::from_secs(seconds.into())));
+        let facts = [l10n().on_site(&*self.site_name)].into_iter().chain(length);
+        let facts = text(facts.collect::<Vec<_>>().join(", ")).style(text::secondary);
+        let like = self.core.sends_favourites(&self.site).then_some(self.liked).flatten();
+        let like = like.map(|liked| {
+            let (icon, words) =
+                if liked { (Icon::Liked, l10n().liked()) } else { (Icon::Like, l10n().like()) };
+            look::action(icon, words).on_press(watch(Message::Like(!liked)))
+        });
+        let playlists = look::action(Icon::Add, l10n().add_to_playlist())
+            .on_press_maybe(keeps.then_some(watch(Message::TogglePlaylists)));
+        let (words, works) = words::download_button(self.download.as_ref());
+        let download = look::action(Icon::Downloads, words)
+            .on_press_maybe((works && keeps).then_some(watch(Message::Download)));
+        let copy = match &self.details {
+            Details::Ready(details) => Some(
+                look::action(Icon::Link, l10n().copy_link())
+                    .on_press(crate::Message::Copy(details.url.clone())),
+            ),
+            _ => None,
+        };
+        let more = look::words_button(l10n().short_more())
+            .style(look::link)
+            .on_press(crate::Message::Shorts(crate::shorts::Message::Open));
+        column![look::heading(title, 22.0), creator, facts, like, playlists]
+            .push(self.playlists.as_ref().map(playlists_view))
+            .push(download)
+            .push(copy)
+            .push(more)
+            .into()
+    }
+
     fn heading(&self) -> Element<'_> {
         text(self.title()).size(28).font(look::BOLD).line_height(1.1).into()
     }
@@ -734,7 +835,7 @@ fn load(id: u64, site: &str, video: &str, core: &Core) -> (Details, Task<crate::
         crate::Message::Details(id, result.map(Arc::new).map_err(Arc::new))
     });
     let (task, handle) = task.abortable();
-    (Details::Loading(handle.abort_on_drop()), task)
+    (Details::Loading(Some(handle.abort_on_drop())), task)
 }
 
 /// The video goes on without the library.

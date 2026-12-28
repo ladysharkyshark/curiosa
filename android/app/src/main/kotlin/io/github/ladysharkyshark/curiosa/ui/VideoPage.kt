@@ -3,6 +3,7 @@ package io.github.ladysharkyshark.curiosa.ui
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -218,40 +219,66 @@ private fun About(curiosa: Curiosa, video: OpenVideo, page: WatchView, onOpen: (
 
 private const val FEW_TAGS = 8
 
+/** Something that someone can do with a video. */
+class VideoAction(
+    @param:DrawableRes val icon: Int,
+    val words: String,
+    val isOn: Boolean = false,
+    val works: Boolean = true,
+    val onClick: () -> Unit,
+)
+
 /** What someone can keep of the video, or tell others. */
 @Composable
 private fun Actions(curiosa: Curiosa, video: OpenVideo, page: WatchView) {
+    val actions = videoActions(curiosa, video, page, labels.addToPlaylist)
+    FlowRow(Modifier.padding(horizontal = 4.dp)) {
+        for (action in actions) {
+            IconWords(
+                action.icon,
+                action.words,
+                isOn = action.isOn,
+                works = action.works,
+                onClick = action.onClick,
+            )
+        }
+    }
+}
+
+/** The buttons for that. It also shows the questions that they lead to. */
+@Composable
+fun videoActions(
+    curiosa: Curiosa,
+    video: OpenVideo,
+    page: WatchView,
+    playlistWords: String,
+): List<VideoAction> {
     val context = LocalContext.current
-    var choosesPlaylist by rememberSaveable { mutableStateOf(false) }
+    var choosesPlaylist by rememberSaveable(video.id) { mutableStateOf(false) }
     val downloads by curiosa.downloads.rows.collectAsStateWithLifecycle()
     val download = downloads?.find { it.video.site == video.site && it.video.id == video.id }?.button
     // Whatever the answer is. A download that starts before it would have no notification.
     val askAndDownload = rememberLauncherForActivityResult(RequestPermission()) { video.download() }
-    FlowRow(Modifier.padding(horizontal = 4.dp)) {
-        if (page.canKeep) {
-            IconWords(R.drawable.add, labels.addToPlaylist) { choosesPlaylist = true }
-        }
-        if (page.canKeep || download != null) {
-            IconWords(
-                R.drawable.downloads,
-                download?.words ?: labels.download,
-                works = download?.works != false,
-            ) {
-                askAndDownload.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-        page.liked?.let {
-            IconWords(
-                if (it) R.drawable.liked else R.drawable.like,
-                if (it) labels.liked else labels.like,
-                isOn = it,
-            ) {
-                video.like(!it)
-            }
-        }
-        page.url?.let { url -> IconWords(R.drawable.share, labels.share) { context.share(url) } }
-    }
     if (choosesPlaylist) PlaylistChoices(video) { choosesPlaylist = false }
+    return buildList {
+        if (page.canKeep) add(VideoAction(R.drawable.add, playlistWords) { choosesPlaylist = true })
+        if (page.canKeep || download != null) {
+            val words = download?.words ?: labels.download
+            add(
+                VideoAction(R.drawable.downloads, words, works = download?.works != false) {
+                    askAndDownload.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            )
+        }
+        page.liked?.let { liked ->
+            val icon = if (liked) R.drawable.liked else R.drawable.like
+            val words = if (liked) labels.liked else labels.like
+            add(VideoAction(icon, words, isOn = liked) { video.like(!liked) })
+        }
+        page.url?.let { url ->
+            add(VideoAction(R.drawable.share, labels.share) { context.share(url) })
+        }
+    }
 }
 
 /** Which playlists have the video. */

@@ -341,7 +341,7 @@ impl Playlists {
                 .map(|seconds| text(words::time(Duration::from_secs(u64::from(seconds)))));
             let remove = Message::Remove(card.site.clone(), item.id.clone());
             let remove = look::words_button(l10n().remove()).on_press(message(remove));
-            let video = card::line(card, *gone, None, names, pictures);
+            let video = card::line(card, *gone, None, crate::Message::Open, names, pictures);
             let content = row![handle, video, time, remove].spacing(16).align_y(Center).width(Fill);
             let dragged = self.dragged.is_some_and(|(_, now)| now == place);
             let content = container(content).padding([7, 0]).style(move |theme: &Theme| {

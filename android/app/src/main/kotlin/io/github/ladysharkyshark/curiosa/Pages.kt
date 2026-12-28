@@ -12,6 +12,8 @@ import kotlinx.parcelize.Parcelize
 sealed interface Page : Parcelable {
     @Parcelize data object Home : Page
 
+    @Parcelize data object Shorts : Page
+
     @Parcelize data object Subscriptions : Page
 
     /** Playlists, history and downloads. */

@@ -66,6 +66,7 @@ val SMALL_PLAYER = 72.dp
 
 private enum class Tab(val words: String, @param:DrawableRes val icon: Int, val page: Page) {
     Home(labels.home, R.drawable.home, Page.Home),
+    Shorts(labels.shorts, R.drawable.shorts, Page.Shorts),
     Search(labels.search, R.drawable.search, Page.Search("")),
     Subscriptions(labels.subscriptions, R.drawable.subscriptions, Page.Subscriptions),
     Library(labels.library, R.drawable.library, Page.Library),
@@ -163,6 +164,7 @@ private fun Pages(
                 NavEntry(page, contentKey = page) {
                     when (page) {
                         Page.Home -> HomePage(curiosa, below, open)
+                        Page.Shorts -> ShortsPage(curiosa, open)
                         Page.Subscriptions -> SubscriptionsPage(curiosa, below, open)
                         Page.Library -> LibraryPage(curiosa, below, open)
                         is Page.Playlist -> PlaylistPage(curiosa, page, below, back)
@@ -217,6 +219,7 @@ private fun note(page: Page) {
     val name =
         when (page) {
             Page.Home -> "Home"
+            Page.Shorts -> "Shorts"
             Page.Subscriptions -> "Subscriptions"
             Page.Library -> "Library"
             is Page.Playlist -> "a playlist"
@@ -241,6 +244,7 @@ private fun BottomBar(pages: List<Page>, new: Int, onOpen: (Tab) -> Unit) {
         pages.asReversed().firstNotNullOf { page ->
             when (page) {
                 is Page.Search -> Tab.Search
+                Page.Shorts -> Tab.Shorts
                 Page.Subscriptions -> Tab.Subscriptions
                 Page.Library -> Tab.Library
                 Page.Home -> Tab.Home
@@ -278,6 +282,7 @@ private fun BottomBar(pages: List<Page>, new: Int, onOpen: (Tab) -> Unit) {
                 }
                 Text(
                     tab.words,
+                    maxLines = 1,
                     color = color,
                     style =
                         if (tab == current) MaterialTheme.typography.labelLarge

@@ -48,6 +48,7 @@ pub fn view(app: &App, small: bool) -> Element<'_> {
     let items = column![
         name,
         place(Icon::Home, l10n().home(), Place::Home),
+        place(Icon::Shorts, l10n().shorts(), Place::Shorts),
         place(Icon::Subscriptions, l10n().subscriptions(), Place::Subscriptions),
         place(Icon::Playlists, l10n().playlists(), Place::Playlists),
         place(Icon::History, l10n().history(), Place::History),

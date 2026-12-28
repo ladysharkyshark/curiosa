@@ -7,7 +7,8 @@ use std::time::Duration;
 use curiosa_core::types::{
     Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
     Features, Header, HomeSection, Info, Link, Media, NumberSetting, Protocol, Quality, Query,
-    RequestError, Setting, SettingKind, SettingOption, Sort, Stream, Video, VideoItem, VideoPage,
+    RequestError, Setting, SettingKind, SettingOption, Short, ShortPage, Sort, Stream, Video,
+    VideoItem, VideoPage,
 };
 use curiosa_core::{Answer, CallError, Cookies, Response, SettingValue, SettingValues, Site};
 use url::Url;
@@ -16,6 +17,7 @@ const PAGE: usize = 12;
 const PAGES: usize = 3;
 /// Seconds. The videos are as long.
 const LENGTH: u32 = 20;
+const SHORT_LENGTH: u32 = 5;
 /// The page of a creator says so too.
 const VIDEOS: u32 = (PAGE * PAGES) as u32;
 
@@ -99,6 +101,7 @@ impl MadeUp {
                 | match id {
                     "alpha" => {
                         Features::MIN_HEIGHT
+                            | Features::SHORTS
                             | Features::ACCOUNT
                             | Features::REPORT_WATCHED
                             | Features::SUBSCRIPTIONS
@@ -106,7 +109,7 @@ impl MadeUp {
                             | Features::SET_FAVOURITE
                     }
                     "gamma" => Features::ACCOUNT,
-                    _ => Features::empty(),
+                    _ => Features::SHORTS,
                 },
             sorts: vec![Sort::Newest, Sort::MostViewed, Sort::TopRated, Sort::Longest],
             filters: vec![],
@@ -155,7 +158,7 @@ pub fn item(site: &str, words: &str, number: usize) -> VideoItem {
         preview: (site == "alpha").then(|| "asset:///videos/h264-480/index.m3u8".into()),
         animation: None,
         watched: None,
-        duration: Some(LENGTH),
+        duration: Some(if words == "short" { SHORT_LENGTH } else { LENGTH }),
         height: Some(1080),
         views: Some(1234 * (number as u64 + 1)),
         rating: Some(94),
@@ -270,6 +273,7 @@ impl Site for MadeUp {
             // Here it works.
             _ if words == "adaptive" => vec![stream("av1-1080", Quality::Adaptive)],
             // Can only be downloaded.
+            _ if words == "short" => vec![stream("short", Quality::Height(854))],
             _ if words == "slow" => vec![stream("slow", Quality::Height(480))],
             // And here none does.
             2 => [
@@ -295,7 +299,7 @@ impl Site for MadeUp {
             tags: ["window", "morning", "slow", "one more tag"].map(Into::into).into(),
             related: (100..108).map(|number| item(site, "related", number)).collect(),
             media: match number {
-                1 => Err(Error::PremiumRequired),
+                1 if words != "short" => Err(Error::PremiumRequired),
                 _ => Ok(Media { streams, subtitles: vec![] }),
             },
         }))
@@ -323,6 +327,21 @@ impl Site for MadeUp {
             ..item(self.id(), "bea", number)
         });
         self.after(Ok(VideoPage { items: items.collect(), next: None }))
+    }
+
+    /// Alpha has the streams in the list, and Beta has to be asked for each video.
+    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        let page = self.page("short", cursor);
+        Box::pin(async move {
+            let page = page.await?;
+            let mut items = vec![];
+            for item in page.items {
+                let video = self.video(item.id.clone()).await?;
+                let media = video.media.ok().filter(|_| self.id() == "alpha");
+                items.push(Short { item, url: video.url, media });
+            }
+            Ok(ShortPage { items, next: page.next })
+        })
     }
 
     fn favourites(&self, cursor: Option<String>) -> Answer<'_, VideoPage> {

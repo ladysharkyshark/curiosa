@@ -116,6 +116,7 @@ icons! {
     Refresh "refresh"
     Search "search"
     Settings "settings"
+    Shorts "shorts"
     SkipNext "skip_next"
     Subscriptions "subscriptions"
     Volume "volume"

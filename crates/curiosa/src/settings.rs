@@ -21,11 +21,12 @@ const TWO_COLUMNS: f32 = 760.0;
 const PASSWORD: &str = "new password";
 
 /// Each key, and what it does.
-fn keys() -> [(String, String); 19] {
+fn keys() -> [(String, String); 20] {
     [
         (l10n().key_space(), l10n().key_does_play()),
         ("← →".into(), l10n().key_does_skip()),
         ("↑ ↓".into(), l10n().key_does_volume()),
+        ("↑ ↓".into(), l10n().key_does_shorts()),
         ("M".into(), l10n().key_does_mute()),
         ("F".into(), l10n().key_does_fullscreen()),
         ("< >".into(), l10n().key_does_speed()),

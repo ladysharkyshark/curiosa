@@ -10,10 +10,12 @@ use iced::{Center, Fill, padding};
 use crate::card::{self, Names};
 use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, watch, words};
+use crate::{Element, list, watch, words};
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    /// Shows the shorts, or the other videos.
+    Shorts(bool),
     Words(String),
     More,
     /// The site and ID of a video.
@@ -27,6 +29,8 @@ pub enum Message {
 #[derive(Default)]
 pub struct History {
     pub scroll: f32,
+    /// Whether it shows the shorts, which have a history of their own.
+    shorts: bool,
     words: String,
     rows: Vec<Row>,
     next: Option<Cursor>,
@@ -57,7 +61,12 @@ impl History {
         self.paused = library.settings().history_paused;
         self.rows.clear();
         self.next = None;
-        self.hidden = watch::log_problem(library.hidden_in(HidingList::History)).unwrap_or(0);
+        self.hidden = watch::log_problem(library.hidden_in(if self.shorts {
+            HidingList::ShortsHistory
+        } else {
+            HidingList::History
+        }))
+        .unwrap_or(0);
         self.load(library);
         while self.rows.len() < count && self.next.is_some() {
             self.load(library);
@@ -65,7 +74,12 @@ impl History {
     }
 
     fn load(&mut self, library: &Library) {
-        let page = library.history(&self.words, self.next.take());
+        let cursor = self.next.take();
+        let page = if self.shorts {
+            library.shorts_history(&self.words, cursor)
+        } else {
+            library.history(&self.words, cursor)
+        };
         if let Some(page) = watch::log_problem(page) {
             self.rows.extend(page.rows.into_iter().map(Row::from));
             self.next = page.next;
@@ -74,6 +88,10 @@ impl History {
 
     pub fn update(&mut self, message: Message, library: &Library) {
         match message {
+            Message::Shorts(shorts) => {
+                *self = Self { shorts, ..Self::default() };
+                self.refresh(library);
+            }
             Message::Words(words) => {
                 self.words = words;
                 self.rows.clear();
@@ -88,7 +106,11 @@ impl History {
             Message::Ask(asking) => self.asking = asking,
             Message::DeleteAll => {
                 self.asking = false;
-                watch::log_problem(library.clear_history());
+                watch::log_problem(if self.shorts {
+                    library.clear_shorts_history()
+                } else {
+                    library.clear_history()
+                });
                 self.refresh(library);
             }
             Message::Pause(paused) => {
@@ -113,13 +135,23 @@ impl History {
         ];
         let head = head.spacing(16).align_y(Center);
         let asking = self.asking.then(|| {
+            let (question, delete) = if self.shorts {
+                (l10n().delete_shorts_history_question(), l10n().delete_shorts_history())
+            } else {
+                (l10n().delete_history_question(), l10n().delete_history())
+            };
             look::question(
-                &l10n().delete_history_question(),
-                l10n().delete_history(),
+                &question,
+                delete,
                 crate::Message::History(Message::DeleteAll),
                 crate::Message::History(Message::Ask(false)),
             )
         });
+        let tab = |words, shorts| {
+            let message = crate::Message::History(Message::Shorts(shorts));
+            list::tab(words, message, self.shorts == shorts)
+        };
+        let tabs = row![tab(l10n().videos(), false), tab(l10n().shorts(), true)].spacing(32);
         let paused = self.paused.then(|| look::notice(&l10n().history_paused(), None));
         let field = text_input(&l10n().search_history(), &self.words)
             .on_input(|words| crate::Message::History(Message::Words(words)))
@@ -134,7 +166,7 @@ impl History {
             let title = (before.as_ref() != Some(&day))
                 .then(|| container(look::heading(day.clone(), 22.0)).padding(padding::top(18)));
             before = Some(day);
-            title.map(Element::from).into_iter().chain([row.view(names, pictures)])
+            title.map(Element::from).into_iter().chain([row.view(self.shorts, names, pictures)])
         });
         let more = self.next.is_some().then(|| {
             sensor(space().height(1))
@@ -144,14 +176,16 @@ impl History {
         });
         let hidden = look::hidden_ai(self.hidden);
         let empty = (self.rows.is_empty() && hidden.is_none()).then(|| {
-            let words = if self.words.is_empty() {
+            let words = if self.words.is_empty() && self.shorts {
+                l10n().shorts_history_empty()
+            } else if self.words.is_empty() {
                 l10n().history_empty()
             } else {
                 l10n().history_nothing_found()
             };
             container(text(words).style(text::secondary)).padding(padding::top(18))
         });
-        column![head, asking, paused, field, hidden]
+        column![head, tabs, asking, paused, field, hidden]
             .extend(rows)
             .push(empty)
             .push(more)
@@ -162,13 +196,16 @@ impl History {
 }
 
 impl Row {
-    fn view<'a>(&'a self, names: &'a Names, pictures: &'a Pictures) -> Element<'a> {
+    fn view<'a>(&'a self, short: bool, names: &'a Names, pictures: &'a Pictures) -> Element<'a> {
         let item = &self.card.item;
         let (part, state) = words::watched(item, &self.progress);
+        // All shorts are here because someone saw their end.
+        let open = if short { crate::Message::OpenShort } else { crate::Message::Open };
         let bar = container(look::progress(part)).max_width(300).padding(padding::top(6));
-        let video = card::line(&self.card, self.gone, Some(bar.into()), names, pictures);
+        let video =
+            card::line(&self.card, self.gone, (!short).then(|| bar.into()), open, names, pictures);
         let remove = Message::Remove(self.card.site.clone(), item.id.clone());
         let remove = look::words_button(l10n().remove()).on_press(crate::Message::History(remove));
-        row![video, text(state), remove].spacing(16).align_y(Center).into()
+        row![video, (!short).then(|| text(state)), remove].spacing(16).align_y(Center).into()
     }
 }

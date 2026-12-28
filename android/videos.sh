@@ -24,3 +24,5 @@ parts=(-hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4)
 make av1-1080 1920x1080 4M libsvtav1 -preset 10
 parts=(-hls_segment_type mpegts)
 make h264-480 854x480 1M libx264 -preset veryfast -profile:v main
+seconds=5
+make short 480x854 1M libx264 -preset veryfast -profile:v main

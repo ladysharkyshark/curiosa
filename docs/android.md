@@ -58,11 +58,11 @@ video, so nothing about video could be taken from there.
 
 How it is built:
 
-- Objects of the core stand for what is open: `VideoList`, `History` and `Watch`. Each gets a `Listener`, which
-  only says that something changed. `read()` then returns the rows since the first one that differs, so that a
-  long list doesn't cross again for each page.
-- In Kotlin, `OpenList`, `OpenHistory` and `OpenVideo` turn that into flows. They live as long as the page is
-  open, not only while it is visible.
+- Objects of the core stand for what is open: `VideoList`, `ShortsList`, `History` and `Watch`. Each gets a
+  `Listener`, which only says that something changed. `read()` then returns the rows since the first one that
+  differs, so that a long list doesn't cross again for each page.
+- In Kotlin, `OpenList`, `OpenShorts`, `OpenHistory` and `OpenVideo` turn that into flows. They live as long as
+  the page is open, not only while it is visible.
 - All text comes from the core's [Fluent files](text.md).
 - Tests of the bindings run on any computer: `CoreTest` uses the real library through JNA. It showed that
   cancelling, typed errors and panics behave as above.
@@ -141,8 +141,11 @@ Outside the app, it goes on in Android's small window above other apps. The owne
 
 ## The pages
 
-- At the bottom are Home, Search, Subscriptions and Library, which has playlists, history and downloads. The
-  owner chose that on 2026-12-28, over five tabs with search at the top.
+- At the bottom are Home, Shorts, Search, Subscriptions and Library, which has playlists, history and downloads.
+  The owner chose that on 2026-12-28, first without Shorts, over tabs with search at the top.
+- Shorts plays the visible one again and again, and the next one is a swipe away. There is only one player, so
+  the small one closes when someone opens Shorts, and Shorts stops while a video covers it. Without sound, it
+  leaves the music of other apps alone.
 - Home has the tabs Recommended, Popular and New, as on Linux. Back always leads to Home, and from there out of
   the app.
 - Below a video, tabs switch between related videos and comments. Comments are only loaded when someone opens

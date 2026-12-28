@@ -57,6 +57,7 @@ fn main() {
     test.explain_problems();
     test.filter();
     test.hide_ai();
+    test.watch_shorts();
     test.look_at_library();
     test.download(folder.path());
     test.change_settings();
@@ -98,6 +99,10 @@ fn check_library(folder: &Path) {
     // One from a video, which can be from Alpha too, and two from the account there.
     assert!((2..=3).contains(&library.subscriptions().unwrap().len()));
     assert_eq!(library.playlists().unwrap()[0].videos, 1);
+    // The other one was not watched to its end.
+    let shorts = library.shorts_history("", None).unwrap().rows;
+    let shorts: Vec<_> = shorts.iter().map(|short| short.video.item.id.as_str()).collect();
+    assert_eq!(shorts, ["short-0"]);
     assert_eq!(library.settings().home, HomeSection::Newest);
 }
 
@@ -307,12 +312,12 @@ impl Test {
         self.expect("results with the video in the corner", |p| {
             in_corner(p) && (has(p, is_blue) || has(p, is_red))
         });
-        self.open(226, "history with the video in the corner");
+        self.open(270, "history with the video in the corner");
         self.expect("still in the corner", in_corner);
         self.click(1100, 600);
         self.expect("video on its page again", |p| share(p, is_green) > 0.3);
         // From there to another page, and back.
-        self.click(100, 138);
+        self.click(100, 182);
         self.expect("subscriptions with the video in the corner", in_corner);
         self.run("wtype", &["-k", "Escape"]);
         self.expect("back at the video that plays", |p| share(p, is_green) > 0.3);
@@ -393,6 +398,25 @@ impl Test {
         self.click(1238, 750);
     }
 
+    fn watch_shorts(&mut self) {
+        self.click(100, 138);
+        // The site's list has the streams of this one, which is white.
+        self.expect("a short plays", |p| share(p, is_white) > 0.06);
+        // It is only 2 seconds long.
+        std::thread::sleep(Duration::from_secs(5));
+        self.expect("the short plays again", |p| share(p, is_white) > 0.06);
+        // This is only the page for shorts, and not the video in the corner.
+        self.run("wtype", &["-k", "Down"]);
+        self.expect("next short", |p| share(p, is_green) > 0.06);
+        self.point(700, 300);
+        self.run("wlrctl", &["pointer", "scroll", "-100", "0"]);
+        self.expect("back to the first one", |p| share(p, is_white) > 0.06);
+        self.run("wtype", &["-k", "Down", "f"]);
+        self.expect("short in fullscreen", |p| share(p, is_green) > 0.4);
+        self.run("wtype", &["-k", "Escape"]);
+        self.expect("not in fullscreen any more", |p| share(p, is_green) < 0.4);
+    }
+
     /// The page in the menu that is at this height.
     fn open(&mut self, y: i32, what: &str) {
         self.click(100, y);
@@ -402,15 +426,19 @@ impl Test {
 
     fn look_at_library(&mut self) {
         self.open(94, "home with a video to carry on");
-        self.open(138, "subscriptions");
-        self.open(182, "playlists");
-        self.open(226, "history");
+        self.open(182, "subscriptions");
+        self.open(226, "playlists");
+        self.open(270, "history");
         let is_marked = |p: &image::RgbImage| {
-            (440..465).any(|x| (150..350).any(|y| is_pink(p.get_pixel(x, y).0)))
+            (440..465).any(|x| (226..426).any(|y| is_pink(p.get_pixel(x, y).0)))
         };
         self.expect("history without a check mark", |p| !is_marked(p));
+        self.click(395, 100);
+        self.expect("history of shorts", is_marked);
+        self.click(300, 100);
+        self.expect("history of other videos", |p| !is_marked(p));
         // To its end. Above it is a line that says that the AI video is hidden.
-        self.click(500, 256);
+        self.click(500, 317);
         self.expect("video to watch", |p| share(p, is_green) > 0.3);
         self.run("wtype", &["-k", "Right", "-k", "Right", "-k", "Right"]);
         self.run("wtype", &["-k", "Right", "-k", "Right", "-k", "Right"]);
@@ -436,14 +464,14 @@ impl Test {
     }
 
     fn download(&mut self, folder: &Path) {
-        self.open(270, "no downloads");
+        self.open(314, "no downloads");
         // From the history.
-        self.open(226, "history before the download");
-        self.click(500, 256);
+        self.open(270, "history before the download");
+        self.click(500, 317);
         self.expect("video to download", |p| share(p, is_green) > 0.3);
         self.run("wtype", &["d"]);
         std::thread::sleep(Duration::from_secs(1));
-        self.open(270, "download has started");
+        self.open(314, "download has started");
         // The bar for the progress.
         self.expect("half of the download", |p| {
             (155..260).any(|y| is_pink(p.get_pixel(500, y).0) && !is_pink(p.get_pixel(1000, y).0))
@@ -614,7 +642,7 @@ impl Test {
     }
 
     fn use_account(&mut self, folder: &Path) {
-        self.open(182, "playlists with the favourites");
+        self.open(226, "playlists with the favourites");
         self.click(380, 180);
         // Only Alpha has an account.
         self.expect("favourites", |p| has(p, is_blue) && !has(p, is_red));

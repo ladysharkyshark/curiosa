@@ -10,6 +10,9 @@ in-playlist = In { $playlist }
 like = Like
 liked = Liked
 
+# Opens the ordinary page of a short.
+short-more = Comments and more
+
 ## The button to download it
 
 download-waits = Waiting to download

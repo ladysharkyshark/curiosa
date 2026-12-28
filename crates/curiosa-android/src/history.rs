@@ -39,6 +39,8 @@ pub struct HistoryRow {
 pub struct History {
     core: curiosa_core::Core,
     known: Arc<Known>,
+    /// Whether it has the shorts, or the other videos.
+    shorts: bool,
     state: Mutex<HistoryState>,
 }
 
@@ -52,12 +54,14 @@ struct HistoryState {
 
 #[uniffi::export]
 impl Core {
-    /// Reads the start of the history.
+    /// Reads the start of the history, without shorts.
     pub fn history(&self) -> Arc<History> {
-        let history =
-            History { core: self.core.clone(), known: self.known.clone(), state: Mutex::default() };
-        history.refresh();
-        Arc::new(history)
+        History::open(self, false)
+    }
+
+    /// The same for the shorts that someone watched to the end.
+    pub fn shorts_history(&self) -> Arc<History> {
+        History::open(self, true)
     }
 }
 
@@ -66,7 +70,8 @@ impl History {
     /// Everything that is new. Only one caller can read it.
     pub fn read(&self) -> HistoryView {
         let maker = Rows::new(&self.core);
-        let hidden = log_problem(self.core.library().hidden_in(HidingList::History)).unwrap_or(0);
+        let list = if self.shorts { HidingList::ShortsHistory } else { HidingList::History };
+        let hidden = log_problem(self.core.library().hidden_in(list)).unwrap_or(0);
         let mut state = self.state();
         let mut before = None;
         let rows = state.rows.iter().map(|watched| {
@@ -125,19 +130,35 @@ impl History {
 
     /// Deletes all of it.
     pub fn delete_all(&self) -> Result<(), Problem> {
-        self.core.library().clear_history()?;
+        if self.shorts {
+            self.core.library().clear_shorts_history()?;
+        } else {
+            self.core.library().clear_history()?;
+        }
         self.refresh();
         Ok(())
     }
 }
 
 impl History {
+    fn open(core: &Core, shorts: bool) -> Arc<Self> {
+        let (core, known) = (core.core.clone(), core.known.clone());
+        let history = Self { core, known, shorts, state: Mutex::default() };
+        history.refresh();
+        Arc::new(history)
+    }
+
     fn state(&self) -> MutexGuard<'_, HistoryState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn load(&self, state: &mut HistoryState) {
-        let page = self.core.library().history(&state.words, state.next.take());
+        let (library, next) = (self.core.library(), state.next.take());
+        let page = if self.shorts {
+            library.shorts_history(&state.words, next)
+        } else {
+            library.history(&state.words, next)
+        };
         if let Some(page) = log_problem(page) {
             state.rows.extend(page.rows);
             state.next = page.next;

@@ -172,7 +172,11 @@ impl Watch {
             let shown = if on { l10n().subtitles_on() } else { l10n().subtitles_off() };
             words_button(shown, Message::ToggleMenu)
         });
+        // There is no space beside a short.
+        let compact = self.is_short && !fullscreen;
+        let volume = (!compact).then_some(volume);
         let speed = words_button(l10n().speed_times(video.speed()), Message::ToggleMenu);
+        let speed = (!compact).then_some(speed);
         let quality = quality_menu(self.streams()).into_iter();
         let quality = quality.filter(|choice| Some(choice.stream) == player.stream);
         // What it chose by itself.
@@ -184,7 +188,7 @@ impl Watch {
         let full = if fullscreen { Icon::LeaveFullscreen } else { Icon::Fullscreen };
         let full = look::icon_button(full, 22.0, white).on_press(crate::Message::Fullscreen);
         let buttons = row![play, next, time, mute, volume, space::horizontal()]
-            .push(subtitles)
+            .push(subtitles.filter(|_| !compact))
             .push(speed)
             .push(quality)
             .push(full);

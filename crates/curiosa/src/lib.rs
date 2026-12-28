@@ -20,6 +20,7 @@ mod plugins;
 mod preview;
 mod reach;
 mod settings;
+mod shorts;
 mod site;
 mod subscriptions;
 mod watch;
@@ -38,7 +39,8 @@ use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{
-    column, container, image, operation, responsive, row, scrollable, stack, text, text_input,
+    column, container, image, mouse_area, operation, responsive, row, scrollable, stack, text,
+    text_input,
 };
 use iced::{Center, Color, Fill, Subscription, Task, Theme, clipboard, mouse, theme, window};
 
@@ -121,6 +123,7 @@ struct App {
     plugins: Plugins,
     options: site::Options,
     sound: Sound,
+    shorts_muted: bool,
     fullscreen: bool,
     /// Shows the search above a video, where it is hidden otherwise.
     searching: bool,
@@ -145,6 +148,8 @@ enum Page {
     History(Box<History>),
     Downloads(Box<Downloads>),
     Settings(Box<Settings>),
+    /// It has no scrollbar, so this is always 0.
+    Shorts(Box<shorts::Page>, f32),
 }
 
 impl Page {
@@ -157,6 +162,7 @@ impl Page {
             Self::History(page) => &mut page.scroll,
             Self::Downloads(page) => &mut page.scroll,
             Self::Settings(page) => &mut page.scroll,
+            Self::Shorts(_, scroll) => scroll,
         }
     }
 
@@ -170,12 +176,17 @@ impl Page {
             Self::History(_) => Some(Place::History),
             Self::Downloads(_) => Some(Place::Downloads),
             Self::Settings(_) => Some(Place::Settings),
+            Self::Shorts(..) => Some(Place::Shorts),
         }
     }
 
     /// Whether it is a list that has loaded.
     fn can_reload(&self) -> bool {
-        matches!(self, Self::List(list) if list.is_loaded())
+        match self {
+            Self::List(list) => list.is_loaded(),
+            Self::Shorts(page, _) => page.is_loaded(),
+            _ => false,
+        }
     }
 
     /// Whether the field for searching is always above it.
@@ -188,6 +199,7 @@ impl Page {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
     Home,
+    Shorts,
     Subscriptions,
     Playlists,
     History,
@@ -240,6 +252,8 @@ enum Message {
     /// Follows a creator, or stops that.
     Subscribe(SiteCreator, bool),
     Open(Arc<SiteVideo>),
+    /// Opens the ordinary page of a short.
+    OpenShort(Arc<SiteVideo>),
     /// Plays the playlist that is open.
     /// The videos of the playlist that is visible.
     DownloadAll,
@@ -263,6 +277,7 @@ enum Message {
     Subscriptions(subscriptions::Message),
     Playlists(playlists::Message),
     History(history::Message),
+    Shorts(shorts::Message),
     Downloads(downloads::Message),
     /// Something about the downloads changed.
     DownloadsChanged,
@@ -309,6 +324,7 @@ impl App {
             accounts: Accounts::default(),
             options: site::Options::default(),
             sound: Sound { volume: settings.volume, muted: settings.muted },
+            shorts_muted: settings.shorts_muted,
             fullscreen: false,
             searching: false,
             queue: VecDeque::new(),
@@ -344,12 +360,13 @@ impl App {
     fn playing(&self) -> Option<&Watch> {
         match self.pages.last() {
             Some(Page::Watch(watch, _)) => Some(watch),
+            Some(Page::Shorts(page, _)) => page.watch.as_deref(),
             _ => self.in_corner(),
         }
     }
 
     fn in_corner(&self) -> Option<&Watch> {
-        if let Some(Page::Watch(..)) = self.pages.last() {
+        if let Some(Page::Watch(..) | Page::Shorts(..)) = self.pages.last() {
             return None;
         }
         let behind = self.pages.iter().filter_map(|page| match page {
@@ -368,6 +385,7 @@ impl App {
     fn watches(&mut self) -> impl Iterator<Item = &mut Watch> {
         let pages = self.pages.iter_mut().filter_map(|page| match page {
             Page::Watch(watch, _) => Some(&mut **watch),
+            Page::Shorts(page, _) => page.watch.as_deref_mut(),
             _ => None,
         });
         pages.chain(self.left.iter_mut().map(|(watch, _)| &mut **watch))
@@ -422,6 +440,10 @@ impl App {
             if !watch.is_playing() {
                 watch.stop();
             }
+        }
+        // Shorts never go on in the corner.
+        if let Some(Page::Shorts(page, _)) = self.pages.last_mut() {
+            page.stop();
         }
         if !self.pages.is_empty() {
             self.notices.clear();
@@ -500,6 +522,55 @@ impl App {
         self.open(site, card.item.id.clone(), Some(card.item.clone()))
     }
 
+    /// The ordinary page of a short, with everything that the site says about it.
+    fn open_short(&mut self, card: &SiteVideo) -> Task<Message> {
+        let (id, name) = (self.id(), self.core.site_name(&card.site));
+        let (mut watch, load) = Watch::page_of_short(id, name, card, &self.core);
+        self.queue.clear();
+        self.stop_playing();
+        watch.play_file(self.sound);
+        Task::batch([self.push(Page::Watch(Box::new(watch), card.item.id.clone())), load])
+    }
+
+    fn open_shorts(&mut self) -> Task<Message> {
+        self.stop_playing();
+        self.queue.clear();
+        let page = Page::Shorts(Box::new(shorts::Page::new(self.id(), &self.core)), 0.0);
+        let task = self.push(page);
+        Task::batch([task, self.go_on_with_shorts()])
+    }
+
+    /// Loads and plays what the page with shorts needs now, if it is visible.
+    fn go_on_with_shorts(&mut self) -> Task<Message> {
+        let (id, sound, core) = (self.id(), self.sound(true), self.core.clone());
+        match self.pages.last_mut() {
+            Some(Page::Shorts(page, _)) if self.lock.is_none() => page.go_on(id, sound, &core),
+            _ => Task::none(),
+        }
+    }
+
+    fn shorts(&mut self, message: shorts::Message) -> Task<Message> {
+        let core = self.core.clone();
+        let open = matches!(message, shorts::Message::Open);
+        let pages = self.pages.iter_mut();
+        let mut pages = pages.filter_map(|page| match page {
+            Page::Shorts(page, _) => Some(page),
+            _ => None,
+        });
+        let Some(page) = pages.next_back() else { return Task::none() };
+        if open {
+            let current = page.current().cloned();
+            return current.map_or_else(Task::none, |current| self.open_short(&current));
+        }
+        let task = page.update(message, &core);
+        Task::batch([task, self.go_on_with_shorts()])
+    }
+
+    /// Shorts have their own switch for the sound, but the same volume.
+    fn sound(&self, short: bool) -> Sound {
+        if short { Sound { muted: self.shorts_muted, ..self.sound } } else { self.sound }
+    }
+
     /// Plays the next video of the queue in place of this one.
     fn next(&mut self) -> Task<Message> {
         let in_corner = self.in_corner().is_some();
@@ -532,6 +603,7 @@ impl App {
             _ if self.pages.last().and_then(Page::place) == Some(place) => {
                 return self.scroll(0.0);
             }
+            Place::Shorts => return self.open_shorts(),
             Place::Subscriptions => Page::Subscriptions(Box::default()),
             Place::Playlists => Page::Playlists(Box::new(Playlists::new(library))),
             Place::History => Page::History(Box::default()),
@@ -559,6 +631,11 @@ impl App {
             Some(Page::Playlists(page)) => page.refresh(library),
             Some(Page::History(page)) => page.refresh(library),
             Some(Page::Downloads(page)) => page.refresh(&self.core),
+            Some(Page::Shorts(page, _)) => {
+                if let Some(watch) = &mut page.watch {
+                    watch.refresh(&self.core);
+                }
+            }
             Some(Page::Settings(_)) | None => {}
         }
     }
@@ -591,6 +668,7 @@ impl App {
         watch::log_problem(library.set_incognito(!incognito));
         let settings = library.settings();
         self.sound = Sound { volume: settings.volume, muted: settings.muted };
+        self.shorts_muted = settings.shorts_muted;
         self.refresh();
         if incognito { self.home() } else { Task::none() }
     }
@@ -727,6 +805,7 @@ impl App {
                 self.queue.clear();
                 return self.open_card(&card);
             }
+            Message::OpenShort(card) => return self.open_short(&card),
             Message::PlayAll { shuffled } => {
                 if let Some(Page::Playlists(page)) = self.pages.last_mut() {
                     let mut videos = page.videos(self.core.library());
@@ -799,6 +878,7 @@ impl App {
                     self.read_library();
                 }
             }
+            Message::Shorts(message) => return self.shorts(message),
             Message::Downloads(message) => {
                 if let Some(Page::Downloads(page)) = self.pages.last_mut() {
                     page.update(message, &self.core);
@@ -815,6 +895,11 @@ impl App {
             Message::DownloadsChanged => match self.pages.last_mut() {
                 Some(Page::Downloads(page)) => page.refresh(&self.core),
                 Some(Page::Watch(watch, _)) => watch.refresh_download(&self.core),
+                Some(Page::Shorts(page, _)) => {
+                    if let Some(watch) = &mut page.watch {
+                        watch.refresh_download(&self.core);
+                    }
+                }
                 _ => {}
             },
             Message::Settings(message) => {
@@ -878,7 +963,7 @@ impl App {
                 self.lock = None;
                 let y = self.pages.last_mut().map_or(0.0, |page| *page.scroll());
                 // The page was gone in the meantime.
-                return self.scroll(y);
+                return Task::batch([self.scroll(y), self.go_on_with_shorts()]);
             }
         }
         Task::none()
@@ -941,22 +1026,30 @@ impl App {
 
     /// Lets the player do something, and remembers the volume.
     fn watch(&mut self, message: watch::Message) -> Task<Message> {
-        let (mut sound, core) = (self.sound, self.core.clone());
+        let core = self.core.clone();
+        let short = self.playing().is_some_and(|watch| watch.is_short);
+        let mut sound = self.sound(short);
         let Some(watch) = self.playing_mut() else { return Task::none() };
         let save = matches!(message, watch::Message::Volume(_) | watch::Message::ToggleMute);
         let ended = matches!(message, watch::Message::Video(Event::State(State::Ended)));
         let seen = watch.playback.is_watched();
         let task = watch.update(message, &mut sound, &core);
         let newly_seen = watch.playback.is_watched() && !seen;
-        self.sound = sound;
+        if short {
+            self.shorts_muted = sound.muted;
+            self.sound.volume = sound.volume;
+        } else {
+            self.sound = sound;
+        }
         if newly_seen {
             self.read_library();
         }
         if save {
-            let Sound { volume, muted } = self.sound;
+            let (Sound { volume, muted }, shorts_muted) = (self.sound, self.shorts_muted);
             let result = self.core.library().change_settings(|settings| {
                 settings.volume = volume;
                 settings.muted = muted;
+                settings.shorts_muted = shorts_muted;
             });
             if let Err(error) = result {
                 log::warn!("{error}");
@@ -999,7 +1092,8 @@ impl App {
         }
         if let Some(Page::Watch(mut watch, video)) = self.pages.pop() {
             // The video of the page below would play instead.
-            if watch.is_playing() && !matches!(self.pages.last(), Some(Page::Watch(..))) {
+            let below = self.pages.last();
+            if watch.is_playing() && !matches!(below, Some(Page::Watch(..) | Page::Shorts(..))) {
                 watch.menu_open = false;
                 self.left = Some((watch, video));
             } else {
@@ -1026,6 +1120,13 @@ impl App {
                 self.stop_playing();
                 self.reload()
             }
+            Some(Page::Shorts(..)) => {
+                self.stop_playing();
+                if let Some(Page::Shorts(page, _)) = self.pages.last_mut() {
+                    page.resume();
+                }
+                self.go_on_with_shorts()
+            }
             _ => Task::none(),
         };
         Task::batch([window, self.scroll(y), reload])
@@ -1035,6 +1136,10 @@ impl App {
     fn reload(&mut self) -> Task<Message> {
         match self.pages.last_mut() {
             Some(Page::Watch(watch, video)) => watch.reload(video, self.sound, &self.core),
+            Some(Page::Shorts(page, _)) => {
+                page.retry();
+                self.go_on_with_shorts()
+            }
             _ => Task::none(),
         }
     }
@@ -1042,6 +1147,11 @@ impl App {
     /// Loads the visible list from the sites, instead of what they answered before.
     fn reload_list(&mut self) -> Task<Message> {
         let id = self.id();
+        if let Some(Page::Shorts(page, _)) = self.pages.last_mut().filter(|page| page.can_reload())
+        {
+            **page = shorts::Page::new(id, &self.core);
+            return self.go_on_with_shorts();
+        }
         // Not while it loads, because each time costs the sites something.
         let Some(Page::List(list)) = self.pages.last_mut().filter(|page| page.can_reload()) else {
             return Task::none();
@@ -1086,9 +1196,7 @@ impl App {
             if matches!(self.pages.last(), Some(Page::Settings(_))) && self.plugins.cancel() {
                 return Task::none();
             }
-            if let Some(Page::Watch(watch, _)) = self.pages.last()
-                && watch.menu_open
-            {
+            if self.in_corner().is_none() && self.playing().is_some_and(|watch| watch.menu_open) {
                 return self.watch(watch::Message::ToggleMenu);
             }
             if self.fullscreen {
@@ -1113,9 +1221,9 @@ impl App {
                     Some(Page::List(list)) => {
                         list.creator().map(|(creator, subscribed)| (creator.clone(), subscribed))
                     }
-                    Some(Page::Watch(watch, _)) => {
+                    Some(Page::Watch(..) | Page::Shorts(..)) => self.playing().and_then(|watch| {
                         watch.creator().map(|creator| (creator, watch.subscribed))
-                    }
+                    }),
                     _ => None,
                 };
                 return creator.map_or_else(Task::none, |(creator, subscribed)| {
@@ -1130,6 +1238,16 @@ impl App {
                 return task;
             }
             _ => {}
+        }
+        if let Some(Page::Shorts(..)) = self.pages.last() {
+            let forward = match key.as_ref() {
+                Key::Named(Named::ArrowUp | Named::PageUp) => Some(false),
+                Key::Named(Named::ArrowDown | Named::PageDown) => Some(true),
+                _ => None,
+            };
+            if let Some(forward) = forward {
+                return self.shorts(shorts::Message::Go(forward));
+            }
         }
         let volume = self.sound.volume;
         let in_corner = self.in_corner().is_some();
@@ -1203,6 +1321,14 @@ impl App {
         {
             return watch.player(true);
         }
+        if self.fullscreen
+            && let Some(Page::Shorts(page, _)) = self.pages.last()
+            && let Some(watch) = &page.watch
+        {
+            return mouse_area(watch.player(true))
+                .on_scroll(|delta| Message::Shorts(shorts::Message::Wheel(delta)))
+                .into();
+        }
         responsive(move |size| {
             let small = size.width < NARROW;
             row![menu::view(self, small), self.content()].into()
@@ -1233,6 +1359,9 @@ impl App {
         let page = responsive(move |size| {
             let width = size.width - 2.0 * PADDING;
             let (names, pictures) = (&self.names, &self.pictures);
+            if let Some(Page::Shorts(page, _)) = self.pages.last() {
+                return page.view(size.width, size.height, &self.core, names, pictures);
+            }
             let (mut padding, mut bar) = (PADDING, None);
             let page = match self.pages.last() {
                 Some(Page::List(list)) => list.view(width, &self.core, names, pictures),
@@ -1250,6 +1379,8 @@ impl App {
                 }
                 Some(Page::History(page)) => page.view(names, pictures),
                 Some(Page::Downloads(page)) => page.view(names, pictures),
+                // Above.
+                Some(Page::Shorts(..)) => text("").into(),
                 Some(Page::Settings(page)) => {
                     page.view(width, &self.core, &self.options, &self.accounts, &self.plugins)
                 }

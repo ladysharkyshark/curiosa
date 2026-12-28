@@ -66,6 +66,8 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
     /** By the page that shows them. They stay while another page is on top. */
     private val lists = HashMap<Any, OpenList>()
     private var history: OpenHistory? = null
+    private var shortsHistory: OpenHistory? = null
+    private var shorts: OpenShorts? = null
     private val sites = HashMap<String, OpenSite>()
     private val playlists = HashMap<Long, OpenPlaylist>()
 
@@ -73,6 +75,14 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
         lists.getOrPut(page) { OpenList(core, kind, CoroutineScope(scope.coroutineContext + Job()), changes.value) }
 
     fun history(): OpenHistory = history ?: OpenHistory(core.history(), scope).also { history = it }
+
+    fun shortsHistory(): OpenHistory =
+        shortsHistory ?: OpenHistory(core.shortsHistory(), scope).also { shortsHistory = it }
+
+    fun shorts(): OpenShorts =
+        shorts ?: OpenShorts(app, this, CoroutineScope(scope.coroutineContext + Job())).also { shorts = it }
+
+    private fun closeShorts(): Job? = shorts?.close().also { shorts = null }
 
     fun playlist(id: Long): OpenPlaylist =
         playlists.getOrPut(id) { OpenPlaylist(this, id, CoroutineScope(scope.coroutineContext + Job())) }
@@ -83,6 +93,7 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
 
     /** For a page that was closed. */
     fun close(page: Any) {
+        if (page is Page.Shorts) closeShorts()
         if (page is Page.Site) sites.remove(page.id)?.close()
         if (page is Page.Playlist) playlists.remove(page.id)?.close()
         lists.remove(page)?.close()
@@ -100,11 +111,13 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
         scope.launch {
             if (!on) {
                 player.closing()?.join()
+                closeShorts()?.join()
                 previews.stop()
                 val open = lists.values.toList()
                 lists.clear()
                 open.forEach(OpenList::close)
                 history = null
+                shortsHistory = null
                 SingletonImageLoader.get(app).memoryCache?.clear()
             }
             withContext(Dispatchers.IO) { attempt { core.setIncognito(on) } }

@@ -9,10 +9,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,10 +37,12 @@ import io.github.ladysharkyshark.curiosa.labels
 /** Everything that was watched, by day. */
 @Composable
 fun HistoryPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
-    val history = remember { curiosa.history() }
+    // Shorts have their own part, so that they don't hide the other videos.
+    var isShorts by rememberSaveable { mutableStateOf(false) }
+    val history = if (isShorts) curiosa.shortsHistory() else curiosa.history()
     val page by history.page.collectAsStateWithLifecycle()
     val changes by curiosa.changes.collectAsStateWithLifecycle()
-    LaunchedEffect(changes) { history.refresh() }
+    LaunchedEffect(history, changes) { history.refresh() }
     var words by rememberSaveable { mutableStateOf("") }
     var isAsking by rememberSaveable { mutableStateOf(false) }
     val settings = remember(changes) { curiosa.core.settings() }
@@ -51,6 +54,24 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
         TopBar(labels.history, onBack) {
             if (!settings.historyPaused) LinkButton(labels.pauseHistory) { pause(true) }
             if (page?.rows?.isNotEmpty() == true) LinkButton(labels.deleteAsk) { isAsking = true }
+        }
+        SecondaryTabRow(
+            if (isShorts) 1 else 0,
+            Modifier.padding(bottom = 8.dp),
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
+            for ((shorts, title) in listOf(false to labels.videos, true to labels.shorts)) {
+                Tab(
+                    selected = isShorts == shorts,
+                    onClick = {
+                        isShorts = shorts
+                        // Both have their own search.
+                        history.search("")
+                        words = ""
+                    },
+                    text = { Text(title, style = MaterialTheme.typography.titleMedium) },
+                )
+            }
         }
         SearchField(
             words,
@@ -65,7 +86,7 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
         if (settings.historyPaused) {
             Notice(labels.historyPaused, Modifier.padding(top = 8.dp), labels.continueHistory) { pause(false) }
         }
-        val state = rememberLazyListState()
+        val state = remember(history) { LazyListState() }
         LaunchedEffect(state, open) {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
                 .collect { if (open.waits && it >= open.rows.size - 5) history.more() }
@@ -75,8 +96,11 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
             if (open.rows.isEmpty() && open.hidden == null) {
                 item("empty") {
                     Muted(
-                        if (words.isEmpty()) labels.historyEmpty
-                        else labels.historyNothingFound,
+                        when {
+                            words.isNotEmpty() -> labels.historyNothingFound
+                            isShorts -> labels.shortsHistoryEmpty
+                            else -> labels.historyEmpty
+                        },
                         Modifier.padding(EDGE),
                     )
                 }
@@ -86,13 +110,21 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
                     row,
                     Modifier.animateItem(),
                     onRemove = { history.remove(row.video) },
-                    onOpen = { curiosa.player.open(row.video.site, row.video.id) },
+                    // All shorts are here because someone saw their end.
+                    hasState = !isShorts,
+                    onOpen = {
+                        val (site, id) = row.video.site to row.video.id
+                        if (isShorts) curiosa.player.openShort(site, id) else curiosa.player.open(site, id)
+                    },
                 )
             }
         }
     }
     if (isAsking) {
-        Question(labels.deleteHistoryQuestion, labels.deleteHistory, { isAsking = false }, history::deleteAll)
+        val (question, button) =
+            if (isShorts) labels.deleteShortsHistoryQuestion to labels.deleteShortsHistory
+            else labels.deleteHistoryQuestion to labels.deleteHistory
+        Question(question, button, { isAsking = false }, history::deleteAll)
     }
 }
 
@@ -101,6 +133,7 @@ private fun HistoryLine(
     row: HistoryRow,
     modifier: Modifier,
     onRemove: () -> Unit,
+    hasState: Boolean,
     onOpen: () -> Unit,
 ) {
     Column(modifier) {
@@ -113,8 +146,10 @@ private fun HistoryLine(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val more = @Composable {
-                Muted(row.state)
-                ProgressLine(row.part, Modifier.padding(top = 4.dp))
+                if (hasState) {
+                    Muted(row.state)
+                    ProgressLine(row.part, Modifier.padding(top = 4.dp))
+                }
             }
             VideoLine(row.video, Modifier.weight(1f), more, onOpen)
             IconAction(R.drawable.close, labels.removeFromHistory, size = 20.dp, onClick = onRemove)

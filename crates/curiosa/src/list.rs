@@ -260,6 +260,8 @@ impl List {
                     .collect();
                 Some(filters::view(search, self.site.as_ref(), names, &missing, width))
             }
+            // They have a page of their own.
+            What::Shorts => None,
             What::Creator { .. } => self.creator.as_ref().map(|about| {
                 about.view(names, pictures, !core.library().incognito(), self.is_loaded())
             }),
@@ -304,7 +306,8 @@ impl List {
         names: &'a Names,
         pictures: &'a Pictures,
     ) -> Element<'a> {
-        let tabs = sections().map(|(section, words)| tab(words, section, section == shown));
+        let tabs =
+            sections().map(|(section, words)| tab(words, Message::Home(section), section == shown));
         let more = match shown {
             HomeSection::Recommended if self.only_with_login() => Some(self.log_in(names)),
             HomeSection::Recommended => self.carry_on(width, pictures),
@@ -355,7 +358,8 @@ impl List {
 }
 
 /// The name of a list on the start page, with a line below the one that is visible.
-fn tab<'a>(words: String, section: HomeSection, shown: bool) -> Element<'a> {
+/// A big word that chooses what a page shows.
+pub fn tab<'a>(words: String, message: Message, shown: bool) -> Element<'a> {
     let line = container(space()).width(Fill).height(4);
     let line = line.style(move |theme: &Theme| {
         let line = if shown { theme.palette().primary } else { Color::TRANSPARENT };
@@ -372,7 +376,7 @@ fn tab<'a>(words: String, section: HomeSection, shown: bool) -> Element<'a> {
             };
             button::Style { text_color, ..Default::default() }
         })
-        .on_press(Message::Home(section))
+        .on_press(message)
         .into()
 }
 

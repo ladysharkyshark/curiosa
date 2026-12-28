@@ -225,6 +225,40 @@ class AppTest {
         assertTrue("there is no small window", "pinned" in windows)
     }
 
+    /** They play again and again, without sound at first, and have a history of their own. */
+    @Test
+    fun shorts() {
+        press("Shorts")
+        find(By.res("playing short"), 30)
+        find(By.text("Unmute")).click()
+        find(By.text("Mute"))
+        find(By.text("Playlist"))
+        screenshot("shorts")
+        // To its end, and to the next one, which has to be asked for if it is from Beta.
+        Thread.sleep(8_000)
+        val (width, height) = device.displayWidth to device.displayHeight
+        device.swipe(width / 3, height * 2 / 3, width / 3, height / 4, 15)
+        device.waitForIdle()
+        find(By.res("playing short"), 30)
+        screenshot("next-short")
+
+        press("Comments and more")
+        // The tall video leaves little room for its page.
+        scrollTo("Related")
+        find(By.res("playing"), 30)
+        screenshot("page-of-a-short")
+        device.pressBack()
+        find(By.res("playing short"), 30)
+        assertFalse("only one video plays", device.hasObject(By.desc("Close")))
+
+        press("Library")
+        press("History")
+        find(By.textStartsWith("Videos that you watch"))
+        press("Shorts")
+        find(By.text("Today"))
+        screenshot("history-of-shorts")
+    }
+
     /** Follows a creator, and puts one video into a playlist and into the downloads. */
     @Test
     fun keeping() {

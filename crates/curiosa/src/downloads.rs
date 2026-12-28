@@ -178,7 +178,7 @@ impl Downloads {
         };
         let bar = progress.map(|progress| container(look::progress(progress)).max_width(480));
         let more = column![state, bar].spacing(6).into();
-        let video = card::line(card, false, Some(more), names, pictures);
+        let video = card::line(card, false, Some(more), crate::Message::Open, names, pictures);
         let line = row![video, buttons.spacing(16)].spacing(16).align_y(Center);
         let asking = (self.asking == Some(id)).then(|| {
             let words = text(l10n().delete_file_question()).font(look::BOLD).width(Fill);

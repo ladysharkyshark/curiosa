@@ -12,6 +12,11 @@ show-less = Show less
 show-all = Show all
 show-comments = Show comments
 
+# Below the buttons beside a short, where there is little room.
+playlist-button = Playlist
+mute = Mute
+    .off = Unmute
+
 ## Settings
 
 something-wrong = If something doesn't work

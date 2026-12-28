@@ -71,8 +71,8 @@ change to documents needs none of this.
 - **The repository is public.** Commits, issues, test pages and logs must have no cookies, tokens, IP
   addresses, account names, real titles or names of performers, or anything about the owner's accounts
   or computer. The addresses of streams contain the visitor's IP address.
-- **Ask before anything that reaches the sites with the owner's login or from their connection.** Read
-  [docs/sites.md](docs/sites.md) first. Fix site problems from the log and saved pages when possible.
+- **Ask before anything that reaches the sites with the owner's login.** Tests without it may use the owner's
+  connection, slowly. Read [docs/sites.md](docs/sites.md) first. Fix site problems from the log and saved pages when possible.
 - **Ask before you open a window** on the owner's desktop. The tests don't: they use a compositor
   without a screen.
 - Site-specific code only goes into `plugins`. What Android would also need goes into `curiosa-core`,

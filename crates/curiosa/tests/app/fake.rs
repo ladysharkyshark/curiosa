@@ -9,8 +9,8 @@ use std::time::Duration;
 use curiosa_core::types::{
     Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
     Features, Header, HomeSection, Info, Link, Media, NumberSetting, Protocol, Quality, Query,
-    RequestError, Setting, SettingKind, SettingOption, Stream, Video, VideoItem, VideoPage,
-    Watched,
+    RequestError, Setting, SettingKind, SettingOption, Short, ShortPage, Stream, Video, VideoItem,
+    VideoPage, Watched,
 };
 use curiosa_core::{
     Answer, CallError, Cookies, Core, Fetch, Library, Request, Response, SettingValue,
@@ -54,7 +54,8 @@ impl Fake {
                 | Features::MIN_HEIGHT
                 | Features::ACCOUNT
                 | Features::FAVOURITES
-                | Features::SUBSCRIPTIONS,
+                | Features::SUBSCRIPTIONS
+                | Features::SHORTS,
             sorts: vec![],
             filters: vec![],
         };
@@ -283,6 +284,36 @@ impl Site for Fake {
 
     fn search(&self, query: Query, cursor: Option<String>) -> Answer<'_, VideoPage> {
         self.page(&query.text, cursor)
+    }
+
+    fn shorts(&self, cursor: Option<String>) -> Answer<'_, ShortPage> {
+        // Without it, there would be two of each number, and which one comes first is by chance.
+        if self.info.id != "alpha" {
+            return after("alpha", Ok(ShortPage { items: vec![], next: None }));
+        }
+        let page = self.page("short", cursor);
+        Box::pin(async move {
+            let page = page.await?;
+            let items = page.items.into_iter().map(|item| Short {
+                url: format!("https://alpha.test/video/{}", item.id),
+                // Only the first one is in the list with everything.
+                media: item.id.ends_with("-0").then(|| Media {
+                    streams: vec![Stream {
+                        url: item.preview.clone().unwrap(),
+                        protocol: Protocol::File,
+                        quality: Quality::Height(180),
+                        codec: None,
+                        headers: vec![],
+                    }],
+                    subtitles: vec![],
+                }),
+                item,
+            });
+            Ok(ShortPage {
+                items: items.filter(|s| s.item.id != "short-1").collect(),
+                next: page.next,
+            })
+        })
     }
 
     fn creator_videos(&self, id: String, cursor: Option<String>) -> Answer<'_, VideoPage> {

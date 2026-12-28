@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use curiosa_core::types::{
@@ -215,7 +215,21 @@ struct WatchState {
 enum Details {
     Loading(#[allow(dead_code, reason = "it is only dropped")] Option<Stop>),
     Ready(Arc<Video>),
-    Failed(CallError),
+    Failed(Arc<CallError>),
+}
+
+/// A short that is visible, for the list that loads it.
+pub struct ShortWatch(Weak<Inner>);
+
+impl ShortWatch {
+    /// Gives it the answer of the site, unless it has one.
+    pub fn loaded(&self, result: Result<Arc<Video>, Arc<CallError>>) {
+        let Some(watch) = self.0.upgrade() else { return };
+        if matches!(watch.state().details, Details::Loading(_)) {
+            watch.loaded(result);
+            watch.listener.changed();
+        }
+    }
 }
 
 enum Discussion {
@@ -228,32 +242,40 @@ enum Discussion {
 impl Core {
     /// Opens the page of a video, and asks the site about it.
     pub fn watch(&self, site: String, id: String, listener: Arc<dyn Listener>) -> Arc<Watch> {
-        let state = WatchState {
-            item: self.known.get(&site, &id).map(|video| video.item.clone()),
-            details: Details::Loading(None),
-            anyway: false,
-            playback: Playback::new(&self.core, &site, &id),
-            problem: None,
-            refusals: 0,
-            file_failed: false,
-            liked: None,
-            liking: None,
-            told: None,
-            comments: Comments::default(),
-            open: HashSet::new(),
-            discussion: Discussion::Waiting,
-        };
-        let watch = Arc::new(Inner {
-            core: self.core.clone(),
-            known: self.known.clone(),
-            downloads: self.downloads.clone(),
-            listener,
-            site,
-            video: id,
-            state: Mutex::new(state),
-        });
+        let playback = Playback::new(&self.core, &site, &id);
+        let item = self.known.get(&site, &id).map(|video| video.item.clone());
+        let watch = Inner::new(self, (site, id), item, playback, listener);
         watch.load();
         Arc::new(Watch(watch))
+    }
+
+    /// Opens the ordinary page of a short. It stays out of the history of other videos.
+    pub fn watch_short(&self, site: String, id: String, listener: Arc<dyn Listener>) -> Arc<Watch> {
+        let Some(video) = self.known.get(&site, &id) else {
+            return self.watch(site, id, listener);
+        };
+        let playback = Playback::short(&self.core, &video);
+        let item = Some(video.item.clone());
+        let watch = Inner::new(self, (site, id), item, playback, listener);
+        watch.load();
+        Arc::new(Watch(watch))
+    }
+}
+
+impl Watch {
+    /// A short in a list, which asks the site about it and passes the answer on.
+    pub(crate) fn of_short(
+        core: &Core,
+        video: &SiteVideo,
+        playback: Playback,
+        listener: Arc<dyn Listener>,
+    ) -> Arc<Self> {
+        let key = (video.site.clone(), video.item.id.clone());
+        Arc::new(Self(Inner::new(core, key, Some(video.item.clone()), playback, listener)))
+    }
+
+    pub(crate) fn weak(&self) -> ShortWatch {
+        ShortWatch(Arc::downgrade(&self.0))
     }
 }
 
@@ -432,6 +454,11 @@ impl Watch {
         !before && state.playback.is_watched()
     }
 
+    /// Call this when a short starts again. Returns whether it counts as watched only since now.
+    pub fn ended(&self) -> bool {
+        self.0.state().playback.ended()
+    }
+
     /// Goes to another position, but not behind the end. Returns where the player should go.
     pub fn seek(&self, position: u64) -> u64 {
         let position = self.0.state().playback.seek(Duration::from_millis(position));
@@ -494,6 +521,39 @@ fn now() -> u64 {
 }
 
 impl Inner {
+    fn new(
+        core: &Core,
+        (site, video): (String, String),
+        item: Option<VideoItem>,
+        playback: Playback,
+        listener: Arc<dyn Listener>,
+    ) -> Arc<Self> {
+        let state = WatchState {
+            item,
+            details: Details::Loading(None),
+            anyway: false,
+            playback,
+            problem: None,
+            refusals: 0,
+            file_failed: false,
+            liked: None,
+            liking: None,
+            told: None,
+            comments: Comments::default(),
+            open: HashSet::new(),
+            discussion: Discussion::Waiting,
+        };
+        Arc::new(Self {
+            core: core.core.clone(),
+            known: core.known.clone(),
+            downloads: core.downloads.clone(),
+            listener,
+            site,
+            video,
+            state: Mutex::new(state),
+        })
+    }
+
     fn state(&self) -> MutexGuard<'_, WatchState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -525,7 +585,7 @@ impl Inner {
         self.state().details = Details::Loading(None);
         let stop = load(call, move |result| {
             if let Some(watch) = watch.upgrade() {
-                watch.loaded(result);
+                watch.loaded(result.map(Arc::new).map_err(Arc::new));
                 watch.listener.changed();
             }
         });
@@ -534,7 +594,7 @@ impl Inner {
         }
     }
 
-    fn loaded(&self, result: Result<Video, CallError>) {
+    fn loaded(&self, result: Result<Arc<Video>, Arc<CallError>>) {
         let mut state = self.state();
         match result {
             Ok(details) => {
@@ -552,7 +612,7 @@ impl Inner {
                 }
                 state.item = Some(details.item.clone());
                 state.liked = details.favourite;
-                state.details = Details::Ready(Arc::new(details));
+                state.details = Details::Ready(details);
             }
             Err(error) => {
                 log::info!("{}", words::error(&self.site, &error));

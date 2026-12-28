@@ -23,6 +23,7 @@ mod playlists;
 mod plugins;
 mod run;
 mod search;
+mod shorts;
 mod site;
 mod subscriptions;
 mod watch;
@@ -49,6 +50,7 @@ pub use crate::plugins::{
 };
 pub use crate::run::Listener;
 pub use crate::search::{Choice, Filter, SearchFor};
+pub use crate::shorts::{ShortsList, ShortsView};
 pub use crate::site::{
     AccountView, Brand, Browser, LoginWay, SettingControl, SettingEntry, SettingOption, SettingRow,
     SiteCookies, SitePage, SiteView, browser,

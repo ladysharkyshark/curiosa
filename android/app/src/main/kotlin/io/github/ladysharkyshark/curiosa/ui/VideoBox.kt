@@ -118,8 +118,9 @@ fun BoxScope.VideoBox(
     }
 }
 
+/** What to say over a picture, if it can't play. */
 @Composable
-private fun BoxScope.Message(words: String, button: String, onClick: () -> Unit) {
+fun BoxScope.Message(words: String, button: String, onClick: () -> Unit) {
     Column(
         Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 40.dp),
         Arrangement.spacedBy(12.dp, Alignment.CenterVertically),

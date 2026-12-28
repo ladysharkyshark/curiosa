@@ -68,6 +68,12 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - A video that is partly scrolled out of the window is cut off, not shrunk. A patched GStreamer is fine
   for that. Our own video sink isn't.
 - Incognito exists, but nobody should put more work into it.
+- Shorts are a page of their own: an entry in the menu on Linux, and the second of five buttons at the bottom
+  on Android. They come from PornHub's Shorties and RedGIFs. RedGIFs is only there, not in Home or Search.
+- Shorts are tall. Plugins leave out wide videos. PornHub's Shorties can be of any length, and its plugin has a
+  setting for the longest.
+- Shorts have a history of their own, so that they don't clutter the other one. Only those that someone watched
+  to the end are in it.
 - The apps are in American English: "favorites", "color". Their text comes from Fluent files that Linux and
   Android share. Other languages may come later. How they work is in [text.md](text.md).
 
@@ -84,6 +90,9 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 Nobody objected to these, but the owner didn't pick them either. They can change if there is a reason.
 
 - History has one entry per video, and the last time counts.
+- One short fills the height, plays by itself and starts again at its end. Shorts are without sound at first, and
+  after that as someone left it, whatever the sound of other videos is.
+- "Comments and more" opens the ordinary page of a short. That doesn't bring it into the ordinary history.
 - A site's share in lists is the logarithm of its number of videos: 5,000 videos beside 4 and 6 million get
   a bit more than half as many places as each of the others. "Less" halves the share, and "More" doubles
   it. Searches use the same shares, not the number of results. Favourites ignore the size, because it says
@@ -101,5 +110,5 @@ Nobody objected to these, but the owner didn't pick them either. They can change
   roadmap, under "The core's API". Comments are not kept while the history is paused.
 - The app lock only hides the app. It encrypts nothing.
 - Android: only version 17 and newer, like Obelus. Downloads stay in the app's own folder, and the app lock
-  uses the phone's fingerprint or PIN. Its bar at the bottom has Home, Search, Subscriptions and Library. More
+  uses the phone's fingerprint or PIN. Its bar at the bottom has Home, Shorts, Search, Subscriptions and Library. More
   is in the [plan](android.md).

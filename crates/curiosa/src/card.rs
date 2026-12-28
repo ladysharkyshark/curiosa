@@ -176,11 +176,12 @@ pub fn unfinished<'a>(
     seen(card, view)
 }
 
-/// A video with its picture at the left, for lists. `more` is below the names.
+/// A video with its picture at the left, for lists. `more` is below the names, and `open` is for a click.
 pub fn line<'a>(
     card: &'a Arc<SiteVideo>,
     gone: bool,
     more: Option<Element<'a>>,
+    open: fn(Arc<SiteVideo>) -> Message,
     names: &'a Names,
     pictures: &'a Pictures,
 ) -> Element<'a> {
@@ -197,7 +198,7 @@ pub fn line<'a>(
     let view = button(row![picture, about].spacing(16).align_y(Center))
         .padding(0)
         .width(Fill)
-        .on_press_with(|| Message::Open(card.clone()))
+        .on_press_with(move || open(card.clone()))
         .style(look::plain);
     seen(card, view)
 }
