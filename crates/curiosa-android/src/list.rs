@@ -358,7 +358,11 @@ impl Inner {
         let is_recommended = *feed.what() == What::Home(HomeSection::Recommended);
         let failed = feed.sites().filter_map(|(site, state)| match state {
             // Trying again doesn't help with that.
-            FeedState::Failed(CallError::Site(Error::LoginRequired)) if first && is_recommended => {
+            FeedState::Failed(error)
+                if first
+                    && is_recommended
+                    && matches!(**error, CallError::Site(Error::LoginRequired)) =>
+            {
                 let words = words::recommends_with_login(&self.core.site_name(site));
                 Some(Note { words, action: None })
             }
