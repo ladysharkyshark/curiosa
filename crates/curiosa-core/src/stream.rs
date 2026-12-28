@@ -18,6 +18,11 @@ pub fn sort(streams: &mut [Stream]) {
     });
 }
 
+/// Moves streams to the end that this device can only decode slowly.
+pub fn avoid(streams: &mut [Stream], slow: &[Codec]) {
+    streams.sort_by_key(|stream| stream.codec.is_some_and(|codec| slow.contains(&codec)));
+}
+
 /// The stream to start with, as an index. With a limit, the best one that is not better than it, or
 /// else the worst one. Without one, the first.
 pub fn best_stream(streams: &[Stream], max_height: Option<u32>) -> usize {
@@ -149,5 +154,8 @@ mod tests {
         streams.reverse();
         sort(&mut streams);
         assert_eq!(streams, expected);
+        avoid(&mut streams, &[Codec::Av1]);
+        assert_eq!(streams[..4], expected[1..]);
+        assert_eq!(streams[4], expected[0]);
     }
 }

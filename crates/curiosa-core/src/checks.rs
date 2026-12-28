@@ -31,6 +31,13 @@ const AI_PAGES: usize = 10;
 /// How long a site is left alone after someone opened something on it.
 const QUIET: Duration = Duration::from_secs(5);
 
+/// How often to look for new videos of the creators that someone follows.
+pub const CHECK: Duration = Duration::from_secs(12 * 60 * 60);
+/// The same when someone opens the page with them.
+pub const CHECK_NOW: Duration = Duration::from_secs(3 * 60 * 60);
+/// How often an app that is open should call [`Core::check_subscriptions`] with [`CHECK`].
+pub const CHECK_AGAIN: Duration = Duration::from_secs(60 * 60);
+
 /// What [`Core::check_subscriptions`] found with one look.
 #[derive(Debug)]
 pub struct Checked {

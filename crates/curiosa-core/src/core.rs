@@ -12,10 +12,10 @@ use crate::plugin_settings::has_server;
 use crate::plugins::Loaded;
 use crate::repo::OWN_KEY;
 use crate::sends::Sends;
-use crate::types::{CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
+use crate::types::{Codec, CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
 use crate::{
     Answer, Browser, CallError, Cookies, Library, LibraryError, PluginError, Search, Setup, Site,
-    SiteCreator, SiteVideo,
+    SiteCreator, SiteVideo, stream,
 };
 
 /// Everything that the apps for Linux and Android share: the sites, and the [`Library`]. Cheap to
@@ -34,6 +34,7 @@ pub(crate) struct Inner {
     pub(crate) sends: Sends,
     /// Those of the sites that someone is logged in to, by ID.
     pub(crate) cookies: Mutex<HashMap<String, Cookies>>,
+    slow_codecs: Vec<Codec>,
     /// While a site is asked for the new address of a picture.
     looking_up: tokio::sync::Mutex<()>,
 }
@@ -59,16 +60,17 @@ impl Core {
             None => Arc::new(Browser::new()?),
         };
         let setup = Setup { key: setup.key.or_else(|| Some(OWN_KEY.into())), ..setup };
+        let slow_codecs = setup.slow_codecs.clone();
         let loaded = Loaded::load(setup, runtime, fetch, &library).await;
-        Ok(Self::new(loaded, library))
+        Ok(Self::new(loaded, library, slow_codecs))
     }
 
     /// Uses these sites instead of plugins. For tests.
     pub fn with_sites(sites: Vec<Arc<dyn Site>>, library: Library) -> Self {
-        Self::new(Loaded::only(sites), library)
+        Self::new(Loaded::only(sites), library, vec![])
     }
 
-    fn new(loaded: Loaded, library: Library) -> Self {
+    fn new(loaded: Loaded, library: Library, slow_codecs: Vec<Codec>) -> Self {
         Self(Arc::new(Inner {
             loaded,
             library,
@@ -76,6 +78,7 @@ impl Core {
             paces: Paces::default(),
             sends: Sends::default(),
             cookies: Mutex::default(),
+            slow_codecs,
             looking_up: tokio::sync::Mutex::default(),
         }))
     }
@@ -174,9 +177,12 @@ impl Core {
     /// Details and streams of a video, the stream to try first at the front. Call it again when the
     /// streams' addresses expire. It always asks the site.
     pub fn video(&self, site: &str, id: String) -> Answer<'static, Video> {
-        let library = self.library().clone();
+        let (core, library) = (self.clone(), self.library().clone());
         self.call(site, |site| async move {
-            let video = site.video(id.clone()).await;
+            let mut video = site.video(id.clone()).await;
+            if let Ok(Video { media: Ok(media), .. }) = &mut video {
+                stream::avoid(&mut media.streams, &core.0.slow_codecs);
+            }
             let result = library.looked_up(&site.info().id, &id, video.as_ref());
             log_problem(result);
             video

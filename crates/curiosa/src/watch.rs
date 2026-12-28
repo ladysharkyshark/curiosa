@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use curiosa_core::types::{self, Stream, VideoItem};
 use curiosa_core::{
-    CallError, Core, DownloadState, LibraryError, Playlist, PlaylistId, SiteCreator, SiteVideo,
-    best_stream,
+    CallError, Core, DownloadState, LibraryError, Playback, Playlist, PlaylistId, SiteCreator,
+    SiteVideo, Source,
 };
 use curiosa_video::{Event, State, Video, VideoBuilder};
 use iced::widget::{column, container, row, space, text, text_input};
@@ -19,10 +19,6 @@ use crate::look::{self, Icon};
 use crate::pictures::Pictures;
 use crate::{Element, PADDING, downloads, list, words};
 
-/// How far the video moves before the library remembers it. Closing the page does that too.
-const SAVE: Duration = Duration::from_secs(5);
-/// How long it says that it carried on.
-const CARRIED: Duration = Duration::from_secs(8);
 pub const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 /// Narrower pages have everything below each other.
 const TWO_COLUMNS: f32 = 760.0;
@@ -95,18 +91,12 @@ pub struct Watch {
     /// Whether someone wants to watch it although it is AI.
     anyway: bool,
     pub player: Option<Player>,
-    /// Where to start, and later where the video is.
-    pub position: Duration,
-    /// What the library has.
-    saved: Duration,
-    /// Whether it counts as watched.
-    pub seen: bool,
+    /// Which stream plays, and where the video is.
+    pub playback: Playback,
     /// Why nothing plays.
     pub problem: Option<String>,
     pub moved: Instant,
     pub menu_open: bool,
-    /// Where it was the last time, until some seconds after that.
-    pub carried: Option<Duration>,
     /// Whether someone follows the creator.
     pub subscribed: bool,
     /// Whether it is one of someone's favourites on the site, once that is known.
@@ -141,8 +131,6 @@ pub struct Player {
     pub video: Video,
     /// The index, or `None` for the downloaded file.
     pub stream: Option<usize>,
-    /// Whether there was a picture.
-    worked: bool,
 }
 
 impl Watch {
@@ -154,6 +142,7 @@ impl Watch {
         core: &Core,
     ) -> (Self, Task<crate::Message>) {
         let (details, task) = load(id, &site.0, video, core);
+        let playback = Playback::new(core, &site.0, video);
         let mut watch = Self {
             id,
             scroll: 0.0,
@@ -168,13 +157,10 @@ impl Watch {
             ai: (false, false),
             anyway: false,
             player: None,
-            position: Duration::ZERO,
-            saved: Duration::ZERO,
-            seen: false,
+            playback,
             problem: None,
             moved: Instant::now(),
             menu_open: false,
-            carried: None,
             subscribed: false,
             liked: None,
             playlists: None,
@@ -201,7 +187,7 @@ impl Watch {
 
     /// Closes the video, but remembers where it was.
     pub fn stop(&mut self) {
-        self.save_position(true);
+        self.playback.stop();
         self.player = None;
         self.menu_open = false;
     }
@@ -246,17 +232,17 @@ impl Watch {
         if self.is_hidden() {
             return Task::none();
         }
-        let stream =
-            details.media.as_ref().ok().map(|media| {
-                best_stream(&media.streams, self.core.library().settings().max_height)
-            });
+        let streams = details.media.as_ref().map_or(&[][..], |media| &media.streams);
+        let first = self.playback.first(false, streams);
         if self.player.is_none() {
             self.play_file(sound);
         }
         // There is no file, or it didn't work.
-        if self.player.is_none() && stream.is_some() {
+        if self.player.is_none()
+            && let Some(first) = first
+        {
             self.open_in_library();
-            self.play(stream, sound);
+            self.play(first, sound);
         }
         if self.discussion.is_new() {
             return self.discussion.more(self.id, &self.site, &self.video, core);
@@ -268,19 +254,14 @@ impl Watch {
     pub fn play_file(&mut self, sound: Sound) {
         if self.file.is_some() && self.problem.is_none() {
             self.open_in_library();
-            self.play(None, sound);
+            self.play(Source::File, sound);
         }
     }
 
     /// Adds it to the history, and finds out where to carry on.
     fn open_in_library(&mut self) {
-        let Some(video) = self.as_item() else { return };
-        // After going back to this page, it already has a position.
-        if let Some(position) = log_problem(self.core.library().open_video(&video)).flatten()
-            && self.position.is_zero()
-        {
-            self.position = position;
-            self.carried = Some(position);
+        if let Some(video) = self.as_item() {
+            self.playback.open(&video);
         }
     }
 
@@ -353,15 +334,6 @@ impl Watch {
         Some(SiteVideo { site: self.site.clone(), item })
     }
 
-    /// Remembers where the video is, also on the site if someone wants that.
-    fn save_position(&mut self, stopped: bool) {
-        let Some(player) = self.player.as_ref().filter(|player| player.worked) else { return };
-        let length = player.video.duration();
-        let result = self.core.watched_to(&self.site, &self.video, self.position, length, stopped);
-        self.seen = log_problem(result).unwrap_or(self.seen);
-        self.saved = self.position;
-    }
-
     pub fn streams(&self) -> &[Stream] {
         match &self.details {
             Details::Ready(details) => details.media.as_ref().map_or(&[], |media| &media.streams),
@@ -370,14 +342,14 @@ impl Watch {
     }
 
     /// Plays a stream, or the downloaded file.
-    fn play(&mut self, stream: Option<usize>, sound: Sound) {
+    fn play(&mut self, source: Source, sound: Sound) {
         let speed = self.player.as_ref().map(|player| player.video.speed());
         // The old one has to stop first.
         self.stop();
         self.problem = None;
-        let builder = match stream {
-            Some(index) => self.stream(index),
-            None => self.file.as_ref().and_then(|file| {
+        let builder = match source {
+            Source::Stream(index) => self.stream(index),
+            Source::File => self.file.as_ref().and_then(|file| {
                 let uri = gstreamer::glib::filename_to_uri(file, None).ok()?;
                 Some(Video::builder(&uri))
             }),
@@ -395,11 +367,16 @@ impl Watch {
         if let Some(speed) = speed {
             video.set_speed(speed);
         }
-        if !self.position.is_zero() {
-            video.seek(self.position);
+        let position = self.playback.play(source);
+        if !position.is_zero() {
+            video.seek(position);
         }
         video.play();
-        self.player = Some(Player { video, stream, worked: false });
+        let stream = match source {
+            Source::Stream(index) => Some(index),
+            Source::File => None,
+        };
+        self.player = Some(Player { video, stream });
     }
 
     fn stream(&self, index: usize) -> Option<VideoBuilder> {
@@ -506,36 +483,35 @@ impl Watch {
         let video = &player.video;
         match message {
             Message::Video(Event::State(state)) => {
-                player.worked |= matches!(state, State::Playing | State::Paused);
+                if matches!(state, State::Playing | State::Paused) {
+                    self.playback.works();
+                }
                 let (index, size, memory) = (player.stream, video.size(), video.memory());
                 log::info!("{}: stream {index:?} is {state:?}, {size:?}, {memory:?}", self.site);
             }
             Message::Video(Event::Error(error)) => {
                 log::warn!("{}: stream {:?}: {error}", self.site, player.stream);
-                let next = player.stream.map_or(0, |stream| stream + 1);
-                // Perhaps this one is not for us, so try the next best.
-                if !player.worked && next < self.streams().len() {
-                    self.play(Some(next), *sound);
-                } else {
-                    self.stop();
-                    self.problem = Some(words::playback(&error));
+                let streams = match &self.details {
+                    Details::Ready(details) => {
+                        details.media.as_ref().map_or(&[][..], |media| &media.streams)
+                    }
+                    _ => &[],
+                };
+                match self.playback.failed(streams) {
+                    Some(next) => self.play(next, *sound),
+                    None => {
+                        self.stop();
+                        self.problem = Some(words::playback(&error));
+                    }
                 }
             }
             Message::Video(_) => {}
             Message::Tick => {
-                // Before there is a picture, it can still be 0 instead of where it starts.
-                if player.worked {
-                    self.position = video.position();
-                    self.carried =
-                        self.carried.filter(|carried| self.position < *carried + CARRIED);
-                    // At once if it is paused or at its end, because nothing may follow.
-                    let stopped = matches!(video.state(), State::Paused | State::Ended);
-                    let change = self.position.abs_diff(self.saved);
-                    if change >= SAVE || stopped && !change.is_zero() {
-                        let size = video.size();
-                        log::info!("{}: at {} s, {size:?}", self.site, self.position.as_secs());
-                        self.save_position(stopped);
-                    }
+                let stopped = matches!(video.state(), State::Paused | State::Ended);
+                let position = video.position();
+                if self.playback.at(position, video.duration(), stopped) {
+                    let size = video.size();
+                    log::info!("{}: at {} s, {size:?}", self.site, position.as_secs());
                 }
             }
             Message::MouseMoved => self.moved = Instant::now(),
@@ -552,7 +528,7 @@ impl Watch {
                 }
             }
             Message::Seek(position) => self.seek(position),
-            Message::Skip(seconds) => self.seek(self.position.as_secs_f64() + seconds),
+            Message::Skip(seconds) => self.seek(self.playback.position().as_secs_f64() + seconds),
             Message::Volume(volume) => {
                 *sound = Sound { volume: volume.clamp(0.0, 1.0), muted: false };
                 video.set_volume(sound.volume);
@@ -574,7 +550,9 @@ impl Watch {
                 video.set_speed(SPEEDS[next]);
                 self.moved = Instant::now();
             }
-            Message::Quality(stream) => self.play(stream, *sound),
+            Message::Quality(stream) => {
+                self.play(stream.map_or(Source::File, Source::Stream), *sound);
+            }
             Message::Subtitles(track) => video.set_subtitles(track.as_deref()),
             Message::ToggleSubtitles => {
                 let first = video.subtitle_tracks().into_iter().next().map(|track| track.id);
@@ -597,10 +575,8 @@ impl Watch {
 
     fn seek(&mut self, seconds: f64) {
         let Some(player) = &self.player else { return };
-        let end = player.video.duration().unwrap_or(Duration::MAX);
-        self.carried = None;
-        self.position = Duration::try_from_secs_f64(seconds).unwrap_or_default().min(end);
-        player.video.seek(self.position);
+        let position = Duration::try_from_secs_f64(seconds).unwrap_or_default();
+        player.video.seek(self.playback.seek(position));
         self.moved = Instant::now();
     }
 
@@ -722,7 +698,8 @@ impl Watch {
             .align_y(Center)
             .wrap();
 
-        let facts = text(words::about(&self.site_name, &details.item)).style(text::secondary);
+        let facts =
+            text(words::about(&self.site_name, &details.item, words::now())).style(text::secondary);
         // As high as the text beside it.
         let mark = |words, message| {
             iced::widget::button(text(words)).padding(0).style(look::link).on_press(message)
@@ -769,12 +746,6 @@ fn load(id: u64, site: &str, video: &str, core: &Core) -> (Details, Task<crate::
     });
     let (task, handle) = task.abortable();
     (Details::Loading(handle.abort_on_drop()), task)
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.save_position(true);
-    }
 }
 
 /// The video goes on without the library.

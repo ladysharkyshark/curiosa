@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use curiosa_core::{Core, Download, DownloadId, DownloadState, SiteVideo};
 use gstreamer::glib;
@@ -161,8 +160,11 @@ impl Downloads {
             ],
         };
         let failed = matches!(download.state, DownloadState::Failed(_));
-        let state =
-            text(describe(download)).style(if failed { text::warning } else { text::secondary });
+        let state = text(words::download(download)).style(if failed {
+            text::warning
+        } else {
+            text::secondary
+        });
         let progress = match download.state {
             DownloadState::Running { progress, .. } => progress,
             DownloadState::Finishing => Some(1.0),
@@ -194,42 +196,6 @@ fn message(message: Message) -> crate::Message {
     crate::Message::Downloads(message)
 }
 
-fn describe(download: &Download) -> String {
-    let quality = download.height.map(|height| format!(" in {height}p")).unwrap_or_default();
-    let size = download.size.map(bytes);
-    match &download.state {
-        DownloadState::Waiting => "Waiting".into(),
-        DownloadState::Running { received: 0, .. } => "Starting".into(),
-        DownloadState::Running { received, remaining, .. } => {
-            let received = bytes(*received);
-            let of = size.map(|size| format!(" of {size}")).unwrap_or_default();
-            let left = remaining
-                .as_ref()
-                .map(|seconds| format!(", {} left", words::length(Duration::from_secs(*seconds))))
-                .unwrap_or_default();
-            format!("{received}{of}{quality}{left}")
-        }
-        DownloadState::Finishing => "Joining its parts into one file".into(),
-        DownloadState::Paused => "Paused".into(),
-        DownloadState::Failed(why) => why.clone(),
-        DownloadState::Done => {
-            let name = download.file.extension().map(|name| name.to_string_lossy().to_uppercase());
-            let size = size.map(|size| format!(", {size}")).unwrap_or_default();
-            format!("{}{quality}{size}", name.unwrap_or_else(|| "Finished".into()))
-        }
-    }
-}
-
-/// `640 MB` or `1.9 GB`.
-fn bytes(bytes: u64) -> String {
-    const MB: u64 = 1_000_000;
-    match bytes / MB {
-        0 => format!("{} KB", bytes / 1000),
-        megabytes @ ..1000 => format!("{megabytes} MB"),
-        megabytes => format!("{}.{} GB", megabytes / 1000, megabytes / 100 % 10),
-    }
-}
-
 /// Opens a folder, which may not exist yet.
 fn show_folder(folder: PathBuf) {
     match std::fs::create_dir_all(&folder) {
@@ -245,16 +211,4 @@ pub fn show(what: impl AsRef<std::ffi::OsStr> + Send + 'static) {
         Ok(status) => log::warn!("xdg-open: {status}"),
         Err(error) => log::warn!("xdg-open: {error}"),
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sizes_are_short() {
-        assert_eq!(bytes(5_300), "5 KB");
-        assert_eq!(bytes(640_900_000), "640 MB");
-        assert_eq!(bytes(1_950_000_000), "1.9 GB");
-    }
 }

@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use crate::types::{self, Timestamp, VideoItem};
 use crate::{
-    AddressError, Blocked, CallError, Copied, IndexError, LoadError, PluginError, RepoError,
-    SettingError,
+    AddressError, Blocked, CallError, Copied, Download, DownloadState, IndexError, LoadError, Look,
+    PluginError, RepoError, SettingError,
 };
 
 /// Says that a site has no recommendations without a login.
@@ -318,6 +318,81 @@ pub fn facts(site: &str, item: &VideoItem) -> String {
     facts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
+/// `18 min` or `2 h 18 min`.
+pub fn length(length: Duration) -> String {
+    let minutes = length.as_secs().div_ceil(60);
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
+/// What there is to say about a video, below its title.
+pub fn about(site: &str, item: &VideoItem, now: Timestamp) -> String {
+    let facts = [
+        Some(format!("On {site}")),
+        item.views.map(|views| format!("{} views", count(views))),
+        item.rating.map(|rating| format!("liked by {rating}%")),
+        item.uploaded.map(|uploaded| format!("uploaded {}", ago(uploaded, now))),
+    ];
+    facts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// The first sentence, which can be a heading, and the others.
+pub fn split(words: &str) -> (&str, &str) {
+    match words.find(". ").or_else(|| words.find(".\n")) {
+        Some(end) => (&words[..=end], words[end + 1..].trim_start()),
+        None => (words, ""),
+    }
+}
+
+/// Says what a check could not find out, and why. `name` is the site's.
+pub fn not_checked(name: &str, what: &Look, error: &CallError) -> String {
+    let what = match what {
+        Look::Creator(creator) => &creator.item.name,
+        Look::NewVideos | Look::WatchHistory | Look::AiVideos => name,
+    };
+    format!("{what} couldn't be checked. {}", self::error(name, error))
+}
+
+/// Says what a download does, or what came of it.
+pub fn download(download: &Download) -> String {
+    let quality = download.height.map(|height| format!(" in {height}p")).unwrap_or_default();
+    let size = download.size.map(bytes);
+    match &download.state {
+        DownloadState::Waiting => "Waiting".into(),
+        DownloadState::Running { received: 0, .. } => "Starting".into(),
+        DownloadState::Running { received, remaining, .. } => {
+            let received = bytes(*received);
+            let of = size.map(|size| format!(" of {size}")).unwrap_or_default();
+            let left = remaining
+                .as_ref()
+                .map(|seconds| format!(", {} left", length(Duration::from_secs(*seconds))))
+                .unwrap_or_default();
+            format!("{received}{of}{quality}{left}")
+        }
+        DownloadState::Finishing => "Joining its parts into one file".into(),
+        DownloadState::Paused => "Paused".into(),
+        DownloadState::Failed(why) => why.clone(),
+        DownloadState::Done => {
+            let name = download.file.extension().map(|name| name.to_string_lossy().to_uppercase());
+            let size = size.map(|size| format!(", {size}")).unwrap_or_default();
+            format!("{}{quality}{size}", name.unwrap_or_else(|| "Finished".into()))
+        }
+    }
+}
+
+/// `640 MB` or `1.9 GB`.
+fn bytes(bytes: u64) -> String {
+    const MB: u64 = 1_000_000;
+    match bytes / MB {
+        0 => format!("{} KB", bytes / 1000),
+        megabytes @ ..1000 => format!("{megabytes} MB"),
+        megabytes => format!("{}.{} GB", megabytes / 1000, megabytes / 100 % 10),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,6 +428,38 @@ mod tests {
         );
         assert!(site_break("A", 3600, 0).ends_with("there for 60 minutes."));
         assert!(site_break("A", 7200, 100).ends_with("there for 2 hours."));
+    }
+
+    #[test]
+    fn says_what_could_not_be_checked() {
+        let item =
+            types::CreatorItem { id: "c".into(), name: "Ann".into(), avatar: None, ai: false };
+        let creator = Look::Creator(crate::SiteCreator { site: "a".into(), item });
+        let words = |look| not_checked("A", &look, &CallError::TimedOut);
+        assert_eq!(words(creator), "Ann couldn't be checked. A took too long to answer.");
+        assert_eq!(words(Look::NewVideos), "A couldn't be checked. A took too long to answer.");
+    }
+
+    #[test]
+    fn says_what_a_download_does() {
+        let mut download = Download {
+            id: crate::DownloadId::any(),
+            video: crate::SiteVideo { site: "a".into(), item: crate::testing::item("v") },
+            at: 0,
+            file: "folder/video.mp4".into(),
+            state: DownloadState::Done,
+            height: Some(1080),
+            size: Some(1_950_000_000),
+        };
+        assert_eq!(super::download(&download), "MP4 in 1080p, 1.9 GB");
+        download.state = DownloadState::Running {
+            received: 640_900_000,
+            progress: Some(0.3),
+            speed: 0,
+            remaining: Some(125),
+        };
+        assert_eq!(super::download(&download), "640 MB of 1.9 GB in 1080p, 3 min left");
+        assert_eq!(bytes(5_300), "5 KB");
     }
 
     #[test]

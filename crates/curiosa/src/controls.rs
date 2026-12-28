@@ -112,7 +112,7 @@ impl Watch {
             let title = text(self.title()).size(24).font(look::BOLD).line_height(1.2);
             container(column![title, creator]).padding([14, 24]).width(Fill).style(look::over_video)
         });
-        let carried = self.carried.map(|from| {
+        let carried = self.playback.carried().map(|from| {
             let words = text(format!("Carried on from {}", words::time(from)));
             let start = button(container(text("Start over").font(look::BOLD)).center_y(Fill))
                 .height(look::HEIGHT)
@@ -144,7 +144,7 @@ impl Watch {
     fn controls<'a>(&'a self, player: &'a Player, playing: bool, fullscreen: bool) -> Element<'a> {
         let video = &player.video;
         let duration = video.duration().unwrap_or_default();
-        let position = self.position.min(duration.max(self.position));
+        let position = self.playback.position().min(duration.max(self.playback.position()));
         let end = duration.as_secs_f64().max(0.1);
         let seek = slider(0.0..=end, position.as_secs_f64(), |to| watch(Message::Seek(to)))
             .step(0.1)
@@ -264,10 +264,9 @@ impl Watch {
             text(&creator.name).style(text::secondary).wrapping(text::Wrapping::None)
         });
         let about = container(column![title, creator]).width(Fill).clip(true);
-        let part = player
-            .video
-            .duration()
-            .map_or(0.0, |duration| self.position.as_secs_f32() / duration.as_secs_f32().max(1.0));
+        let part = player.video.duration().map_or(0.0, |duration| {
+            self.playback.position().as_secs_f32() / duration.as_secs_f32().max(1.0)
+        });
         let below = row![about].push(play).push(next).push(close).spacing(10).align_y(Center);
         let content = column![
             container(video(&player.video)).height(CORNER * 9.0 / 16.0),
@@ -292,7 +291,7 @@ impl Watch {
             creator.map(|creator| creator.name.clone()),
             Some(if playing { "playing".into() } else { "paused".into() }),
             player.video.duration().map(|duration| {
-                format!("{} of {}", words::time(self.position), words::time(duration))
+                format!("{} of {}", words::time(self.playback.position()), words::time(duration))
             }),
         ];
         let facts = facts.into_iter().flatten().collect::<Vec<_>>().join(", ");

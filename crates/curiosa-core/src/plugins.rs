@@ -16,7 +16,7 @@ use tokio::sync::watch;
 use crate::core::log_problem;
 use crate::library::{FileRow, InstalledRow, create_folder};
 use crate::repo::{API, OWN_REPO, file_name};
-use crate::types::{Info, RequestError, Timestamp};
+use crate::types::{Codec, Info, RequestError, Timestamp};
 use crate::{
     AddressError, Answer, Core, Fetch, IndexError, IndexPlugin, Library, LibraryError, LoadError,
     Plugin, PluginError, Runtime, Site,
@@ -224,6 +224,8 @@ pub struct Setup {
     pub own: Option<PathBuf>,
     /// Where plugins from repos are kept, next to the library. Without it, none can be installed.
     pub installed: Option<PathBuf>,
+    /// Codecs that this device has no fast decoder for. Streams with others come first.
+    pub slow_codecs: Vec<Codec>,
     /// For tests: the key of our own plugins, instead of [`OWN_KEY`](crate::OWN_KEY).
     pub key: Option<String>,
     /// For tests: answers all requests, instead of a [`Browser`](crate::Browser).
@@ -383,7 +385,7 @@ impl Loaded {
         fetch: Arc<dyn Fetch>,
         library: &Library,
     ) -> Self {
-        let Setup { bundled, own, installed, key, fetch: _, sites } = setup;
+        let Setup { bundled, own, installed, key, fetch: _, sites, slow_codecs: _ } = setup;
         let host = Host { runtime, fetch, folder: installed };
         let mut loaded = Self::only(sites);
         loaded.key = key;

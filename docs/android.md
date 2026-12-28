@@ -60,35 +60,35 @@ so that nobody writes it twice:
 
 ## Plugins on the phone
 
-This is the biggest risk, so it is tried first ([#17](https://github.com/ladysharkyshark/curiosa/issues/17)).
+Plugins run as on Linux: compiled by wasmtime, which notices some errors through signals. The compiled
+plugins are kept on disk. That was decided from what the first app measured on the owner's phone, a Galaxy S25
+Ultra with Android 17 (2026-12-28, [#17](https://github.com/ladysharkyshark/curiosa/issues/17)):
 
-- wasmtime supports 64-bit ARM Android, tests it in its CI, and calls it less well tested than Linux.
-- It normally notices some errors of plugins through signals, which Android's own runtime uses too. We
-  don't know yet whether they get along. `signals_based_traps(false)` avoids it, but is slower, so we measure
-  both.
-- Compiling the plugins at every start may take too long. wasmtime can keep the result on disk, with its
-  feature `cache`. If the phone doesn't allow compiling at all, its interpreter Pulley is left.
-- Since Android 17, libraries that an app loads from its files have to be read-only. That is about
-  `System.load`, and nothing we read says that it affects wasmtime.
+| | Loading a plugin | Reading PornHub's search page |
+|---|---|---|
+| Compiled | 44 to 94 ms | 1.0 ms |
+| Compiled, from the disk | 7 to 15 ms | 0.7 ms |
+| Compiled, without signals | 96 to 186 ms | 0.8 ms |
+| Pulley, wasmtime's interpreter | 53 to 99 ms | 22.7 ms |
 
-The first app ran in the emulator of Android 17, on one of GitHub's computers (x86-64, 2026-12-28). A phone can
-be different, above all with signals, so these are no decisions yet:
-
-- Every way of wasmtime works there, and no broken plugin crashed the app: not with a panic, an endless
-  loop or too much memory. Compiling is allowed.
-- The first start took one to two seconds for each plugin. With the results kept on disk, it took 10 to 60 ms.
-- Reading PornHub's search page took 91 to 135 ms with the interpreter, and 4 to 19 ms compiled. Without signals, it
-  wasn't clearly slower.
-- The web view gave all three cookies of a made-up login, with `HttpOnly`, path and end.
+- No broken plugin crashed the app: not with a panic, an endless loop or too much memory. So wasmtime's signals
+  and those of Android's runtime get along.
+- If another phone doesn't allow compiling, Pulley is good enough. Nothing chooses it by itself yet.
+- Measuring needed about 200 MB of memory at the end, with videos and the web view.
+- The core is one library, with BoringSSL's C++ inside. Android has no C++ library for apps.
 
 ## Video
 
 - Media3's ExoPlayer plays what the core picks, with the phone's decoder. GStreamer isn't needed.
 - The core prefers AV1. A phone without a decoder for it in hardware would get hot, so the app tells the core
-  what the phone can decode.
+  which codecs are slow there (`Setup::slow_codecs`).
+- The owner's phone decodes AV1, H.264, H.265 and VP9 in hardware, up to 4K. It dropped no picture of our made-up
+  videos in AV1 (1080p and 4K, HLS) and H.264, and showed the first one after 64 to 141 ms.
 - Streams need our headers, and an address that needs a login must not follow redirects.
   Media3's module for OkHttp allows that.
-- PornHub's joined playlist is a `data:` address. Media3 should be able to read it, but this wasn't tried.
+- PornHub's joined playlist is a `data:` address, which Media3 can read. In our test it stayed at 480p. Media3
+  doesn't measure how fast files inside the app load, and goes up only once 10 seconds are buffered, but the
+  video had 8. So whether it switches still has to be tried with a server.
 - None of GStreamer's traps in [video.md](video.md) apply, but Media3 will have its own. The hardest streams are
   AV1 over HLS, and xHamster's H.264 over HLS.
 

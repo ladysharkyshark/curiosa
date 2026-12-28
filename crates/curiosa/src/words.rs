@@ -1,11 +1,11 @@
 //! Words that only this app needs. The others are in the core.
 
-use curiosa_core::types::{Timestamp, VideoItem};
-use std::time::Duration;
+use curiosa_core::types::Timestamp;
 
 pub use curiosa_core::words::{
-    HIDDEN_AI_CREATOR, HIDDEN_AI_VIDEO, NO_RECOMMENDATIONS, ago, blocked, copied, count, error,
-    hidden_ai, recommends_with_login, repo_error, setting_error, site_break, time,
+    HIDDEN_AI_CREATOR, HIDDEN_AI_VIDEO, NO_RECOMMENDATIONS, about, ago, blocked, copied, count,
+    download, error, hidden_ai, length, not_checked, recommends_with_login, repo_error,
+    setting_error, site_break, split, time,
 };
 use curiosa_video::ErrorKind;
 
@@ -13,35 +13,6 @@ use curiosa_video::ErrorKind;
 pub fn now() -> Timestamp {
     let now = std::time::SystemTime::UNIX_EPOCH.elapsed();
     now.map_or(0, |time| time.as_secs())
-}
-
-/// `18 min` or `2 h 18 min`.
-pub fn length(length: Duration) -> String {
-    let minutes = length.as_secs().div_ceil(60);
-    match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("{minutes} min"),
-        (hours, 0) => format!("{hours} h"),
-        (hours, minutes) => format!("{hours} h {minutes} min"),
-    }
-}
-
-/// What there is to say about a video, below its title.
-pub fn about(site: &str, item: &VideoItem) -> String {
-    let facts = [
-        Some(format!("On {site}")),
-        item.views.map(|views| format!("{} views", count(views))),
-        item.rating.map(|rating| format!("liked by {rating}%")),
-        item.uploaded.map(|uploaded| format!("uploaded {}", ago(uploaded, now()))),
-    ];
-    facts.into_iter().flatten().collect::<Vec<_>>().join(", ")
-}
-
-/// The first sentence, which can be a heading, and the others.
-pub fn split(words: &str) -> (&str, &str) {
-    match words.find(". ").or_else(|| words.find(".\n")) {
-        Some(end) => (&words[..=end], words[end + 1..].trim_start()),
-        None => (words, ""),
-    }
 }
 
 /// Explains why a video does not play.

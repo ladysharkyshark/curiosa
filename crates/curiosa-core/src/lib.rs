@@ -39,6 +39,7 @@ mod hosts;
 mod http;
 mod library;
 mod masked;
+mod playback;
 mod plugin;
 mod plugin_log;
 mod plugin_settings;
@@ -55,7 +56,7 @@ pub mod words;
 pub use accounts::{Copied, LoginError};
 #[cfg(target_os = "linux")]
 pub use browsers::{InstalledBrowser, installed_browsers};
-pub use checks::{Checked, Look};
+pub use checks::{CHECK, CHECK_AGAIN, CHECK_NOW, Checked, Look};
 pub use comments::{Comments, Thread};
 pub use core::{Core, StartError};
 pub use download::DownloadChanges;
@@ -67,6 +68,7 @@ pub use library::{
     Subscription, Watched,
 };
 pub use masked::masked_url;
+pub use playback::{Playback, Source};
 pub use plugin::{CallError, LoadError, Plugin, Runtime};
 pub use plugin_settings::{PluginSetting, SettingError, SettingValue, SettingValues};
 pub use plugins::{

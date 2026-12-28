@@ -30,7 +30,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use curiosa_core::types::{CommentPage, Creator, HomeSection, Link, Video, VideoPage};
-use curiosa_core::{CallError, Checked, Core, Look, Search, SiteCreator, SiteVideo, What};
+use curiosa_core::{
+    CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, Look, Search, SiteCreator, SiteVideo,
+    What,
+};
 use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
 use iced::keyboard::{self, Key, key::Named};
@@ -61,12 +64,6 @@ const SEARCH: &str = "search";
 const PADDING: f32 = 24.0;
 /// Narrower windows only show the menu's icons.
 const NARROW: f32 = 900.0;
-/// How often it looks for new videos of the creators that someone follows.
-const CHECK: Duration = Duration::from_secs(12 * 60 * 60);
-/// The same when someone opens the page with them.
-const CHECK_NOW: Duration = Duration::from_secs(3 * 60 * 60);
-/// How often to see whether something is due.
-const CHECK_AGAIN: Duration = Duration::from_secs(60 * 60);
 /// How long the window is not in use before it locks, if someone wants that.
 const AWAY: Duration = Duration::from_secs(5 * 60);
 
@@ -925,18 +922,17 @@ impl App {
                 }
             }
             Err(error) => {
-                let site_name = self.core.site_name(site);
-                let why = words::error(&site_name, error);
-                let (what, name) = match looked_at {
-                    Look::Creator(creator) => ("a creator", &creator.item.name),
-                    Look::NewVideos => ("the new videos", &site_name),
-                    Look::WatchHistory => ("what was watched on the site", &site_name),
-                    Look::AiVideos => ("which videos were made with AI", &site_name),
+                let why = words::not_checked(&self.core.site_name(site), looked_at, error);
+                let what = match looked_at {
+                    Look::Creator(_) => "a creator",
+                    Look::NewVideos => "the new videos",
+                    Look::WatchHistory => "what was watched on the site",
+                    Look::AiVideos => "which videos were made with AI",
                 };
-                log::info!("{site}: could not check {what}: {why}");
+                log::info!("{site}: could not check {what}: {error}");
                 let about_new = *looked_at != Look::AiVideos;
                 if about_new && matches!(self.pages.last(), Some(Page::Subscriptions(_))) {
-                    self.notices = vec![format!("{name} couldn't be checked. {why}")];
+                    self.notices = vec![why];
                     self.show_breaks();
                 }
             }
@@ -966,9 +962,9 @@ impl App {
         let Some(watch) = self.playing_mut() else { return Task::none() };
         let save = matches!(message, watch::Message::Volume(_) | watch::Message::ToggleMute);
         let ended = matches!(message, watch::Message::Video(Event::State(State::Ended)));
-        let seen = watch.seen;
+        let seen = watch.playback.is_watched();
         let task = watch.update(message, &mut sound, &core);
-        let newly_seen = watch.seen && !seen;
+        let newly_seen = watch.playback.is_watched() && !seen;
         self.sound = sound;
         if newly_seen {
             self.read_library();
