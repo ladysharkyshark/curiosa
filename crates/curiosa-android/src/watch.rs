@@ -335,7 +335,9 @@ impl Watch {
 
     /// Follows its uploader, or stops that. See [`VideoList::subscribe`](crate::VideoList::subscribe).
     pub fn subscribe(&self, follow: bool) -> Result<(), Problem> {
-        if let Some(creator) = self.0.creator(&self.0.state()) {
+        // Not in the condition, which would keep the lock that `tell` needs.
+        let creator = self.0.creator(&self.0.state());
+        if let Some(creator) = creator {
             let answer = self.0.core.subscribe(&creator, follow)?;
             self.0.tell(answer);
         }
@@ -970,6 +972,23 @@ mod tests {
         let told = changes.wait(|| watch.read().told);
         assert!(told.starts_with("Alpha"), "{told}");
         assert_eq!(watch.0.state().liked, Some(false));
+    }
+
+    #[test]
+    fn follows_the_uploader() {
+        let core = made_up::core();
+        let changes = Changes::default();
+        let (watch, view) = open(&core, "a-3", &changes);
+        assert!(!view.subscribed);
+        // It once waited forever for its own lock.
+        let (done, wait) = std::sync::mpsc::channel();
+        let same = watch.clone();
+        std::thread::spawn(move || {
+            same.subscribe(true).unwrap();
+            done.send(()).unwrap();
+        });
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(watch.read().subscribed);
     }
 
     #[test]

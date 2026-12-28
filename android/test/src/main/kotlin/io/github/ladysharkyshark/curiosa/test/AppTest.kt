@@ -330,7 +330,7 @@ class AppTest {
         find(By.text("Nothing new"))
         screenshot("subscriptions")
         press("1 creator")
-        find(By.text("Kept on this phone. The sites don't know about them."))
+        find(By.text("Kept on this phone. A site only knows about them if you turn that on in its settings."))
         screenshot("creators")
 
         press("Library")
