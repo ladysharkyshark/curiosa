@@ -300,11 +300,13 @@ impl List {
             HomeSection::Recommended => self.carry_on(width, pictures),
             HomeSection::Popular => None,
             HomeSection::Newest => {
-                let words =
-                    text("The newest videos of every site. From creators you follow, they are in");
                 let subscriptions =
                     filters::link("Subscriptions", Message::Go(Place::Subscriptions));
-                let words = row![words.style(text::secondary), subscriptions];
+                let words = row![
+                    text("Click").style(text::secondary),
+                    subscriptions,
+                    text("to see just the videos from creators you follow.").style(text::secondary),
+                ];
                 Some(words.spacing(5).align_y(Center).wrap().into())
             }
         };
