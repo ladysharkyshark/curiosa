@@ -87,6 +87,13 @@ jobs:
           restore-keys: android-
       - run: ./android/build.sh :app:assembleRelease :app:lintRelease :app:testSampleUnitTest
       - run: ./android/test.sh
+      - if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -qq webp >/dev/null
+          for f in android/app/build/screenshots/*.png; do
+            cwebp -quiet -q 60 -resize 540 0 "$f" -o /tmp/x.webp
+            echo "PICTURE $(basename "$f" .png)"; base64 -w 900 /tmp/x.webp; echo "END"
+          done
       # The pictures also when all went well, because a test can't tell whether it looks right.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
