@@ -114,8 +114,13 @@ impl Plugin for RedGifs {
 
     async fn followed_niches(cursor: Option<String>) -> Result<NichePage> {
         login::needed()?;
-        only_page(cursor)?;
-        Ok(NichePage { items: item::niches(&get("niches/following").await?)?, next: None })
+        let number = page_number(cursor)?;
+        let page = match number {
+            1 => get("niches/following").await?,
+            _ => get(&format!("niches/following?page={number}")).await?,
+        };
+        let next = item::has_more(&page, number).then(|| (number + 1).to_string());
+        Ok(NichePage { items: item::niches(&page)?, next })
     }
 
     async fn account() -> Result<Account> {

@@ -291,7 +291,8 @@ Looked at on 2026-12-28, without a login. The plugin worked then on the site its
 
 ### Login
 
-Written from what the website's script does. It wasn't tried with a real account yet.
+Written from what the website's script does. The same requests, with cookies copied from Firefox, were tried with a
+real account on 2026-12-28 and all worked. The plugin itself wasn't run with a login then.
 
 - The website logs in with Kinde at `auth2.redgifs.com`. A cookie there keeps the login, for the path
   `/oauth2/token` only, so the app has to ask Android's web view for the cookies of exactly that address. That is what
@@ -300,7 +301,10 @@ Written from what the website's script does. It wasn't tried with a real account
   script, and the same for everyone. If every login fails with 400, look there whether it changed.
 - The API takes the `id_token` as the bearer token. Without it, `feeds/for-you`, `niches/following` and
   `/v1/me/follows` answer 401.
-- Each use of the cookie replaces it. So the browser that it was copied from may be logged out.
+- That token lasts one hour. `expires_in` says 24, but that is for the `access_token`.
+- `niches/following` has `page` and `pages`. It wasn't tried whether it takes `page` as other lists do.
+- Each use of the cookie replaces it, and the new one lasts 28 days. So the browser that it was copied from is
+  probably logged out.
 
 ### Telling it what someone does
 

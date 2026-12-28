@@ -1,0 +1,20 @@
+{
+ "page": 2,
+ "pages": 2,
+ "total": 2,
+ "niches": [
+  {
+   "id": "sample-niche-2",
+   "name": "Sample Niche 2",
+   "gifs": 1234,
+   "subscribers": 5678,
+   "tags": [
+    "Sample Tag 1"
+   ],
+   "preferences": [
+    "gay"
+   ],
+   "thumbnail": "https://userpic.redgifs.com/niche.png"
+  }
+ ]
+}

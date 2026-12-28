@@ -1,4 +1,7 @@
 {
+ "page": 1,
+ "pages": 2,
+ "total": 2,
  "niches": [
   {
    "id": "sample-niche",

@@ -530,6 +530,22 @@ async fn shows_an_account() {
     for site in sites().await.iter().filter(|site| site.has(Features::ACCOUNT)) {
         let plugin = site.with_login("1");
         check_text(&plugin.account().await.unwrap().name);
+        if site.has(Features::NICHES) {
+            let (mut cursor, mut ids) = (None, HashSet::new());
+            for page in 0.. {
+                assert!(page < 10, "the followed niches never end");
+                let page = plugin.followed_niches(cursor).await.unwrap();
+                for niche in page.items {
+                    check_text(&niche.name);
+                    assert!(ids.insert(niche.id.clone()), "{} is there twice", niche.id);
+                }
+                cursor = page.next;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            assert!(ids.len() > 1, "only reads the first page");
+        }
         if site.has(Features::SUBSCRIPTIONS) {
             let (mut cursor, mut ids) = (None, HashSet::new());
             for page in 0.. {

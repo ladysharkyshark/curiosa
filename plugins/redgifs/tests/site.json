@@ -59,6 +59,11 @@
    "login": true
   },
   {
+   "url": "https://api.redgifs.com/v2/niches/following?page=2",
+   "file": "following-niches-2.json",
+   "login": true
+  },
+  {
    "url": "https://api.redgifs.com/v2/niches/following",
    "file": "following-niches.json",
    "login": true
