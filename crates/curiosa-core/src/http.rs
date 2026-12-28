@@ -55,8 +55,8 @@ pub struct Cookie {
 }
 
 impl Cookie {
-    /// Reads a `Set-Cookie` header from this host, which is also how Android's web view hands out its
-    /// cookies.
+    /// Reads what Android's web view says about a cookie of this host. It looks like a `Set-Cookie` header,
+    /// but it always has a domain. Only a dot before that means that the hosts below it get the cookie too.
     pub fn from_header(header: &str, host: &str) -> Option<Self> {
         let mut parts = header.split(';').map(str::trim);
         let (name, value) = parts.next()?.split_once('=')?;
@@ -74,7 +74,7 @@ impl Cookie {
             match key.trim().to_ascii_lowercase().as_str() {
                 "domain" if !value.is_empty() => {
                     cookie.domain = value.trim_start_matches('.').to_ascii_lowercase();
-                    cookie.host_only = false;
+                    cookie.host_only = !value.starts_with('.');
                 }
                 "path" if value.starts_with('/') => cookie.path = value.into(),
                 "expires" => {
@@ -504,6 +504,8 @@ mod tests {
                 expires: Some(1_801_044_000),
             }
         );
+        let here = read("a=b; domain=www.a.test; path=/");
+        assert_eq!((here.domain.as_str(), here.host_only), ("www.a.test", true));
         let session = read("ss=1");
         assert_eq!((session.domain.as_str(), session.host_only), ("www.a.test", true));
         assert_eq!((session.path.as_str(), session.expires), ("/", None));

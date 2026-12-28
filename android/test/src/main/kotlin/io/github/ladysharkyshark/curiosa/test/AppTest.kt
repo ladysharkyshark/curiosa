@@ -48,6 +48,16 @@ class AppTest {
 
     private fun pressIcon(words: String) = find(By.desc(words)).click()
 
+    /** Scrolls down until there is something with these words. */
+    private fun scrollTo(words: String) {
+        val (width, height) = device.displayWidth to device.displayHeight
+        for (step in 1..6) {
+            if (device.wait(Until.hasObject(By.textContains(words)), 2_000)) return
+            device.swipe(width / 2, height * 2 / 3, width / 2, height / 3, 25)
+        }
+        find(By.textContains(words))
+    }
+
     /** After the animations. `test.sh` copies them to `android/app/build/screenshots`. */
     private fun screenshot(name: String) {
         Thread.sleep(1_500)
@@ -164,6 +174,9 @@ class AppTest {
 
     @Test
     fun logins() {
+        // This list is open while the settings change.
+        press("Popular")
+        find(By.textStartsWith("Ann of Alpha"))
         pressIcon("Settings")
         press("Alpha")
         find(By.text("Log in on Alpha's own page, which opens here in the app."))
@@ -202,8 +215,7 @@ class AppTest {
         screenshot("server")
         device.pressBack()
         device.pressBack()
-        press("Popular")
-        find(By.textContains("Gamma"))
+        scrollTo("Gamma")
     }
 
     @Test

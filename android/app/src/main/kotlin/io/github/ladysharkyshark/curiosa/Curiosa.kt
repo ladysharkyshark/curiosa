@@ -45,7 +45,7 @@ class Curiosa(app: CuriosaApp, val core: Core) {
     private val sites = HashMap<String, OpenSite>()
 
     fun list(page: Any, kind: ListKind): OpenList =
-        lists.getOrPut(page) { OpenList(core, kind, CoroutineScope(scope.coroutineContext + Job())) }
+        lists.getOrPut(page) { OpenList(core, kind, CoroutineScope(scope.coroutineContext + Job()), changes.value) }
 
     fun history(): OpenHistory = history ?: OpenHistory(core.history(), scope).also { history = it }
 
@@ -95,7 +95,13 @@ class Signal : Listener {
 class ListPage(val rows: List<VideoRow>, val view: ListView)
 
 /** A list of videos on a page. */
-class OpenList(core: Core, kind: ListKind, private val scope: CoroutineScope) {
+class OpenList(
+    core: Core,
+    kind: ListKind,
+    private val scope: CoroutineScope,
+    /** The changes of the app that it has. */
+    private var known: Int,
+) {
     private val signal = Signal()
     private val list: VideoList = core.list(kind, signal)
     private val _page = MutableStateFlow<ListPage?>(null)
@@ -117,7 +123,11 @@ class OpenList(core: Core, kind: ListKind, private val scope: CoroutineScope) {
 
     fun more() = act { more() }
 
-    fun refresh() = act { refresh() }
+    /** Reads the library again if something changed, perhaps while another page was on top. */
+    fun follow(changes: Int) {
+        if (changes != known) act { refresh() }
+        known = changes
+    }
 
     /** Asks the sites again. */
     fun reload() = act {

@@ -37,7 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -235,9 +235,10 @@ private fun Entry(
     onUse: () -> Unit,
 ) {
     val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
-    val focus = LocalFocusManager.current
+    // Without the focus, Enter on a keyboard would press the first button of the page, which goes back.
+    val screenKeyboard = LocalSoftwareKeyboardController.current
     val use = {
-        focus.clearFocus()
+        screenKeyboard?.hide()
         onUse()
     }
     val cursor = SolidColor(MaterialTheme.colorScheme.primary)

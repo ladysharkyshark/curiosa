@@ -151,11 +151,7 @@ fun VideoGrid(
 ) {
     val page by list.page.collectAsStateWithLifecycle()
     val changes by curiosa.changes.collectAsStateWithLifecycle()
-    var known by remember(list) { mutableStateOf(changes) }
-    LaunchedEffect(list, changes) {
-        if (changes != known) list.refresh()
-        known = changes
-    }
+    LaunchedEffect(list, changes) { list.follow(changes) }
     // Before that, it would forget where someone was.
     val open = page?.takeIf { it.rows.isNotEmpty() || it.view.loaded || it.view.above.isNotEmpty() }
     if (open == null) {
