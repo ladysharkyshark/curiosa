@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use curiosa_core::{Core, Download, DownloadId, DownloadState, SiteVideo};
+use curiosa_core::{Core, Download, DownloadId, DownloadState, SiteVideo, l10n};
 use gstreamer::glib;
 use iced::widget::{column, container, row, text};
 use iced::{Center, Fill, padding};
@@ -101,23 +101,23 @@ impl Downloads {
     }
 
     pub fn view<'a>(&'a self, names: &'a Names, pictures: &'a Pictures) -> Element<'a> {
-        let button = |words, press| {
+        let button = |words: String, press| {
             look::filled(words, look::MEDIUM).style(look::secondary).on_press(message(press))
         };
         let any =
             |test: fn(&DownloadState) -> bool| self.rows.iter().any(|(row, _)| test(&row.state));
         let all = if any(is_active) {
-            Some(button("Pause all", Message::PauseAll))
+            Some(button(l10n().pause_all(), Message::PauseAll))
         } else {
             any(|state| *state == DownloadState::Paused)
-                .then(|| button("Resume all", Message::ResumeAll))
+                .then(|| button(l10n().resume_all(), Message::ResumeAll))
         };
-        let head = row![container(look::heading("Downloads", 30.0)).width(Fill)]
+        let head = row![container(look::heading(l10n().downloads(), 30.0)).width(Fill)]
             .push(all)
-            .push(button("Open folder", Message::Show(None)))
+            .push(button(l10n().open_folder(), Message::Show(None)))
             .spacing(16)
             .align_y(Center);
-        let list = |title, done: bool| {
+        let list = |title: String, done: bool| {
             let rows = self.rows.iter();
             let mut rows =
                 rows.filter(move |(row, _)| (row.state == DownloadState::Done) == done).peekable();
@@ -127,13 +127,17 @@ impl Downloads {
                 column![title, column(rows).spacing(16)].spacing(12)
             })
         };
-        let empty = self.rows.is_empty().then(|| {
-            text("The page of every video has a button to download it.").style(text::secondary)
-        });
-        column![head, list("In the queue", false), list("Finished", true), empty]
-            .spacing(16)
-            .padding(padding::vertical(18))
-            .into()
+        let empty =
+            self.rows.is_empty().then(|| text(l10n().downloads_empty()).style(text::secondary));
+        column![
+            head,
+            list(l10n().downloads_queue(), false),
+            list(l10n().downloads_finished(), true),
+            empty
+        ]
+        .spacing(16)
+        .padding(padding::vertical(18))
+        .into()
     }
 
     fn row<'a>(
@@ -144,19 +148,21 @@ impl Downloads {
         pictures: &'a Pictures,
     ) -> Element<'a> {
         let id = download.id;
-        let button = |words, press| look::words_button(words).on_press(message(press));
-        let cancel = || button("Cancel", Message::Cancel(id));
+        let button = |words: String, press| look::words_button(words).on_press(message(press));
+        let cancel = || button(l10n().cancel(), Message::Cancel(id));
         let buttons = match &download.state {
             DownloadState::Waiting | DownloadState::Running { .. } => {
-                row![button("Pause", Message::Pause(id)), cancel()]
+                row![button(l10n().pause(), Message::Pause(id)), cancel()]
             }
             DownloadState::Finishing => row![cancel()],
-            DownloadState::Paused => row![button("Resume", Message::Resume(id)), cancel()],
-            DownloadState::Failed(_) => row![button("Try again", Message::Resume(id)), cancel()],
+            DownloadState::Paused => row![button(l10n().resume(), Message::Resume(id)), cancel()],
+            DownloadState::Failed(_) => {
+                row![button(l10n().try_again(), Message::Resume(id)), cancel()]
+            }
             DownloadState::Done => row![
-                look::words_button("Play").on_press(crate::Message::Open(card.clone())),
-                button("Show file", Message::Show(Some(download.file.clone()))),
-                button("Delete…", Message::Ask(Some(id))),
+                look::words_button(l10n().play()).on_press(crate::Message::Open(card.clone())),
+                button(l10n().show_file(), Message::Show(Some(download.file.clone()))),
+                button(l10n().delete_ask(), Message::Ask(Some(id))),
             ],
         };
         let failed = matches!(download.state, DownloadState::Failed(_));
@@ -175,15 +181,15 @@ impl Downloads {
         let video = card::line(card, false, Some(more), names, pictures);
         let line = row![video, buttons.spacing(16)].spacing(16).align_y(Center);
         let asking = (self.asking == Some(id)).then(|| {
-            let words = text("Delete the file too?").font(look::BOLD).width(Fill);
+            let words = text(l10n().delete_file_question()).font(look::BOLD).width(Fill);
             let remove = |delete| Message::Remove { id, delete };
-            let delete = look::filled("Delete the file", look::BOLD)
+            let delete = look::filled(l10n().delete_file(), look::BOLD)
                 .style(look::primary)
                 .on_press(message(remove(true)));
             let content = row![
                 words,
-                button("Cancel", Message::Ask(None)),
-                button("Only remove it from the list", remove(false)),
+                button(l10n().cancel(), Message::Ask(None)),
+                button(l10n().delete_file_keep(), remove(false)),
                 delete,
             ];
             container(content.spacing(18).align_y(Center)).padding([6, 16]).style(look::panel)

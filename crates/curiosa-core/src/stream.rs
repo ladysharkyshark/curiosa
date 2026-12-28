@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 use std::fmt;
 
+use crate::l10n;
 use crate::types::{Codec, Protocol, Quality, Stream};
 
 /// Sorts streams, the one to try first at the front.
@@ -71,10 +72,10 @@ pub fn quality_menu(streams: &[Stream]) -> Vec<QualityChoice> {
 fn choice(streams: &[Stream], index: usize) -> QualityChoice {
     let stream = &streams[index];
     let mut name = match stream.quality {
-        Quality::Adaptive => "Automatic".to_owned(),
+        Quality::Adaptive => l10n().automatic(),
         // Some sites don't know it for every video.
-        Quality::Height(0) => "Original".to_owned(),
-        Quality::Height(height) => format!("{height}p"),
+        Quality::Height(0) => l10n().original(),
+        Quality::Height(height) => l10n().height(height),
     };
     if streams.iter().filter(|other| other.quality == stream.quality).count() > 1 {
         name += match stream.codec {

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use curiosa_core::types::{self, Stream, VideoItem};
 use curiosa_core::{
     CallError, Core, DownloadState, LibraryError, Playback, Playlist, PlaylistId, SiteCreator,
-    SiteVideo, Source,
+    SiteVideo, Source, l10n,
 };
 use curiosa_video::{Event, State, Video, VideoBuilder};
 use iced::widget::{column, container, row, space, text, text_input};
@@ -623,7 +623,7 @@ impl Watch {
         let right = if two_columns { (width * 0.36).round() } else { width };
         let left = if two_columns { width - right - 32.0 } else { width };
         let related = (!self.related.is_empty() || self.hidden > 0).then(|| {
-            let title = text("Related").size(22).font(look::BOLD).line_height(1.1);
+            let title = text(l10n().related()).size(22).font(look::BOLD).line_height(1.1);
             let hidden = look::hidden_ai(self.hidden as u32);
             column![title, hidden, card::grid(&self.related, left, names, pictures)]
                 .spacing(12)
@@ -664,28 +664,29 @@ impl Watch {
         let keeps = !self.core.library().incognito();
         let subscribe =
             self.creator().map(|creator| list::subscribe(&creator, self.subscribed, keeps));
-        let playlists = look::action(Icon::Add, "Add to playlist")
+        let playlists = look::action(Icon::Add, l10n().add_to_playlist())
             .on_press_maybe(keeps.then_some(watch(Message::TogglePlaylists)));
         let like = self.core.sends_favourites(&self.site).then_some(self.liked).flatten();
         let like = like.map(|liked| {
-            let (icon, words) = if liked { (Icon::Liked, "Liked") } else { (Icon::Like, "Like") };
+            let (icon, words) =
+                if liked { (Icon::Liked, l10n().liked()) } else { (Icon::Like, l10n().like()) };
             look::action(icon, words).on_press(watch(Message::Like(!liked)))
         });
-        let copy = look::action(Icon::Link, "Copy link")
+        let copy = look::action(Icon::Link, l10n().copy_link())
             .on_press(crate::Message::Copy(details.url.clone()));
-        let (words, works): (String, _) = match &self.download {
-            None => ("Download".into(), keeps),
-            Some(DownloadState::Waiting) => ("Waiting to download".into(), false),
+        let (words, works) = match &self.download {
+            None => (l10n().download(), keeps),
+            Some(DownloadState::Waiting) => (l10n().download_waits(), false),
             Some(DownloadState::Running { progress: Some(progress), .. }) => {
-                (format!("Downloading, {:.0}%", progress * 100.0), false)
+                (l10n().download_progress((progress * 100.0).round()), false)
             }
-            Some(DownloadState::Running { .. }) => ("Downloading".into(), false),
-            Some(DownloadState::Finishing) => ("Almost downloaded".into(), false),
-            Some(DownloadState::Paused) => ("Resume download".into(), keeps),
-            Some(DownloadState::Failed(_)) => ("Download again".into(), keeps),
+            Some(DownloadState::Running { .. }) => (l10n().download_runs(), false),
+            Some(DownloadState::Finishing) => (l10n().download_ends(), false),
+            Some(DownloadState::Paused) => (l10n().download_resume(), keeps),
+            Some(DownloadState::Failed(_)) => (l10n().download_again(), keeps),
             // Someone deleted the file.
-            Some(DownloadState::Done) if self.file.is_none() => ("Download again".into(), keeps),
-            Some(DownloadState::Done) => ("Downloaded".into(), false),
+            Some(DownloadState::Done) if self.file.is_none() => (l10n().download_again(), keeps),
+            Some(DownloadState::Done) => (l10n().downloaded(), false),
         };
         let download = look::action(Icon::Downloads, words)
             .on_press_maybe(works.then_some(watch(Message::Download)));
@@ -701,18 +702,19 @@ impl Watch {
         let facts =
             text(words::about(&self.site_name, &details.item, words::now())).style(text::secondary);
         // As high as the text beside it.
-        let mark = |words, message| {
+        let mark = |words: String, message| {
             iced::widget::button(text(words)).padding(0).style(look::link).on_press(message)
         };
-        let words = if self.ai.0 { "Not AI" } else { "Mark as AI" };
+        let words = if self.ai.0 { l10n().not_ai() } else { l10n().mark_ai() };
         let mark_video = keeps.then(|| mark(words, watch(Message::MarkAi(!self.ai.0))));
         let mark_creator = self.creator().filter(|_| keeps).map(|creator| {
-            let words = if self.ai.1 { "Uploader isn't AI" } else { "Mark uploader as AI" };
+            let words =
+                if self.ai.1 { l10n().uploader_not_ai() } else { l10n().mark_uploader_ai() };
             mark(words, crate::Message::MarkAiCreator(creator, !self.ai.1))
         });
         let facts = row![facts, mark_video, mark_creator].spacing(18).wrap();
         let with = others.peek().is_some().then(|| {
-            let with = container(text("With").style(text::secondary)).center_y(look::HEIGHT);
+            let with = container(text(l10n().with()).style(text::secondary)).center_y(look::HEIGHT);
             row![with].extend(others.map(|who| person(who, look::MEDIUM).into())).spacing(14).wrap()
         });
         let tags = (!details.tags.is_empty()).then(|| {
@@ -758,7 +760,7 @@ fn playlists_view(playlists: &Playlists) -> Element<'_> {
     let watch = crate::Message::Watch;
     let all = playlists.all.iter().map(|playlist| {
         let chosen = playlists.chosen.contains(&playlist.id);
-        let words = if chosen { format!("In {}", playlist.name) } else { playlist.name.clone() };
+        let words = if chosen { l10n().in_playlist(&playlist.name) } else { playlist.name.clone() };
         let font = if chosen { look::BOLD } else { look::FONT };
         iced::widget::button(container(text(words).font(font)).center_y(Fill))
             .height(look::HEIGHT)
@@ -767,12 +769,12 @@ fn playlists_view(playlists: &Playlists) -> Element<'_> {
             .on_press(watch(Message::Put(playlist.id, !chosen)))
             .into()
     });
-    let name = text_input("New playlist", &playlists.name)
+    let name = text_input(&l10n().new_playlist(), &playlists.name)
         .on_input(move |name| watch(Message::PlaylistName(name)))
         .on_submit(watch(Message::CreatePlaylist))
         .padding([0, 14])
         .style(look::field);
-    let create = look::filled("Create", look::BOLD).style(look::plain).on_press_maybe(
+    let create = look::filled(l10n().create(), look::BOLD).style(look::plain).on_press_maybe(
         (!playlists.name.trim().is_empty()).then_some(watch(Message::CreatePlaylist)),
     );
     let content = column![row(all).wrap(), row![name, create].align_y(Center)];

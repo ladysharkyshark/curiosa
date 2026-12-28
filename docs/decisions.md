@@ -68,6 +68,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - A video that is partly scrolled out of the window is cut off, not shrunk. A patched GStreamer is fine
   for that. Our own video sink isn't.
 - Incognito exists, but nobody should put more work into it.
+- The apps are in American English: "favorites", "color". Their text comes from Fluent files that Linux and
+  Android share. Other languages may come later. How they work is in [text.md](text.md).
 
 **Development**
 

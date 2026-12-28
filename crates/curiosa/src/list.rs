@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection, VideoPage};
 use curiosa_core::{
-    CallError, Core, Feed, FeedState, Library, PageRequest, Progress, SiteCreator, SiteVideo, What,
+    CallError, Core, Feed, FeedState, Library, NewOfSubscriptions, PageRequest, Progress,
+    SiteCreator, SiteVideo, What, l10n,
 };
 use iced::widget::{button, column, container, row, sensor, space, text};
 use iced::{Center, Color, Fill, Shrink, Task, Theme, task};
@@ -20,11 +21,13 @@ const TWO_UNFINISHED: f32 = 720.0;
 const AVATAR: f32 = 132.0;
 const RECOMMENDED: What = What::Home(HomeSection::Recommended);
 /// What the start page can show, in the order of its tabs.
-const SECTIONS: [(HomeSection, &str); 3] = [
-    (HomeSection::Recommended, "Recommended"),
-    (HomeSection::Popular, "Popular"),
-    (HomeSection::Newest, "New"),
-];
+fn sections() -> [(HomeSection, String); 3] {
+    [
+        (HomeSection::Recommended, l10n().recommended()),
+        (HomeSection::Popular, l10n().popular()),
+        (HomeSection::Newest, l10n().newest()),
+    ]
+}
 
 /// A feed that is on a page of the app.
 pub struct List {
@@ -207,14 +210,14 @@ impl List {
         let failed = |first| {
             self.feed.sites().filter_map(move |(site, state)| match state {
                 FeedState::Failed(error) if first && self.wants_login(error) => {
-                    let log_in = filters::link("Log in", Message::LogIn(site.to_owned()));
+                    let log_in = filters::link(l10n().log_in(), Message::LogIn(site.to_owned()));
                     let words = words::recommends_with_login(name(names, site));
                     // It says so for all of them.
                     (!self.only_with_login()).then(|| look::notice(&words, Some(log_in)))
                 }
                 FeedState::Failed(error) if self.feed.failed_first(site) == first => {
                     let retry = Message::Retry(self.id, site.to_owned());
-                    let retry = filters::link("Try again", retry);
+                    let retry = filters::link(l10n().try_again(), retry);
                     Some(look::notice(&words::error(name(names, site), error), Some(retry)))
                 }
                 _ => None,
@@ -222,12 +225,12 @@ impl List {
         };
         let hidden = self.feed.hidden();
         let note = words::hidden_ai(hidden).filter(|_| !self.feed.hides_creator()).map(|words| {
-            let show = filters::link("Show them", Message::ShowAi(self.id));
+            let show = filters::link(l10n().show_hidden(), Message::ShowAi(self.id));
             row![text(words).style(text::secondary), show].spacing(8).align_y(Center)
         });
         let footer: Element<'_> = if self.feed.hides_creator() {
-            let show = filters::link("Show them", Message::ShowAi(self.id));
-            look::notice(words::HIDDEN_AI_CREATOR, Some(show))
+            let show = filters::link(l10n().show_hidden(), Message::ShowAi(self.id));
+            look::notice(&l10n().hidden_ai_creator(), Some(show))
         } else {
             let end = text(words::feed_end(core, &self.feed));
             if self.feed.waits() {
@@ -245,7 +248,9 @@ impl List {
         let top: Option<Element<'_>> = match self.what() {
             What::Home(section) => Some(self.home(*section, width, names, pictures)),
             What::Favourites => Some(
-                container(look::heading("Favourites", 30.0)).padding(iced::padding::top(18)).into(),
+                container(look::heading(l10n().favorites(), 30.0))
+                    .padding(iced::padding::top(18))
+                    .into(),
             ),
             What::Search(search) => {
                 let missing: Vec<_> = self
@@ -299,19 +304,17 @@ impl List {
         names: &'a Names,
         pictures: &'a Pictures,
     ) -> Element<'a> {
-        let tabs = SECTIONS.map(|(section, words)| tab(words, section, section == shown));
+        let tabs = sections().map(|(section, words)| tab(words, section, section == shown));
         let more = match shown {
             HomeSection::Recommended if self.only_with_login() => Some(self.log_in(names)),
             HomeSection::Recommended => self.carry_on(width, pictures),
             HomeSection::Popular => None,
             HomeSection::Newest => {
-                let subscriptions =
-                    filters::link("Subscriptions", Message::Go(Place::Subscriptions));
-                let words = row![
-                    text("Click").style(text::secondary),
-                    subscriptions,
-                    text("to see just the videos from creators you follow.").style(text::secondary),
-                ];
+                let NewOfSubscriptions { s0, subscriptions_link, s1 } =
+                    l10n().new_of_subscriptions();
+                let link = filters::link(subscriptions_link, Message::Go(Place::Subscriptions));
+                let around = |words: String| text(words.trim().to_owned()).style(text::secondary);
+                let words = row![around(s0), link, around(s1)];
                 Some(words.spacing(5).align_y(Center).wrap().into())
             }
         };
@@ -320,17 +323,20 @@ impl List {
 
     /// Instead of recommendations, if no site has any without a login.
     fn log_in<'a>(&'a self, names: &'a Names) -> Element<'a> {
-        let (title, why) = words::split(words::NO_RECOMMENDATIONS);
+        let why = l10n().no_recommendations();
+        let (title, why) = words::split(&why);
         let sites = self.feed.sites().map(|(site, _)| {
-            let words = format!("Log in to {}", name(names, site));
+            let words = l10n().log_in_to(name(names, site));
             let log_in = look::filled(words, look::BOLD).style(look::primary);
             log_in.on_press(Message::LogIn(site.to_owned())).into()
         });
-        let popular = look::filled("See what is popular", look::MEDIUM)
+        let popular = look::filled(l10n().see_popular(), look::MEDIUM)
             .style(look::secondary)
             .on_press(Message::Home(HomeSection::Popular));
         let buttons = row(sites).push(popular).spacing(12).wrap().vertical_spacing(12);
-        let words = column![look::heading(title, 22.0), text(why)].spacing(8).max_width(560);
+        let words = column![look::heading(title.to_owned(), 22.0), text(why.to_owned())]
+            .spacing(8)
+            .max_width(560);
         column![words, buttons].spacing(18).padding(iced::padding::top(12)).into()
     }
 
@@ -342,14 +348,14 @@ impl List {
         let count = if width < TWO_UNFINISHED { 1 } else { 2 };
         let cards = self.unfinished.iter().take(count);
         let cards = cards.map(|(card, progress)| card::unfinished(card, *progress, pictures));
-        let title = look::heading("Carry on watching", 26.0);
+        let title = look::heading(l10n().continue_watching(), 26.0);
         let cards = container(row(cards).spacing(20)).padding(iced::padding::bottom(8));
         Some(column![title, cards].spacing(12).into())
     }
 }
 
 /// The name of a list on the start page, with a line below the one that is visible.
-fn tab<'a>(words: &'a str, section: HomeSection, shown: bool) -> Element<'a> {
+fn tab<'a>(words: String, section: HomeSection, shown: bool) -> Element<'a> {
     let line = container(space()).width(Fill).height(4);
     let line = line.style(move |theme: &Theme| {
         let line = if shown { theme.palette().primary } else { Color::TRANSPARENT };
@@ -380,23 +386,19 @@ impl About {
     ) -> Element<'a> {
         let item = &self.creator.item;
         let details = self.details.as_ref();
-        let facts = [
-            Some(format!("On {}", name(names, &self.creator.site))),
-            details.and_then(|details| details.videos).map(|videos| format!("{videos} videos")),
-            details
-                .and_then(|details| details.subscribers)
-                .map(|subscribers| format!("{} subscribers there", words::count(subscribers))),
-        ];
-        let facts = facts.into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let (videos, subscribers) =
+            details.map_or((None, None), |details| (details.videos, details.subscribers));
+        let facts = words::about_creator(name(names, &self.creator.site), videos, subscribers);
         let description = details.and_then(|details| details.description.as_deref());
         let description = description.map(|words| text(words).width(Fill));
         let copy = details.map(|details| {
-            look::action(Icon::Link, "Copy link").on_press(Message::Copy(details.url.clone()))
+            look::action(Icon::Link, l10n().copy_link())
+                .on_press(Message::Copy(details.url.clone()))
         });
-        let refresh = look::action(Icon::Refresh, "Load again")
+        let refresh = look::action(Icon::Refresh, l10n().load_again())
             .on_press_maybe(loaded.then_some(Message::Refresh));
         let subscribe = subscribe(&self.creator, self.subscribed, keeps);
-        let words = if self.ai { "Not AI" } else { "Mark as AI" };
+        let words = if self.ai { l10n().not_ai() } else { l10n().mark_ai() };
         let mark = Message::MarkAiCreator(self.creator.clone(), !self.ai);
         let mark = look::words_button(words).on_press_maybe(keeps.then_some(mark));
         let actions = row![subscribe, copy, refresh, mark].spacing(14);
@@ -409,7 +411,7 @@ impl About {
         let picture = item.avatar.as_deref();
         let picture = picture.map(|url| card::picture(Some(url), AVATAR, AVATAR, pictures));
         let head = row![picture, about.spacing(4).width(Fill)].spacing(22).align_y(Center);
-        column![head, look::heading("Videos", 22.0)]
+        column![head, look::heading(l10n().videos(), 22.0)]
             .spacing(22)
             .padding(iced::padding::top(24))
             .into()
@@ -418,8 +420,11 @@ impl About {
 
 /// `keeps` says whether the library takes new subscriptions.
 pub fn subscribe<'a>(creator: &SiteCreator, subscribed: bool, keeps: bool) -> look::Button<'a> {
-    let (words, font) =
-        if subscribed { ("Subscribed", look::MEDIUM) } else { ("Subscribe", look::BOLD) };
+    let (words, font) = if subscribed {
+        (l10n().subscribed(), look::MEDIUM)
+    } else {
+        (l10n().subscribe(), look::BOLD)
+    };
     look::filled(words, font)
         .style(if subscribed { look::secondary } else { look::primary })
         .on_press_maybe(

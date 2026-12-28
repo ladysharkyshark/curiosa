@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use curiosa_core::{Cursor, HidingList, Library, SiteVideo, Subscription};
+use curiosa_core::{Cursor, HidingList, Library, SiteVideo, Subscription, l10n};
 use iced::widget::{button, column, container, row, sensor, space, text};
 use iced::{Center, Fill, padding};
 
@@ -73,28 +73,27 @@ impl Subscriptions {
     }
 
     pub fn view<'a>(&'a self, width: f32, names: &'a Names, pictures: &'a Pictures) -> Element<'a> {
-        let title = container(look::heading("Subscriptions", 30.0)).center_y(look::HEIGHT);
+        let title = container(look::heading(l10n().subscriptions(), 30.0)).center_y(look::HEIGHT);
         if self.creators.is_empty() {
-            let help = "You don't follow anyone yet. The pages of videos and creators have a \
-                        button to subscribe. Then their new videos appear here.";
-            return column![title, text(help).style(text::secondary)]
+            return column![title, text(l10n().no_subscriptions()).style(text::secondary)]
                 .spacing(16)
                 .padding(padding::vertical(18))
                 .into();
         }
         // Of all of them, not only the ones that are in the list so far.
         let count: u32 = self.creators.iter().map(|creator| creator.new).sum();
-        let mark =
-            look::filled("Mark all as seen", look::MEDIUM).style(look::secondary).on_press_maybe(
+        let mark = look::filled(l10n().mark_all_seen(), look::MEDIUM)
+            .style(look::secondary)
+            .on_press_maybe(
                 (count > 0).then_some(crate::Message::Subscriptions(Message::MarkSeen)),
             );
         let head = row![title.width(Fill), mark].align_y(Center);
 
         let two_columns = width >= TWO_COLUMNS;
         let videos_width = if two_columns { width - CREATORS - 28.0 } else { width };
-        let title = if count == 0 { "Nothing new".into() } else { format!("{count} new") };
+        let title = if count == 0 { l10n().nothing_new() } else { l10n().new_videos(count) };
         let grid = |videos| card::grid(videos, videos_width, names, pictures);
-        let seen = (!self.seen.is_empty()).then(|| look::heading("Seen", 22.0));
+        let seen = (!self.seen.is_empty()).then(|| look::heading(l10n().seen(), 22.0));
         let more = self.next.is_some().then(|| {
             sensor(space().height(1))
                 .key(self.count())
@@ -112,10 +111,7 @@ impl Subscriptions {
         ];
         let videos = videos.spacing(14).width(videos_width);
 
-        let title = match self.creators.len() {
-            1 => "1 creator".into(),
-            creators => format!("{creators} creators"),
-        };
+        let title = l10n().creators(self.creators.len());
         let creators = self.creators.iter().map(|subscription| {
             let creator = &subscription.creator;
             let avatar = creator.item.avatar.as_deref();
@@ -140,7 +136,7 @@ impl Subscriptions {
                 .on_press(crate::Message::Creator(creator.site.clone(), id, name))
                 .into()
         });
-        let help = text("Kept on this computer. The sites don't know about them.");
+        let help = text(l10n().subscriptions_are_local());
         let creators = column![look::heading(title, 22.0), column(creators)]
             .push(help.style(text::secondary))
             .spacing(10);

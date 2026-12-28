@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use curiosa_core::types::{Comment, CommentPage, Error, Features};
-use curiosa_core::{CallError, Comments, Core};
+use curiosa_core::{CallError, Comments, Core, l10n};
 use iced::widget::{column, container, row, text};
 use iced::{Fill, Task, padding, task};
 
@@ -94,28 +94,30 @@ impl Discussion {
         });
         let threads = column(threads).spacing(12);
         let first = self.comments.threads().is_empty();
-        let button = |words| look::filled(words, look::MEDIUM).style(look::secondary);
+        let button = |words: String| look::filled(words, look::MEDIUM).style(look::secondary);
         let more = Message::Watch(crate::watch::Message::MoreComments);
         let footer: Option<Element<'_>> = match (&self.state, self.comments.next()) {
-            (State::Loading(_), _) => Some(text("Loading comments…").style(text::secondary).into()),
+            (State::Loading(_), _) => {
+                Some(text(l10n().loading_comments()).style(text::secondary).into())
+            }
             (State::Failed(error), _) => match **error {
                 CallError::Site(Error::Unsupported | Error::NotFound) => {
-                    Some(text(words::no_comments(site)).style(text::secondary).into())
+                    Some(text(l10n().no_comments(site)).style(text::secondary).into())
                 }
                 _ => {
-                    let retry = button("Try again").on_press(more);
+                    let retry = button(l10n().try_again()).on_press(more);
                     Some(column![text(words::error(site, error)), retry].spacing(10).into())
                 }
             },
             (State::Waiting, Some(Some(_))) => {
-                Some(button("Show more comments").on_press(more).into())
+                Some(button(l10n().more_comments()).on_press(more).into())
             }
             (State::Waiting, None) if first => {
-                Some(text(words::NO_COMMENTS).style(text::secondary).into())
+                Some(text(l10n().no_comments_yet()).style(text::secondary).into())
             }
             (State::Waiting, _) => None,
         };
-        let title = text("Comments").size(20).font(look::BOLD).line_height(1.1);
+        let title = text(l10n().comments()).size(20).font(look::BOLD).line_height(1.1);
         column![title, (!first).then_some(threads), footer].spacing(12).width(Fill).into()
     }
 }

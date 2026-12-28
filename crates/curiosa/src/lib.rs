@@ -32,7 +32,7 @@ use std::time::{Duration, SystemTime};
 use curiosa_core::types::{CommentPage, Creator, HomeSection, Link, Video, VideoPage};
 use curiosa_core::{
     CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, Look, Search, SiteCreator, SiteVideo,
-    What,
+    What, l10n,
 };
 use curiosa_video::{Event, State};
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
@@ -289,8 +289,8 @@ enum Message {
 impl App {
     fn new(core: Core, words: &str) -> (Self, Task<Message>) {
         let failed = core.failed().iter();
-        let failed =
-            failed.map(|(file, error)| format!("{} doesn't work: {error}", file.display()));
+        let failed = failed
+            .map(|(file, error)| l10n().file_fails(file.display().to_string(), error.to_string()));
         let library = core.library();
         if settings::starts_incognito(library) {
             watch::log_problem(library.set_incognito(true));
@@ -612,7 +612,7 @@ impl App {
                 return self.list(What::Creator { site, id, name });
             }
             Message::Found(None) => {
-                self.notices = vec!["This is not an address that Curiosa knows.".into()];
+                self.notices = vec![l10n().address_unknown()];
             }
             Message::Go(place) => return self.go(place),
             Message::Filter(search, site) => {
@@ -1230,7 +1230,7 @@ impl App {
     fn content(&self) -> Element<'_> {
         let has_search = self.pages.last().is_some_and(Page::has_search);
         let search = (has_search || self.searching).then(|| -> Element<'_> {
-            let field = text_input("Search every site, or paste an address", &self.typed)
+            let field = text_input(&l10n().search_hint(), &self.typed)
                 .id(SEARCH)
                 .on_input(Message::Typed)
                 .on_submit(Message::Submit)
@@ -1294,15 +1294,11 @@ impl App {
 
 /// Says what incognito means, in a colour that nobody can miss.
 fn incognito_banner<'a>() -> Element<'a> {
-    let words = column![
-        text("You're incognito.").font(look::BOLD),
-        text(
-            "Curiosa won't remember searches, videos or positions. The sites and your provider \
-             still see your connection."
-        ),
-    ];
-    let leave =
-        look::filled("Leave", look::BOLD).style(look::chosen).on_press(Message::ToggleIncognito);
+    let words =
+        column![text(l10n().incognito()).font(look::BOLD), text(l10n().incognito_details()),];
+    let leave = look::filled(l10n().incognito_leave(), look::BOLD)
+        .style(look::chosen)
+        .on_press(Message::ToggleIncognito);
     container(row![words.width(Fill), leave].spacing(20).align_y(Center))
         .padding([12, 18])
         .style(|theme: &Theme| {

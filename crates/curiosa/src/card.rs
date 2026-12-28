@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use curiosa_core::{Progress, SiteVideo};
+use curiosa_core::{Progress, SiteVideo, l10n};
 use iced::widget::{button, column, container, image, mouse_area, row, sensor, space, stack, text};
 use iced::{Center, ContentFit, Fill, Theme, padding};
 
@@ -158,7 +158,7 @@ pub fn unfinished<'a>(
     let creator = item.creator.as_ref().map_or("", |creator| &creator.name);
     let length = item.duration.map(|seconds| Duration::from_secs(u64::from(seconds)));
     let left = length.map(|length| {
-        text(format!("{} left", words::length(length.saturating_sub(progress.position))))
+        text(l10n().time_left(words::length(length.saturating_sub(progress.position))))
     });
     let bar = length.map(|length| {
         look::progress(progress.position.as_secs_f32() / length.as_secs_f32().max(1.0))
@@ -187,8 +187,8 @@ pub fn line<'a>(
     let item = &card.item;
     let site = names.get(&card.site).unwrap_or(&card.site);
     let creator = item.creator.as_ref().map(|creator| creator.name.as_str());
-    let gone = gone.then_some("no longer on the site");
-    let facts = creator.into_iter().chain([site.as_str()]).chain(gone);
+    let gone = gone.then(|| l10n().gone_from_site());
+    let facts = creator.into_iter().chain([site.as_str()]).chain(gone.as_deref());
     let facts = text(facts.collect::<Vec<_>>().join(", ")).style(text::secondary);
     let title = text(&item.title).size(TITLE).font(look::BOLD).line_height(LINE);
     let title = container(title.wrapping(text::Wrapping::None)).clip(true);

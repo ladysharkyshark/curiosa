@@ -25,6 +25,7 @@ work on them.
 | Linux UI | Iced (Wayland first) |
 | Video on Linux | GStreamer, zero-copy, in its own crate |
 | Look | The same on Linux and Android: Alegreya Sans and Material Symbols Sharp, colours in `look.rs`, square corners |
+| Text of the apps | Fluent files in the core, made into Rust functions by `fluent-typed`. American English only, for now. See [docs/text.md](docs/text.md) |
 | Android | Kotlin, Compose and Media3 over the Rust core, made like Obelus. See [docs/android.md](docs/android.md) |
 | Plugins | WebAssembly components with a WIT interface, run by wasmtime |
 | HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |

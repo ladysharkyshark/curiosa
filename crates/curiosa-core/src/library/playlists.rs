@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::{
     Cursor, Library, LibraryError, Page, Result, find_video, put_video, read_video, video_columns,
 };
-use crate::SiteVideo;
+use crate::{SiteVideo, l10n};
 
 /// Which playlist.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -54,9 +54,12 @@ impl Library {
         );
         let mut query = state.db.prepare_cached(&sql)?;
         let rows = query.query_map([], |row| {
+            let id = PlaylistId(row.get(0)?);
+            // The library has its name in English.
+            let own_name = id == PlaylistId::WATCH_LATER;
             Ok(Playlist {
-                id: PlaylistId(row.get(0)?),
-                name: row.get(1)?,
+                id,
+                name: if own_name { l10n().watch_later() } else { row.get(1)? },
                 videos: row.get(2)?,
                 length: Duration::from_secs(row.get::<_, i64>(3)?.try_into().unwrap_or(0)),
                 first: None,

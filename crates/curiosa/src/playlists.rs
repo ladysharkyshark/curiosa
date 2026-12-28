@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use curiosa_core::{Cursor, HidingList, Library, Playlist, PlaylistId, PlaylistVideo, SiteVideo};
+use curiosa_core::{
+    Cursor, HidingList, Library, Playlist, PlaylistId, PlaylistVideo, SiteVideo, l10n,
+};
 use iced::widget::{button, column, container, mouse_area, row, sensor, space, text, text_input};
 use iced::{Center, Fill, Theme, mouse, padding};
 
@@ -204,23 +206,24 @@ impl Playlists {
         pictures: &'a Pictures,
     ) -> Element<'a> {
         let message = crate::Message::Playlists;
-        let new = look::filled("New playlist", look::BOLD)
+        let new = look::filled(l10n().new_playlist(), look::BOLD)
             .style(look::primary)
             .on_press_maybe(keeps.then_some(message(Message::Name(Naming::New))));
-        let head = row![container(look::heading("Playlists", 30.0)).width(Fill), new];
+        let head = row![container(look::heading(l10n().playlists(), 30.0)).width(Fill), new];
         let naming = self.naming.as_ref().map(|(naming, name)| {
-            let field = text_input("Name of the playlist", name)
+            let field = text_input(&l10n().playlist_name(), name)
                 .id(NAME)
                 .on_input(move |name| message(Message::Typed(name)))
                 .on_submit(message(Message::Save))
                 .size(17)
                 .padding([0, 14])
                 .style(look::field);
-            let save = if *naming == Naming::New { "Create" } else { "Rename" };
+            let new = *naming == Naming::New;
+            let save = if new { l10n().create() } else { l10n().rename() };
             let save = look::filled(save, look::BOLD)
                 .style(look::primary)
                 .on_press_maybe((!name.trim().is_empty()).then_some(message(Message::Save)));
-            let cancel = look::words_button("Cancel").on_press(message(Message::Cancel));
+            let cancel = look::words_button(l10n().cancel()).on_press(message(Message::Cancel));
             let content = row![field, cancel, save].spacing(16).align_y(Center);
             container(content).style(look::panel)
         });
@@ -234,10 +237,7 @@ impl Playlists {
                 54.0,
                 pictures,
             );
-            let mut facts = match playlist.videos {
-                1 => "1 video".into(),
-                videos => format!("{videos} videos"),
-            };
+            let mut facts = l10n().playlist_videos(playlist.videos);
             if !playlist.length.is_zero() {
                 facts = format!("{facts}, {}", words::length(playlist.length));
             }
@@ -262,8 +262,8 @@ impl Playlists {
         // They are on the sites.
         let favourites = favourites.then(|| {
             let about = column![
-                text("Favourites").size(17).font(look::BOLD),
-                text("From your accounts on the sites"),
+                text(l10n().favorites()).size(17).font(look::BOLD),
+                text(l10n().favorites_from()),
             ];
             let about = container(about).height(54).align_y(Center);
             button(about)
@@ -297,7 +297,7 @@ impl Playlists {
         let play = button(
             row![
                 look::icon(Icon::Play, 18.0, |theme| theme.extended_palette().primary.base.text),
-                text("Play all").font(look::BOLD),
+                text(l10n().play_all()).font(look::BOLD),
             ]
             .spacing(8)
             .align_y(Center)
@@ -308,20 +308,22 @@ impl Playlists {
             .padding([0, 16])
             .style(look::primary)
             .on_press_maybe(any.then_some(crate::Message::PlayAll { shuffled: false }));
-        let shuffle = look::words_button("Shuffle")
+        let shuffle = look::words_button(l10n().shuffle())
             .on_press_maybe(any.then_some(crate::Message::PlayAll { shuffled: true }));
-        let download = look::words_button("Download all")
+        let download = look::words_button(l10n().download_all())
             .on_press_maybe((any && keeps).then_some(crate::Message::DownloadAll));
         // "Watch later" always stays.
         let own = self.chosen != PlaylistId::WATCH_LATER;
-        let rename = own
-            .then(|| look::words_button("Rename").on_press(message(Message::Name(Naming::Rename))));
-        let delete = own.then(|| look::words_button("Delete…").on_press(message(Message::Ask)));
+        let rename = own.then(|| {
+            look::words_button(l10n().rename()).on_press(message(Message::Name(Naming::Rename)))
+        });
+        let delete =
+            own.then(|| look::words_button(l10n().delete_ask()).on_press(message(Message::Ask)));
         let actions = row![play, shuffle, download, space::horizontal(), rename, delete];
         let asking = self.asking.then(|| {
             look::question(
-                "Delete this playlist? You can't undo that.",
-                "Delete playlist",
+                &l10n().delete_playlist_question(),
+                l10n().delete_playlist(),
                 message(Message::Delete),
                 message(Message::Cancel),
             )
@@ -338,7 +340,7 @@ impl Playlists {
                 .duration
                 .map(|seconds| text(words::time(Duration::from_secs(u64::from(seconds)))));
             let remove = Message::Remove(card.site.clone(), item.id.clone());
-            let remove = look::words_button("Remove").on_press(message(remove));
+            let remove = look::words_button(l10n().remove()).on_press(message(remove));
             let video = card::line(card, *gone, None, names, pictures);
             let content = row![handle, video, time, remove].spacing(16).align_y(Center).width(Fill);
             let dragged = self.dragged.is_some_and(|(_, now)| now == place);
@@ -354,10 +356,10 @@ impl Playlists {
                 .on_show(move |_| message(Message::More))
         });
         let help = match self.rows.len() {
-            0 if self.hidden > 0 => "",
-            0 => "This playlist is empty. The page of every video has a button to add it.",
-            1 => "",
-            _ => "Drag a video by its dots to move it.",
+            0 if self.hidden > 0 => String::new(),
+            0 => l10n().playlist_empty(),
+            1 => String::new(),
+            _ => l10n().playlist_drag(),
         };
         column![actions.spacing(14).align_y(Center), asking]
             .push(look::hidden_ai(self.hidden))

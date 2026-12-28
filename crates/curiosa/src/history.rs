@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use curiosa_core::types::Timestamp;
-use curiosa_core::{Cursor, HidingList, Library, Progress, SiteVideo, Watched};
+use curiosa_core::{Cursor, HidingList, Library, Progress, SiteVideo, Watched, l10n};
 use iced::widget::{column, container, row, sensor, space, text, text_input};
 use iced::{Center, Fill, padding};
 
@@ -100,32 +100,28 @@ impl History {
     }
 
     pub fn view<'a>(&'a self, names: &'a Names, pictures: &'a Pictures) -> Element<'a> {
-        let button = |words, message| {
+        let button = |words: String, message| {
             look::filled(words, look::MEDIUM)
                 .style(look::secondary)
                 .on_press(crate::Message::History(message))
         };
-        let pause = if self.paused { "Continue history" } else { "Pause history" };
+        let pause = if self.paused { l10n().continue_history() } else { l10n().pause_history() };
         let head = row![
-            container(look::heading("History", 30.0)).width(Fill),
+            container(look::heading(l10n().history(), 30.0)).width(Fill),
             button(pause, Message::Pause(!self.paused)),
-            button("Delete…", Message::Ask(true)),
+            button(l10n().delete_ask(), Message::Ask(true)),
         ];
         let head = head.spacing(16).align_y(Center);
         let asking = self.asking.then(|| {
-            let words = "Delete the whole history? You can't undo that. Subscriptions and \
-                         playlists stay.";
             look::question(
-                words,
-                "Delete history",
+                &l10n().delete_history_question(),
+                l10n().delete_history(),
                 crate::Message::History(Message::DeleteAll),
                 crate::Message::History(Message::Ask(false)),
             )
         });
-        let paused = self.paused.then(|| {
-            look::notice("The history is paused. What you watch now is not added to it.", None)
-        });
-        let field = text_input("Search your history", &self.words)
+        let paused = self.paused.then(|| look::notice(&l10n().history_paused(), None));
+        let field = text_input(&l10n().search_history(), &self.words)
             .on_input(|words| crate::Message::History(Message::Words(words)))
             .size(17)
             .padding(0)
@@ -149,9 +145,9 @@ impl History {
         let hidden = look::hidden_ai(self.hidden);
         let empty = (self.rows.is_empty() && hidden.is_none()).then(|| {
             let words = if self.words.is_empty() {
-                "Videos that you watch appear here."
+                l10n().history_empty()
             } else {
-                "Nothing in your history has these words."
+                l10n().history_nothing_found()
             };
             container(text(words).style(text::secondary)).padding(padding::top(18))
         });
@@ -172,7 +168,7 @@ impl Row {
         let bar = container(look::progress(part)).max_width(300).padding(padding::top(6));
         let video = card::line(&self.card, self.gone, Some(bar.into()), names, pictures);
         let remove = Message::Remove(self.card.site.clone(), item.id.clone());
-        let remove = look::words_button("Remove").on_press(crate::Message::History(remove));
+        let remove = look::words_button(l10n().remove()).on_press(crate::Message::History(remove));
         row![video, text(state), remove].spacing(16).align_y(Center).into()
     }
 }

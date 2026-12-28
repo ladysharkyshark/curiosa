@@ -15,6 +15,7 @@ workspace = true
 base64 = "0.23"
 broadcast-core = { version = "0.1.2", default-features = false }
 bytes = "1.12.2"
+fluent-typed = "0.10.1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 isobmff = { version = "0.2.3", default-features = false }
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-concatenated"] }
@@ -35,6 +36,10 @@ wreq-util = "0.2.1"
 # Reads the cookies of browsers. Android doesn't let apps do that.
 [target.'cfg(target_os = "linux")'.dependencies]
 cookie-scoop = "0.3.0"
+
+# Makes Rust functions of the texts in `i18n`.
+[build-dependencies]
+fluent-typed = { version = "0.10.1", features = ["build"] }
 
 [dev-dependencies]
 env_logger = { version = "0.11", default-features = false }

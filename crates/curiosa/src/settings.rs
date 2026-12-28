@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use curiosa_core::{Core, Library, LibraryError, PlaylistId};
+use curiosa_core::{Core, Library, LibraryError, PlaylistId, l10n};
 use iced::widget::{
     button, column, container, operation, pick_list, row, scrollable, space, text, text_input,
 };
@@ -22,27 +22,30 @@ const PASSWORD: &str = "new password";
 /// The key of this app's own setting in the library.
 const START_INCOGNITO: &str = "start_incognito";
 
-const KEYS: [(&str, &str); 19] = [
-    ("Space", "Play or pause"),
-    ("← →", "Back or forward 10 seconds"),
-    ("↑ ↓", "Volume"),
-    ("M", "Mute"),
-    ("F", "Fullscreen"),
-    ("< >", "Slower or faster"),
-    ("C", "Subtitles"),
-    ("Q", "Quality"),
-    ("N", "Next video of a playlist"),
-    ("/", "Search"),
-    ("R", "Load a list again"),
-    ("S", "Subscribe"),
-    ("P", "Add to a playlist"),
-    ("D", "Download"),
-    ("I", "Go or leave incognito"),
-    ("L", "Lock"),
-    ("Tab", "Go to the next button in the settings"),
-    ("Esc", "Back"),
-    ("?", "Show these keys"),
-];
+/// Each key, and what it does.
+fn keys() -> [(String, String); 19] {
+    [
+        (l10n().key_space(), l10n().key_does_play()),
+        ("← →".into(), l10n().key_does_skip()),
+        ("↑ ↓".into(), l10n().key_does_volume()),
+        ("M".into(), l10n().key_does_mute()),
+        ("F".into(), l10n().key_does_fullscreen()),
+        ("< >".into(), l10n().key_does_speed()),
+        ("C".into(), l10n().subtitles()),
+        ("Q".into(), l10n().quality()),
+        ("N".into(), l10n().key_does_next()),
+        ("/".into(), l10n().search()),
+        ("R".into(), l10n().key_does_load()),
+        ("S".into(), l10n().subscribe()),
+        ("P".into(), l10n().key_does_playlist()),
+        ("D".into(), l10n().download()),
+        ("I".into(), l10n().key_does_incognito()),
+        ("L".into(), l10n().key_does_lock()),
+        (l10n().key_tab(), l10n().key_does_tab()),
+        (l10n().key_escape(), l10n().back()),
+        ("?".into(), l10n().key_does_help()),
+    ]
+}
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -202,8 +205,8 @@ impl Settings {
             Message::DeleteAll => {
                 self.asking = false;
                 self.told = Some(match delete_all(library) {
-                    Ok(()) => Ok("Deleted. Curiosa remembers nothing now.".into()),
-                    Err(error) => Err(format!("Not everything is deleted. {error}")),
+                    Ok(()) => Ok(l10n().deleted_everything()),
+                    Err(error) => Err(l10n().deleted_not_everything(error.to_string())),
                 });
             }
         }
@@ -219,9 +222,9 @@ impl Settings {
         plugins: &'a Plugins,
     ) -> Element<'a> {
         let tabs = [
-            (Tab::Sites, "Sites"),
-            (Tab::Privacy, "Privacy and backup"),
-            (Tab::Keys, "Playback and keys"),
+            (Tab::Sites, l10n().sites()),
+            (Tab::Privacy, l10n().privacy_tab()),
+            (Tab::Keys, l10n().keys_tab()),
         ];
         let tabs = tabs.map(|(tab, words)| {
             let chosen = tab == self.tab;
@@ -247,16 +250,14 @@ impl Settings {
         });
         let incognito = core.library().incognito().then(|| {
             let words = if self.site.is_some() {
-                "You're incognito. Changes of these settings last until you leave, and Curiosa uses \
-                 no account."
+                l10n().incognito_site()
             } else if self.tab == Tab::Sites {
                 // Plugins say nothing about what someone watches.
-                "You're incognito. Turning sites on or off only lasts until you leave. Other \
-                     changes here stay."
+                l10n().incognito_sites()
             } else {
-                "You're incognito. Changes here last until you leave."
+                l10n().incognito_changes()
             };
-            look::notice(words, None)
+            look::notice(&words, None)
         });
         let content = match self.tab {
             Tab::Sites => match &self.site {
@@ -266,10 +267,15 @@ impl Settings {
             Tab::Privacy => self.privacy(width, core.library()),
             Tab::Keys => playback(width, core),
         };
-        column![look::heading("Settings", 30.0), row(tabs).spacing(28).wrap(), incognito, content]
-            .spacing(14)
-            .padding(padding::vertical(26))
-            .into()
+        column![
+            look::heading(l10n().settings(), 30.0),
+            row(tabs).spacing(28).wrap(),
+            incognito,
+            content
+        ]
+        .spacing(14)
+        .padding(padding::vertical(26))
+        .into()
     }
 
     fn privacy<'a>(&'a self, width: f32, library: &Library) -> Element<'a> {
@@ -277,30 +283,29 @@ impl Settings {
         let start = settings.other.contains_key(START_INCOGNITO);
         let locked = lock::is_set(library);
         let privacy = column![
-            look::heading("Privacy", 22.0),
+            look::heading(l10n().privacy(), 22.0),
             setting(
-                "Lock Curiosa",
-                "Asks for a password at the start. It keeps others out of the app, but encrypts \
-                 nothing",
+                l10n().setting_lock(),
+                l10n().setting_lock_details(),
                 // What is set incognito would be gone afterwards, and with it the password.
                 switch(locked, !library.incognito(), |_| message(Message::EditLock(true))),
             ),
             self.password.as_ref().map(|password| password.view(locked)),
             locked.then(|| {
                 setting(
-                    "Lock again when I'm away",
-                    "After 5 minutes in other windows, unless a video plays",
+                    l10n().setting_lock_away(),
+                    l10n().setting_lock_away_details(),
                     switch(lock::locks_away(library), true, |on| message(Message::LockAway(on))),
                 )
             }),
             setting(
-                "Remember what I watch",
-                "For the history, and to carry on where you stopped",
+                l10n().setting_remember(),
+                l10n().setting_remember_details(),
                 switch(!settings.history_paused, true, |on| message(Message::Remember(on))),
             ),
             setting(
-                "Start incognito",
-                "Every time Curiosa opens",
+                l10n().setting_start_incognito(),
+                l10n().setting_start_incognito_details(),
                 switch(start, true, |on| message(Message::StartIncognito(on))),
             ),
         ];
@@ -309,41 +314,38 @@ impl Settings {
             Ok(words) => text(words),
             Err(words) => text(words).style(text::warning),
         });
-        let button = |words, press| {
+        let button = |words: String, press| {
             look::filled(words, look::MEDIUM).style(look::secondary).on_press(message(press))
         };
         let asking = self.asking.then(|| {
             look::question(
-                "Delete everything that Curiosa remembers? You can't undo that. An export brings \
-                 it back.",
-                "Delete everything",
+                &l10n().delete_everything_question(),
+                l10n().delete_everything(),
                 message(Message::DeleteAll),
                 message(Message::Ask(false)),
             )
         });
         let backup = column![
-            look::heading("Backup", 22.0),
+            look::heading(l10n().backup(), 22.0),
             setting(
-                "Export",
-                "Subscriptions, playlists, history and AI marks in one file, which everyone can read who \
-                 gets it",
-                button("Export", Message::Export),
+                l10n().export(),
+                l10n().export_details(),
+                button(l10n().export(), Message::Export),
             ),
             setting(
-                "Import",
-                "Adds to what is here. Nothing is replaced",
-                button("Import", Message::Import),
+                l10n().import(),
+                l10n().import_details(),
+                button(l10n().import(), Message::Import),
             ),
             told,
-            container(look::heading("Delete", 22.0)).padding(padding::top(14)),
+            container(look::heading(l10n().delete(), 22.0)).padding(padding::top(14)),
             setting(
-                "Everything Curiosa remembers",
-                "History, playlists, subscriptions, and what you marked as AI",
-                button("Delete…", Message::Ask(true)),
+                l10n().setting_delete(),
+                l10n().setting_delete_details(),
+                button(l10n().delete_ask(), Message::Ask(true)),
             ),
             asking,
-            text("Curiosa has no servers, and sends no statistics to anyone.")
-                .style(text::secondary),
+            text(l10n().no_statistics()).style(text::secondary),
         ];
         columns(width, privacy.into(), backup.into())
     }
@@ -357,7 +359,7 @@ impl Password {
             return Task::none();
         }
         if set && self.typed != self.again {
-            self.problem = Some("The two passwords are different.".into());
+            self.problem = Some(l10n().password_different());
             return Task::none();
         }
         self.saving = true;
@@ -367,16 +369,16 @@ impl Password {
                 return lock::set(&library, &password);
             }
             if !lock::is_right(&library, &password) {
-                return Err("That isn't the password.".into());
+                return Err(l10n().password_wrong());
             }
-            lock::remove(&library).map_err(|error| error.to_string())
+            lock::remove(&library).map_err(|error| l10n().lock_not_changed(error.to_string()))
         };
         Task::perform(blocking(work), |result| message(Message::LockChanged(result)))
     }
 
     fn view(&self, locked: bool) -> Element<'_> {
-        let field = |label, words, id: &'static str, typed: fn(String) -> Message| {
-            let field = text_input(label, words)
+        let field = |label: String, words, id: &'static str, typed: fn(String) -> Message| {
+            let field = text_input(&label, words)
                 .id(id)
                 .secure(true)
                 .on_input(move |words| message(typed(words)))
@@ -387,21 +389,22 @@ impl Password {
             container(field)
                 .style(|theme: &Theme| container::background(theme.palette().background))
         };
-        let label = if locked { "Your password" } else { "New password" };
+        let label = if locked { l10n().password_yours() } else { l10n().password_new() };
         let first = field(label, &self.typed, PASSWORD, Message::Password);
         let again = (!locked)
-            .then(|| field("The same again", &self.again, "again", Message::PasswordAgain));
+            .then(|| field(l10n().password_again(), &self.again, "again", Message::PasswordAgain));
         let help = match &self.problem {
             Some(problem) => text(problem).style(text::warning),
-            None if locked => text("Then Curiosa opens without a password."),
-            None => text("Nobody can recover it if you forget it."),
+            None if locked => text(l10n().lock_off_help()),
+            None => text(l10n().password_help()),
         };
-        let save = if locked { "Turn off the lock" } else { "Set password" };
+        let save = if locked { l10n().lock_off() } else { l10n().password_set() };
         let ready = !self.saving && !self.typed.is_empty();
         let save = look::filled(save, look::BOLD)
             .style(look::primary)
             .on_press_maybe(ready.then_some(message(Message::SavePassword)));
-        let cancel = look::words_button("Cancel").on_press(message(Message::EditLock(false)));
+        let cancel =
+            look::words_button(l10n().cancel()).on_press(message(Message::EditLock(false)));
         let buttons = row![help.width(Fill), cancel, save].spacing(16).align_y(Center);
         let content = column![first, again, buttons].spacing(8);
         container(content.padding(12)).style(look::panel).into()
@@ -439,8 +442,8 @@ pub struct Limit(Option<u32>);
 impl fmt::Display for Limit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0 {
-            Some(height) => write!(f, "{height}p"),
-            None => f.write_str("Automatic"),
+            Some(height) => f.write_str(&l10n().height(height)),
+            None => f.write_str(&l10n().automatic()),
         }
     }
 }
@@ -460,40 +463,40 @@ fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
     });
     let at_once =
         at_once.font(look::BOLD).padding([10, 14]).style(look::choices).menu_style(look::menu);
-    let folder = look::filled("Change", look::MEDIUM)
+    let folder = look::filled(l10n().change(), look::MEDIUM)
         .style(look::secondary)
         .on_press(message(Message::AskFolder));
     let playback = column![
-        look::heading("Playback", 22.0),
+        look::heading(l10n().playback(), 22.0),
         setting(
-            "Quality",
-            "Automatic follows your connection where the site can do that",
+            l10n().setting_quality(),
+            l10n().setting_quality_details(),
             limit(settings.max_height, Message::MaxHeight),
         ),
         setting(
-            "Previews",
-            "Play a bit of a video without sound while the mouse is over it",
+            l10n().setting_previews(),
+            l10n().setting_previews_details(),
             switch(preview::is_on(core.library()), true, |on| message(Message::Previews(on))),
         ),
         setting(
-            "Hide AI videos",
-            "In every list, if the site says so or you marked them. Nothing is deleted",
+            l10n().setting_hide_ai(),
+            l10n().setting_hide_ai_details(),
             switch(settings.hide_ai, true, |on| message(Message::HideAi(on))),
         ),
-        container(look::heading("Downloads", 22.0)).padding(padding::top(14)),
-        setting("Folder", downloads::folder(core).display().to_string(), folder),
+        container(look::heading(l10n().downloads(), 22.0)).padding(padding::top(14)),
+        setting(l10n().setting_folder(), downloads::folder(core).display().to_string(), folder),
         setting(
-            "Quality",
-            "Automatic takes the best that there is",
+            l10n().setting_download_quality(),
+            l10n().setting_download_quality_details(),
             limit(settings.download_height, Message::DownloadHeight),
         ),
-        setting("At the same time", "Downloads that run together", at_once),
+        setting(l10n().setting_at_once(), l10n().setting_at_once_details(), at_once),
     ];
-    let keys = KEYS.iter().map(|(key, what)| {
-        let key = container(text(*key).font(look::BOLD)).center_x(70).center_y(30);
-        row![key.style(look::panel), text(*what)].spacing(16).align_y(Center).into()
+    let keys = keys().into_iter().map(|(key, what)| {
+        let key = container(text(key).font(look::BOLD)).center_x(70).center_y(30);
+        row![key.style(look::panel), text(what)].spacing(16).align_y(Center).into()
     });
-    let keys = column![look::heading("Keys", 22.0), column(keys).spacing(8)].spacing(12);
+    let keys = column![look::heading(l10n().keys(), 22.0), column(keys).spacing(8)].spacing(12);
     columns(width, playback.into(), keys.into())
 }
 
@@ -571,10 +574,10 @@ async fn export(library: Library) -> Option<Told<String>> {
     let dialog = AsyncFileDialog::new().set_file_name(format!("curiosa-{day}.json"));
     let file = dialog.save_file().await?;
     let work = move || -> Told<String> {
-        let export = library.export().map_err(|error| format!("The export failed. {error}"))?;
+        let export = library.export().map_err(|error| l10n().export_failed(error.to_string()))?;
         write_private(file.path(), &export)
-            .map_err(|error| format!("The file can't be written. {error}"))?;
-        Ok("Exported.".into())
+            .map_err(|error| l10n().export_not_written(error.to_string()))?;
+        Ok(l10n().export_done())
     };
     Some(blocking(work).await)
 }
@@ -593,19 +596,15 @@ async fn import(library: Library) -> Option<Told<String>> {
     let file = AsyncFileDialog::new().add_filter("JSON", &["json"]).pick_file().await?;
     let work = move || -> Told<String> {
         let export = std::fs::read_to_string(file.path())
-            .map_err(|error| format!("The file can't be read. {error}"))?;
+            .map_err(|error| l10n().import_not_read(error.to_string()))?;
         let added =
-            library.import(&export).map_err(|error| format!("The import failed. {error}"))?;
-        Ok(format!(
-            "Imported: {} videos in the history, {} subscriptions and {} videos in playlists were \
-             new.",
-            added.history, added.subscriptions, added.playlist_videos
-        ))
+            library.import(&export).map_err(|error| l10n().import_failed(error.to_string()))?;
+        Ok(l10n().imported(added.history, added.subscriptions, added.playlist_videos))
     };
     Some(blocking(work).await)
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Told<T> + Send + 'static) -> Told<T> {
     let result = tokio::task::spawn_blocking(work).await;
-    result.unwrap_or_else(|_| Err("That failed because of a mistake in Curiosa.".into()))
+    result.unwrap_or_else(|_| Err(l10n().mistake_in_curiosa()))
 }

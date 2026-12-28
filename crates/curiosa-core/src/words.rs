@@ -1,4 +1,4 @@
-//! Turns data into words for people, so that all apps say the same. In English.
+//! Turns data into words for people, so that all apps say the same. The texts are from [`l10n`].
 
 use std::time::Duration;
 
@@ -10,31 +10,48 @@ use crate::types::{self, Comment, Timestamp, VideoItem};
 use crate::{
     AddressError, Blocked, CallError, Copied, Core, Criterion, Download, DownloadState, Feed,
     FeedState, IndexError, LoadError, Look, PluginError, Progress, RepoError, SettingError, What,
+    l10n,
 };
 
 /// Says that a site has no recommendations without a login.
 pub fn recommends_with_login(site: &str) -> String {
-    format!("{site} only recommends videos to someone who is logged in.")
+    l10n().recommends_with_login(site)
 }
-
-/// The same if all sites are like that.
-pub const NO_RECOMMENDATIONS: &str = "No recommendations yet. Sites recommend videos to people who \
-     are logged in. Once you log in to one, its recommendations appear here.";
 
 /// Says that a list hides videos that were made with AI, or nothing if it hides none.
 pub fn hidden_ai(count: usize) -> Option<String> {
-    match count {
-        0 => None,
-        1 => Some("1 AI video is hidden.".into()),
-        count => Some(format!("{count} AI videos are hidden.")),
-    }
+    (count > 0).then(|| l10n().hidden_ai(count))
 }
 
-/// Instead of the videos of a creator who is hidden.
-pub const HIDDEN_AI_CREATOR: &str = "Their videos are hidden. This uploader is marked as AI.";
+/// `a, b, and c`.
+pub fn and(names: &[impl AsRef<str>]) -> String {
+    join(
+        names,
+        |first, last| l10n().and_two(first, last),
+        |start, last| l10n().and_more(start, last),
+    )
+}
 
-/// Instead of a video that someone opened, for example with its address.
-pub const HIDDEN_AI_VIDEO: &str = "This video was made with AI. Your settings hide such videos.";
+/// `a, b, or c`.
+pub fn or(names: &[impl AsRef<str>]) -> String {
+    join(names, |first, last| l10n().or_two(first, last), |start, last| l10n().or_more(start, last))
+}
+
+fn join(
+    names: &[impl AsRef<str>],
+    two: impl Fn(&str, &str) -> String,
+    more: impl Fn(&str, &str) -> String,
+) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.as_ref().into(),
+        [first, last] => two(first.as_ref(), last.as_ref()),
+        [start @ .., last] => {
+            let start: Vec<_> = start.iter().map(AsRef::as_ref).collect();
+            more(&start.join(", "), last.as_ref())
+        }
+    }
+}
 
 /// What is at the end of a list, such as what it still loads or why it is empty. Can be nothing.
 pub fn feed_end(core: &Core, feed: &Feed) -> String {
@@ -42,26 +59,25 @@ pub fn feed_end(core: &Core, feed: &Feed) -> String {
     if feed.hides_creator() {
         String::new()
     } else if core.sites().is_empty() {
-        "There are no plugins, so there are no sites to show.".into()
+        l10n().no_sites()
     } else if feed.sites().next().is_none() {
         let off = core.library().settings().sites_off;
         let all_off = core.sites().iter().all(|site| off.contains(&site.info().id));
         match feed.what() {
-            What::Favourites => "Log in to a site in the settings to see your favourites.",
-            What::Home(_) if !all_off => "None of your sites has this list.",
-            _ => "All sites are turned off in the settings.",
+            What::Favourites => l10n().log_in_for_favorites(),
+            What::Home(_) if !all_off => l10n().no_site_has_this(),
+            _ => l10n().all_sites_off(),
         }
-        .into()
     } else if any(|state| matches!(state, FeedState::Loading)) {
         let loading = feed.sites().filter(|(_, state)| matches!(state, FeedState::Loading));
         let names: Vec<_> = loading.map(|(site, _)| core.site_name(site)).collect();
-        format!("Loading {}…", names.join(" and "))
+        l10n().loading_sites(and(&names))
     } else if feed.waits() {
-        "Loading…".into()
+        l10n().loading()
     } else if !feed.videos().is_empty() {
-        "That's everything.".into()
+        l10n().that_is_everything()
     } else if feed.hidden() == 0 && any(|state| matches!(state, FeedState::End)) {
-        "Nothing found.".into()
+        l10n().nothing_found()
     } else {
         String::new()
     }
@@ -71,41 +87,25 @@ pub fn feed_end(core: &Core, feed: &Feed) -> String {
 /// [`Search::missing`](crate::Search::missing).
 pub fn missing(site: &str, criteria: &[Criterion]) -> Option<String> {
     let what = criteria.iter().map(|criterion| match criterion {
-        Criterion::Sort => "sort like this",
-        Criterion::Duration => "filter by length",
-        Criterion::Uploaded => "filter by upload date",
-        Criterion::Height => "filter by quality",
+        Criterion::Sort => l10n().filter_missing_sort(),
+        Criterion::Duration => l10n().filter_missing_length(),
+        Criterion::Uploaded => l10n().filter_missing_uploaded(),
+        Criterion::Height => l10n().filter_missing_quality(),
     });
-    let what = what.collect::<Vec<_>>().join(" or ");
-    (!criteria.is_empty()).then(|| format!("{site} can't {what}."))
-}
-
-/// Instead of the comments, if there are none.
-pub const NO_COMMENTS: &str = "Nobody wrote anything yet.";
-
-/// The same if the site doesn't have any there.
-pub fn no_comments(site: &str) -> String {
-    format!("{site} has no comments on this.")
+    let what: Vec<_> = what.collect();
+    (!what.is_empty()).then(|| l10n().filter_missing(site, or(&what)))
 }
 
 /// When someone wrote a comment, and how many like it. Can be nothing.
 pub fn comment(comment: &Comment, now: Timestamp) -> String {
     let posted = comment.posted.map(|posted| ago(posted, now));
-    let likes = comment.likes.filter(|likes| *likes != 0).map(|likes| match likes {
-        1 => "1 like".into(),
-        likes => format!("{likes} likes"),
-    });
+    let likes = comment.likes.filter(|likes| *likes != 0).map(|likes| l10n().likes(likes));
     posted.into_iter().chain(likes).collect::<Vec<_>>().join(", ")
 }
 
 /// For the button that shows the replies to a comment, or hides them if they are `open`.
 pub fn replies(open: bool, count: usize) -> String {
-    match (open, count) {
-        (false, 1) => "Show 1 reply".into(),
-        (false, count) => format!("Show {count} replies"),
-        (true, 1) => "Hide the reply".into(),
-        (true, _) => "Hide the replies".into(),
-    }
+    if open { l10n().hide_replies(count) } else { l10n().show_replies(count) }
 }
 
 /// How far someone watched a video, from 0 to 1 and in words.
@@ -113,16 +113,16 @@ pub fn watched(item: &VideoItem, progress: &Progress) -> (f32, String) {
     let length = item.duration.map(|seconds| Duration::from_secs(u64::from(seconds)));
     let position = progress.position;
     match length {
-        _ if progress.finished => (1.0, "Watched".into()),
+        _ if progress.finished => (1.0, l10n().watched()),
         Some(length) => (
             (position.as_secs_f32() / length.as_secs_f32().max(1.0)).min(1.0),
-            format!("{} of {}", time(position), time(length)),
+            l10n().position_of(time(position), time(length)),
         ),
         None => (0.0, time(position)),
     }
 }
 
-/// The day of a time where someone is, such as `Yesterday` or `19 December`.
+/// The day of a time where someone is, such as `Yesterday` or `December 19`.
 pub fn day(at: Timestamp) -> String {
     let at = i64::try_from(at).ok().and_then(|at| jiff::Timestamp::from_second(at).ok());
     let at = at.unwrap_or_default().to_zoned_datetime(TimeZone::system()).date();
@@ -131,12 +131,13 @@ pub fn day(at: Timestamp) -> String {
 
 fn day_from(day: Date, today: Date) -> String {
     let age = day.until(today).map_or(0, |span| span.get_days());
+    let month = || l10n().month(day.month());
     match age {
-        ..=0 => "Today".into(),
-        1 => "Yesterday".into(),
-        2..=6 => day.strftime("%A").to_string(),
-        _ if day.year() == today.year() => day.strftime("%-d %B").to_string(),
-        _ => day.strftime("%-d %B %Y").to_string(),
+        ..=0 => l10n().today(),
+        1 => l10n().yesterday(),
+        2..=6 => l10n().weekday(day.weekday().to_monday_one_offset()),
+        _ if day.year() == today.year() => l10n().date(month(), day.day()),
+        _ => l10n().date_with_year(month(), day.day(), day.year()),
     }
 }
 
@@ -156,15 +157,13 @@ pub enum PlayProblem {
 }
 
 /// Explains why a video does not play.
-pub fn playback(problem: PlayProblem) -> &'static str {
+pub fn playback(problem: PlayProblem) -> String {
     match problem {
-        PlayProblem::Refused => {
-            "The site didn't send the video. Its address may have expired, so try again."
-        }
-        PlayProblem::Connection => "The connection to the video broke.",
-        PlayProblem::Unsupported => "There is no decoder for this video. Try another quality.",
-        PlayProblem::Damaged => "The video is damaged. Try another quality.",
-        PlayProblem::Other => "The video stopped because of a problem.",
+        PlayProblem::Refused => l10n().play_refused(),
+        PlayProblem::Connection => l10n().play_connection(),
+        PlayProblem::Unsupported => l10n().play_unsupported(),
+        PlayProblem::Damaged => l10n().play_damaged(),
+        PlayProblem::Other => l10n().play_other(),
     }
 }
 
@@ -173,169 +172,100 @@ pub fn error(site: &str, error: &CallError) -> String {
     use types::{Block, Error, RequestError};
     let error = match error {
         CallError::Site(error) => error,
-        CallError::NoPlugin => {
-            return format!("There is no plugin for {site}, or it is turned off.");
-        }
-        CallError::NoServer => {
-            return format!("Enter the address of your {site} server in the settings first.");
-        }
-        CallError::LoggedOut => return format!("Log in to {site} in the settings to see this."),
-        CallError::LoginExpired => {
-            return format!(
-                "Your login for {site} doesn't work any more. Log in again in the settings."
-            );
-        }
-        CallError::TimedOut => return format!("{site} took too long to answer."),
-        error => return format!("The plugin for {site} doesn't work: {error}."),
+        CallError::NoPlugin => return l10n().no_plugin(site),
+        CallError::NoServer => return l10n().no_server(site),
+        CallError::LoggedOut => return l10n().logged_out(site),
+        CallError::LoginExpired => return l10n().login_expired(site),
+        CallError::TimedOut => return l10n().timed_out(site),
+        error => return l10n().plugin_fails(site, error.to_string()),
     };
     match error {
-        Error::Unsupported => format!("{site} doesn't offer this."),
-        Error::NotFound => format!("{site} doesn't have this. It may be deleted or private."),
-        Error::Blocked(Block::AgeCheck) => format!(
-            "{site} wants to verify your age, which Curiosa can't do. Whether it asks depends on \
-             where you connect from."
-        ),
-        Error::Blocked(Block::SafeForWorkOnly) => format!(
-            "{site} only shows its safe-for-work videos here. That depends on where you connect \
-             from."
-        ),
-        Error::Blocked(Block::Region) => format!("{site} doesn't show this in your country."),
-        Error::Blocked(Block::Challenge) => {
-            format!("{site} wants to check that you're not a robot. Trying again later may help.")
-        }
-        Error::LoginRequired => format!("{site} only shows this with an account."),
-        Error::PremiumRequired => format!("{site} only shows this with a paid account."),
-        Error::SiteChanged(detail) => {
-            format!("{site} has changed, and its plugin needs an update ({detail}).")
-        }
-        Error::ServerTooOld => format!(
-            "Your {site} server is too old for this plugin. Update the server, then try again."
-        ),
-        Error::Request(RequestError::Status(429)) => {
-            format!("{site} got too many requests from you. Wait a bit.")
-        }
-        Error::Request(RequestError::Status(status @ 500..)) => {
-            format!("{site} has a problem right now (error {status}).")
-        }
-        Error::Request(RequestError::Status(status)) => {
-            format!("{site} refused the request (error {status}).")
-        }
-        Error::Request(RequestError::TimedOut) => format!("{site} took too long to answer."),
-        Error::Request(RequestError::Network(detail)) => {
-            format!("Couldn't connect to {site} ({detail}).")
-        }
-        Error::Request(RequestError::TooLarge) => format!("{site} sent too much data."),
-        Error::Request(RequestError::NotAllowed(what)) => {
-            format!("The plugin for {site} wanted something that it may not do ({what}).")
-        }
+        Error::Unsupported => l10n().unsupported(site),
+        Error::NotFound => l10n().not_found(site),
+        Error::Blocked(Block::AgeCheck) => l10n().blocked_age(site),
+        Error::Blocked(Block::SafeForWorkOnly) => l10n().blocked_safe_for_work(site),
+        Error::Blocked(Block::Region) => l10n().blocked_region(site),
+        Error::Blocked(Block::Challenge) => l10n().blocked_challenge(site),
+        Error::LoginRequired => l10n().login_required(site),
+        Error::PremiumRequired => l10n().premium_required(site),
+        Error::SiteChanged(detail) => l10n().site_changed(site, detail),
+        Error::ServerTooOld => l10n().server_too_old(site),
+        Error::Request(RequestError::Status(429)) => l10n().too_many_requests(site),
+        Error::Request(RequestError::Status(status @ 500..)) => l10n().site_problem(site, *status),
+        Error::Request(RequestError::Status(status)) => l10n().request_refused(site, *status),
+        Error::Request(RequestError::TimedOut) => l10n().timed_out(site),
+        Error::Request(RequestError::Network(detail)) => l10n().not_connected(site, detail),
+        Error::Request(RequestError::TooLarge) => l10n().too_large(site),
+        Error::Request(RequestError::NotAllowed(what)) => l10n().not_allowed(site, what),
     }
 }
 
 /// Says why a plugin doesn't take a value for a setting.
 pub fn setting_error(error: &SettingError) -> String {
     match error {
-        SettingError::NoSetting => "The plugin doesn't have this setting any more.".into(),
-        SettingError::WrongKind => "The plugin doesn't take this.".into(),
-        SettingError::Number { min, max } => format!("Enter a whole number from {min} to {max}."),
-        SettingError::Text => "This is too long, or has characters that don't belong here.".into(),
-        SettingError::Address => {
-            "This isn't an address. It looks like https://example.com or https://192.0.2.1:8443."
-                .into()
-        }
-        SettingError::NotHttps => {
-            "The server needs HTTPS. Otherwise, others in the network could read your login.".into()
-        }
-        SettingError::Login => {
-            "The address can't have a user name or password in it. Log in below instead.".into()
-        }
-        SettingError::Library(error) => format!("This couldn't be saved: {error}."),
+        SettingError::NoSetting => l10n().setting_gone(),
+        SettingError::WrongKind => l10n().setting_wrong_kind(),
+        SettingError::Number { min, max } => l10n().setting_number(*min, *max),
+        SettingError::Text => l10n().setting_text(),
+        SettingError::Address => l10n().setting_address(),
+        SettingError::NotHttps => l10n().setting_not_https(),
+        SettingError::Login => l10n().setting_login(),
+        SettingError::Library(error) => l10n().not_saved(error.to_string()),
     }
 }
 
 /// Says what came of copying subscriptions.
 pub fn copied(site: &str, copied: &Copied) -> String {
-    let mut words = match copied.new {
-        0 => "You follow everyone here already.".into(),
-        1 => "You follow 1 more creator here now.".into(),
-        new => format!("You follow {new} more creators here now."),
-    };
-    if copied.new == 0 && (!copied.missing.is_empty() || copied.stopped.is_some()) {
-        words = "Nobody new could be copied.".into();
-    }
+    let nobody = copied.new == 0 && (!copied.missing.is_empty() || copied.stopped.is_some());
+    let mut words = vec![if nobody { l10n().copied_nobody() } else { l10n().copied(copied.new) }];
     if !copied.missing.is_empty() {
-        let missing = copied.missing.join(" and ");
-        words += &format!(
-            " The {missing} that you follow are missing: {site} has changed, and its plugin needs an \
-             update."
-        );
+        words.push(l10n().copied_without(and(&copied.missing), site));
     }
     if let Some(why) = &copied.stopped {
-        words += &format!(" Some are missing. {}", error(site, why));
+        words.push(l10n().copied_some(error(site, why)));
     }
-    words
+    words.join(" ")
 }
 
 /// Says that a site is left alone for a while.
 pub fn site_break(site: &str, until: Timestamp, now: Timestamp) -> String {
     let minutes = until.saturating_sub(now).div_ceil(60).max(1);
-    let time = match (minutes, minutes.div_ceil(60)) {
-        (1, _) => "a minute".into(),
-        (..90, _) => format!("{minutes} minutes"),
-        (_, hours) => format!("{hours} hours"),
+    let time = match minutes {
+        ..90 => l10n().for_minutes(minutes),
+        _ => l10n().for_hours(minutes.div_ceil(60)),
     };
-    format!(
-        "{site} refused Curiosa's requests, so Curiosa doesn't look for new videos there for {time}."
-    )
+    l10n().site_break(site, time)
 }
 
 /// Says why a plugin from a repo isn't used, and what that means.
 pub fn plugin_error(name: &str, error: &PluginError) -> String {
     match error {
-        PluginError::OtherKey => format!(
-            "The plugin for {name} is signed with another key than before. Either its author has a \
-             new key, or it isn't from them. Only if you're sure that it is, remove the plugin and \
-             install it again."
-        ),
-        PluginError::Changed => format!(
-            "The plugin for {name} isn't the file that its author signed. It may be damaged, or \
-             somebody changed it."
-        ),
+        PluginError::OtherKey => l10n().plugin_other_key(name),
+        PluginError::Changed => l10n().plugin_changed(name),
         PluginError::Key | PluginError::Signature => {
-            format!(
-                "The plugin for {name} isn't signed correctly ({error}). Only its author can fix that."
-            )
+            l10n().plugin_signature(name, error.to_string())
         }
-        PluginError::Mismatch { .. } => format!(
-            "The plugin for {name} isn't what its repo says ({error}). Only its author can fix that."
-        ),
-        PluginError::Load(LoadError::Incompatible(_)) => {
-            format!("The plugin for {name} is for another version of Curiosa.")
-        }
-        PluginError::Load(error) => format!("The plugin for {name} doesn't work: {error}."),
+        PluginError::Mismatch { .. } => l10n().plugin_mismatch(name, error.to_string()),
+        PluginError::Load(LoadError::Incompatible(_)) => l10n().plugin_incompatible(name),
+        PluginError::Load(error) => l10n().plugin_fails(name, error.to_string()),
     }
 }
 
 /// Says why the index of a repo can't be used.
 pub fn index_error(error: &IndexError) -> String {
     match error {
-        IndexError::Format(_) => {
-            "This repo is for a newer version of Curiosa. Update the app to use it.".into()
-        }
-        error => format!("This repo has a mistake that only its owner can fix: {error}."),
+        IndexError::Format(_) => l10n().index_too_new(),
+        error => l10n().index_mistake(error.to_string()),
     }
 }
 
 /// Says why something isn't the address of a repo.
-pub fn address_error(error: &AddressError) -> &'static str {
+pub fn address_error(error: &AddressError) -> String {
     match error {
-        AddressError::Invalid => "This isn't an address. It has to start with https://.",
-        AddressError::NotHttps => "The address has to start with https://.",
-        AddressError::Extra => {
-            "The address can't have a login, or anything after a question mark or hash sign."
-        }
-        AddressError::NotARepository => {
-            "Use the address of the repository's main page, such as https://github.com/OWNER/REPO."
-        }
+        AddressError::Invalid => l10n().address_invalid(),
+        AddressError::NotHttps => l10n().address_not_https(),
+        AddressError::Extra => l10n().address_extra(),
+        AddressError::NotARepository => l10n().address_not_a_repository(),
     }
 }
 
@@ -343,56 +273,35 @@ pub fn address_error(error: &AddressError) -> &'static str {
 pub fn repo_error(name: &str, error: &RepoError) -> String {
     use types::RequestError;
     match error {
-        RepoError::Address(error) => address_error(error).into(),
-        RepoError::Known => "This repo is in the list already.".into(),
-        RepoError::Request(RequestError::Status(404)) => {
-            format!(
-                "A file for {name} is missing. The address may be wrong, or the repo is private."
-            )
-        }
-        RepoError::Request(RequestError::NotAllowed(what)) => {
-            format!("{name} wanted something that it may not do ({what}).")
-        }
+        RepoError::Address(error) => address_error(error),
+        RepoError::Known => l10n().repo_known(),
+        RepoError::Request(RequestError::Status(404)) => l10n().repo_file_missing(name),
+        RepoError::Request(RequestError::NotAllowed(what)) => l10n().repo_not_allowed(name, what),
         RepoError::Request(request) => {
             self::error(name, &types::Error::Request(request.clone()).into())
         }
         RepoError::Index(error) => index_error(error),
-        RepoError::NotOffered => {
-            format!("The repo has no plugin for {name} that fits this version of Curiosa.")
-        }
+        RepoError::NotOffered => l10n().repo_not_offered(name),
         RepoError::Blocked(why) => blocked(name, *why),
-        RepoError::Older(version) => format!(
-            "The repo has an older plugin for {name} than version {version}, which you had already."
-        ),
+        RepoError::Older(version) => l10n().repo_older(name, *version),
         RepoError::Plugin(error) => plugin_error(name, error),
-        RepoError::ComesWithApp => {
-            format!("The plugin for {name} comes with Curiosa. You can only turn it off.")
-        }
-        RepoError::NotInstalled => format!("The plugin for {name} isn't installed."),
-        RepoError::NoEarlier => format!("There is no earlier plugin for {name}."),
-        RepoError::NotWaiting => format!("This update for {name} isn't there any more."),
+        RepoError::ComesWithApp => l10n().comes_with_app(name),
+        RepoError::NotInstalled => l10n().not_installed(name),
+        RepoError::NoEarlier => l10n().no_earlier(name),
+        RepoError::NotWaiting => l10n().update_gone(name),
         RepoError::File(_) | RepoError::Library(_) => {
-            format!("The plugin for {name} couldn't be saved: {error}.")
+            l10n().plugin_not_saved(name, error.to_string())
         }
-        RepoError::Unavailable => "Plugins can't be installed here.".into(),
+        RepoError::Unavailable => l10n().plugins_unavailable(),
     }
 }
 
 /// Says why a plugin that a repo has can't be installed.
 pub fn blocked(name: &str, why: Blocked) -> String {
     match why {
-        Blocked::OtherAuthor => format!(
-            "You have a plugin for {name} by someone else. This one could use your login there, so \
-             remove the other one first."
-        ),
-        Blocked::NotOurs => {
-            format!("The plugin for {name} should be one of Curiosa's own, but isn't signed by us.")
-        }
-        Blocked::OwnFile => {
-            format!(
-                "You have a file of your own for {name}. Delete that first, and restart Curiosa."
-            )
-        }
+        Blocked::OtherAuthor => l10n().blocked_other_author(name),
+        Blocked::NotOurs => l10n().blocked_not_ours(name),
+        Blocked::OwnFile => l10n().blocked_own_file(name),
     }
 }
 
@@ -409,38 +318,38 @@ pub fn time(time: Duration) -> String {
 
 /// `987`, `1.2K`, `12K` or `3.4M`.
 pub fn count(count: u64) -> String {
-    let (unit, name) = match count {
-        0..1_000 => return count.to_string(),
-        1_000..1_000_000 => (1_000, "K"),
-        1_000_000..1_000_000_000 => (1_000_000, "M"),
-        _ => (1_000_000_000, "B"),
-    };
     // Rounded down, so that it never becomes 1000K.
-    match (count / unit, count / (unit / 10) % 10) {
-        (whole @ ..10, tenth @ 1..) => format!("{whole}.{tenth}{name}"),
-        (whole, _) => format!("{whole}{name}"),
+    let number = |unit| match (count / unit, count / (unit / 10) % 10) {
+        (whole @ ..10, tenth @ 1..) => format!("{whole}.{tenth}"),
+        (whole, _) => whole.to_string(),
+    };
+    match count {
+        0..1_000 => count.to_string(),
+        1_000..1_000_000 => l10n().thousands(number(1_000)),
+        1_000_000..1_000_000_000 => l10n().millions(number(1_000_000)),
+        _ => l10n().billions(number(1_000_000_000)),
     }
 }
 
 /// `3 days ago`. Sites often only know it that roughly.
 pub fn ago(time: Timestamp, now: Timestamp) -> String {
-    const DAY: u64 = 24 * 60 * 60;
-    let age = now.saturating_sub(time);
-    let units = [
-        (365 * DAY, "year"),
-        (30 * DAY, "month"),
-        (7 * DAY, "week"),
-        (DAY, "day"),
-        (60 * 60, "hour"),
-        (60, "minute"),
-    ];
-    match units.into_iter().find(|(length, _)| age >= *length) {
-        Some((length, unit)) => match age / length {
-            1 => format!("1 {unit} ago"),
-            number => format!("{number} {unit}s ago"),
-        },
-        None => "just now".into(),
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    match now.saturating_sub(time) {
+        ..MINUTE => l10n().just_now(),
+        age @ ..HOUR => l10n().minutes_ago(age / MINUTE),
+        age @ ..DAY => l10n().hours_ago(age / HOUR),
+        age if age < 7 * DAY => l10n().days_ago(age / DAY),
+        age if age < 30 * DAY => l10n().weeks_ago(age / (7 * DAY)),
+        age if age < 365 * DAY => l10n().months_ago(age / (30 * DAY)),
+        age => l10n().years_ago(age / (365 * DAY)),
     }
+}
+
+/// `1.2K views`.
+fn views(views: u64) -> String {
+    l10n().views(views, count(views))
 }
 
 /// The small line below a title.
@@ -448,7 +357,7 @@ pub fn facts(site: &str, item: &VideoItem) -> String {
     let facts = [
         Some(site.to_owned()),
         item.creator.as_ref().map(|creator| creator.name.clone()),
-        item.views.map(|views| format!("{} views", count(views))),
+        item.views.map(views),
         item.rating.map(|rating| format!("{rating}%")),
     ];
     facts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
@@ -458,19 +367,29 @@ pub fn facts(site: &str, item: &VideoItem) -> String {
 pub fn length(length: Duration) -> String {
     let minutes = length.as_secs().div_ceil(60);
     match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("{minutes} min"),
-        (hours, 0) => format!("{hours} h"),
-        (hours, minutes) => format!("{hours} h {minutes} min"),
+        (0, minutes) => l10n().minutes(minutes),
+        (hours, 0) => l10n().hours(hours),
+        (hours, minutes) => l10n().hours_and_minutes(hours, minutes),
     }
 }
 
 /// What there is to say about a video, below its title.
 pub fn about(site: &str, item: &VideoItem, now: Timestamp) -> String {
     let facts = [
-        Some(format!("On {site}")),
-        item.views.map(|views| format!("{} views", count(views))),
-        item.rating.map(|rating| format!("liked by {rating}%")),
-        item.uploaded.map(|uploaded| format!("uploaded {}", ago(uploaded, now))),
+        Some(l10n().on_site(site)),
+        item.views.map(views),
+        item.rating.map(|rating| l10n().liked_by(rating)),
+        item.uploaded.map(|uploaded| l10n().uploaded_ago(ago(uploaded, now))),
+    ];
+    facts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// The same for a creator, as far as the site says it.
+pub fn about_creator(site: &str, videos: Option<u32>, subscribers: Option<u64>) -> String {
+    let facts = [
+        Some(l10n().on_site(site)),
+        videos.map(|videos| l10n().creator_videos(videos)),
+        subscribers.map(|number| l10n().creator_subscribers(number, count(number))),
     ];
     facts.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
@@ -489,32 +408,42 @@ pub fn not_checked(name: &str, what: &Look, error: &CallError) -> String {
         Look::Creator(creator) => &creator.item.name,
         Look::NewVideos | Look::WatchHistory | Look::AiVideos => name,
     };
-    format!("{what} couldn't be checked. {}", self::error(name, error))
+    l10n().not_checked(what, self::error(name, error))
 }
 
 /// Says what a download does, or what came of it.
 pub fn download(download: &Download) -> String {
-    let quality = download.height.map(|height| format!(" in {height}p")).unwrap_or_default();
+    let in_quality = |what: String| match download.height {
+        Some(height) => l10n().download_in_quality(what, height),
+        None => what,
+    };
     let size = download.size.map(bytes);
     match &download.state {
-        DownloadState::Waiting => "Waiting".into(),
-        DownloadState::Running { received: 0, .. } => "Starting".into(),
+        DownloadState::Waiting => l10n().download_state_waiting(),
+        DownloadState::Running { received: 0, .. } => l10n().download_state_starting(),
         DownloadState::Running { received, remaining, .. } => {
             let received = bytes(*received);
-            let of = size.map(|size| format!(" of {size}")).unwrap_or_default();
-            let left = remaining
-                .as_ref()
-                .map(|seconds| format!(", {} left", length(Duration::from_secs(*seconds))))
-                .unwrap_or_default();
-            format!("{received}{of}{quality}{left}")
+            let words = in_quality(match size {
+                Some(size) => l10n().download_of(received, size),
+                None => received,
+            });
+            match remaining {
+                Some(seconds) => {
+                    l10n().download_with_time(words, length(Duration::from_secs(*seconds)))
+                }
+                None => words,
+            }
         }
-        DownloadState::Finishing => "Joining its parts into one file".into(),
-        DownloadState::Paused => "Paused".into(),
+        DownloadState::Finishing => l10n().download_state_finishing(),
+        DownloadState::Paused => l10n().download_state_paused(),
         DownloadState::Failed(why) => why.clone(),
         DownloadState::Done => {
             let name = download.file.extension().map(|name| name.to_string_lossy().to_uppercase());
-            let size = size.map(|size| format!(", {size}")).unwrap_or_default();
-            format!("{}{quality}{size}", name.unwrap_or_else(|| "Finished".into()))
+            let words = in_quality(name.unwrap_or_else(|| l10n().download_state_finished()));
+            match size {
+                Some(size) => l10n().download_with_size(words, size),
+                None => words,
+            }
         }
     }
 }
@@ -523,9 +452,9 @@ pub fn download(download: &Download) -> String {
 fn bytes(bytes: u64) -> String {
     const MB: u64 = 1_000_000;
     match bytes / MB {
-        0 => format!("{} KB", bytes / 1000),
-        megabytes @ ..1000 => format!("{megabytes} MB"),
-        megabytes => format!("{}.{} GB", megabytes / 1000, megabytes / 100 % 10),
+        0 => l10n().kilobytes(bytes / 1000),
+        megabytes @ ..1000 => l10n().megabytes(megabytes),
+        megabytes => l10n().gigabytes(format!("{}.{}", megabytes / 1000, megabytes / 100 % 10)),
     }
 }
 
@@ -540,6 +469,15 @@ mod tests {
     }
 
     #[test]
+    fn joins_names() {
+        let names = ["a", "b", "c"];
+        assert_eq!(and(&names[..1]), "a");
+        assert_eq!(and(&names[..2]), "a and b");
+        assert_eq!(and(&names), "a, b, and c");
+        assert_eq!(or(&names), "a, b, or c");
+    }
+
+    #[test]
     fn days_have_names() {
         use jiff::civil::date;
         let today = date(2026, 12, 26);
@@ -549,8 +487,8 @@ mod tests {
         assert_eq!(words(2026, 12, 27), "Today");
         assert_eq!(words(2026, 12, 25), "Yesterday");
         assert_eq!(words(2026, 12, 24), "Thursday");
-        assert_eq!(words(2026, 12, 19), "19 December");
-        assert_eq!(words(2025, 12, 26), "26 December 2025");
+        assert_eq!(words(2026, 12, 19), "December 19");
+        assert_eq!(words(2025, 12, 26), "December 26, 2025");
     }
 
     #[test]

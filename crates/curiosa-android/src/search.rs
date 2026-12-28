@@ -1,7 +1,7 @@
 //! What someone searches for, and the choices below it.
 
-use curiosa_core::Search;
-use curiosa_core::search::{AGES, HEIGHTS, LENGTHS, SORTS};
+use curiosa_core::search::{ages, all_sites, heights, lengths, sorts};
+use curiosa_core::{Search, l10n};
 
 use crate::core::Core;
 
@@ -48,36 +48,36 @@ pub struct Choice {
 }
 
 /// The value at a place, or the first one if there is no such place.
-fn at<T: Copy, const N: usize>(choices: [(T, &str); N], place: u8) -> T {
+fn at<T: Copy, const N: usize>(choices: [(T, String); N], place: u8) -> T {
     choices.get(usize::from(place)).unwrap_or(&choices[0]).0
 }
 
 impl SearchFor {
     /// For the core. The site is separate.
     pub fn search(&self) -> Search {
-        let (min_duration, max_duration) = at(LENGTHS, self.length);
+        let (min_duration, max_duration) = at(lengths(), self.length);
         Search {
             words: self.words.clone(),
-            sort: (self.sort != 0).then_some(at(SORTS, self.sort)),
+            sort: (self.sort != 0).then_some(at(sorts(), self.sort)),
             min_duration,
             max_duration,
-            uploaded_within: at(AGES, self.uploaded),
-            min_height: at(HEIGHTS, self.quality),
+            uploaded_within: at(ages(), self.uploaded),
+            min_height: at(heights(), self.quality),
         }
     }
 
     fn filter<T, const N: usize>(
         &self,
-        name: &str,
-        choices: [(T, &str); N],
+        name: String,
+        choices: [(T, String); N],
         chosen: u8,
         with: impl Fn(Self, u8) -> Self,
     ) -> Filter {
-        let choices = choices.iter().zip(0..).map(|((_, name), place)| {
+        let choices = choices.into_iter().zip(0..).map(|((_, name), place)| {
             let search = with(self.clone(), place);
-            Choice { name: (*name).into(), search }
+            Choice { name, search }
         });
-        Filter { name: name.into(), choices: choices.collect(), chosen: chosen.into() }
+        Filter { name, choices: choices.collect(), chosen: chosen.into() }
     }
 }
 
@@ -91,22 +91,24 @@ impl Core {
         let mut sites: Vec<_> =
             sites.map(|info| (Some(info.id.clone()), info.name.clone())).collect();
         sites.sort_by(|a, b| a.1.cmp(&b.1));
-        sites.insert(0, (None, if sites.len() == 2 { "Both" } else { "All" }.into()));
+        sites.insert(0, (None, all_sites(sites.len())));
         let chosen = sites.iter().position(|(site, _)| *site == search.site).unwrap_or(0);
         let choices = sites.into_iter().map(|(site, name)| {
             let search = SearchFor { site, ..search.clone() };
             Choice { name, search }
         });
         let sites =
-            Filter { name: "Sites".into(), choices: choices.collect(), chosen: chosen as u32 };
+            Filter { name: l10n().sites(), choices: choices.collect(), chosen: chosen as u32 };
         vec![
-            search.filter("Sort by", SORTS, search.sort, |s, sort| SearchFor { sort, ..s }),
-            search.filter("Length", LENGTHS, search.length, |s, length| SearchFor { length, ..s }),
-            search.filter("Uploaded", AGES, search.uploaded, |s, uploaded| SearchFor {
-                uploaded,
-                ..s
+            search
+                .filter(l10n().sort_by(), sorts(), search.sort, |s, sort| SearchFor { sort, ..s }),
+            search.filter(l10n().filter_length(), lengths(), search.length, |s, length| {
+                SearchFor { length, ..s }
             }),
-            search.filter("Quality", HEIGHTS, search.quality, |s, quality| SearchFor {
+            search.filter(l10n().filter_uploaded(), ages(), search.uploaded, |s, uploaded| {
+                SearchFor { uploaded, ..s }
+            }),
+            search.filter(l10n().quality(), heights(), search.quality, |s, quality| SearchFor {
                 quality,
                 ..s
             }),

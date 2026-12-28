@@ -1,7 +1,7 @@
 //! The accounts of the sites, which are a part of the settings.
 
 use curiosa_core::types::{Features, Info};
-use curiosa_core::{Core, InstalledBrowser, LoginError, installed_browsers};
+use curiosa_core::{Core, InstalledBrowser, LoginError, installed_browsers, l10n};
 use iced::widget::{column, container, row, text};
 use iced::{Center, Fill, Task};
 
@@ -78,9 +78,7 @@ impl Accounts {
                     let result = result.map(|_| ()).map_err(|error| {
                         log::info!("{site}: the login with a token failed");
                         match &error {
-                            LoginError::NotLoggedIn => format!(
-                                "{name} doesn't accept this token. Copy it again, or make a new one."
-                            ),
+                            LoginError::NotLoggedIn => l10n().token_refused(&name),
                             error => explain(&name, None, error),
                         }
                     });
@@ -140,43 +138,42 @@ impl Accounts {
         // One thing at a time.
         let free = self.busy.is_none() && !incognito;
         let token_page = core.token_page(id);
-        let button = |words: &'static str, press| -> Element<'a> {
+        let button = |words: String, press| -> Element<'a> {
             reach::button(look::words_button(words), free.then(|| message(press)))
         };
         let (state, buttons) = if let Some(account) = &account {
-            let paid = if account.premium { ", with a paid account" } else { "" };
+            let paid = account.premium;
             let copy = site.features.contains(Features::SUBSCRIPTIONS);
-            let copy = copy.then(|| button("Copy my subscriptions", Message::Copy(id.clone())));
-            let out = button("Log out", Message::LogOut(id.clone()));
+            let copy = copy.then(|| button(l10n().copy_subscriptions(), Message::Copy(id.clone())));
+            let out = button(l10n().log_out(), Message::LogOut(id.clone()));
             let state = match &account.name {
-                name if name.is_empty() => format!("Logged in{paid}"),
-                name => format!("Logged in as {name}{paid}"),
+                name if name.is_empty() => l10n().logged_in(paid),
+                name => l10n().logged_in_as(paid, name),
             };
             (state, copy.into_iter().chain([out]).collect())
         } else if !site.features.contains(Features::ACCOUNT) {
-            ("Curiosa can't log in to this site yet".into(), vec![])
+            (l10n().login_impossible(), vec![])
         } else if core.needs_server(id) {
-            ("Enter the address of your server first".into(), vec![])
+            (l10n().login_needs_server(), vec![])
         } else if incognito {
-            ("Not possible while incognito".into(), vec![])
+            (l10n().login_not_incognito(), vec![])
         } else if let Some(page) = &token_page {
             let page = message(Message::Open(page.clone()));
-            let open = look::filled("Make a token", look::MEDIUM).style(look::secondary);
-            let state = format!("Make a token for Curiosa in your account on {}", site.name);
+            let open = look::filled(l10n().make_token(), look::MEDIUM).style(look::secondary);
+            let state = l10n().make_token_where(&site.name);
             (state, vec![reach::button(open, Some(page))])
         } else if self.browsers.is_empty() {
-            ("There is no browser here to copy a login from".into(), vec![])
+            (l10n().no_browser(), vec![])
         } else {
             let buttons = self.browsers.iter().map(|browser| {
                 let press = Message::LogIn(id.clone(), browser.clone());
-                let button = look::filled(format!("Copy from {}", browser.name), look::MEDIUM);
+                let button = look::filled(l10n().copy_from(browser.name), look::MEDIUM);
                 reach::button(button.style(look::secondary), free.then(|| message(press)))
             });
-            let state = "Log in to the site in your browser, then copy the login from there";
-            (state.into(), buttons.collect::<Vec<Element<'a>>>())
+            (l10n().copy_login(), buttons.collect::<Vec<Element<'a>>>())
         };
         let state =
-            if self.busy.as_ref() == Some(id) { format!("Asking {}…", site.name) } else { state };
+            if self.busy.as_ref() == Some(id) { l10n().asking_site(&site.name) } else { state };
         let told = self.told.as_ref().filter(|(about, _)| about == id);
         let told = told.map(|(_, told)| match told {
             Ok(words) => text(words),
@@ -187,26 +184,20 @@ impl Accounts {
             let token = self.token.as_ref().filter(|(other, _)| other == id);
             let token = token.map_or("", |(_, token)| token);
             let (typed, log_in) = (id.clone(), message(Message::LogInWithToken(id.clone())));
-            let field = site::field("Paste the token here", token, true)
+            let field = site::field(&l10n().paste_token(), token, true)
                 .on_submit(log_in.clone())
                 .on_input(move |token| message(Message::Token(typed.clone(), token)));
             let can = free && !token.trim().is_empty();
-            let button = look::filled("Log in", look::BOLD).style(look::primary);
+            let button = look::filled(l10n().log_in(), look::BOLD).style(look::primary);
             row![site::boxed(field).width(Fill), reach::button(button, can.then_some(log_in))]
                 .spacing(8)
         });
         let kept = site.features.contains(Features::ACCOUNT).then(|| {
-            let what = if site.token_page.is_some() {
-                "Curiosa keeps the token"
-            } else {
-                "Curiosa copies the login from your browser, and keeps it"
-            };
-            let words = format!(
-                "An account is {}. {what} on this computer without encryption. Exports leave it out, \
-                 and the plugin never sees it.",
-                if site.features.contains(Features::NEEDS_ACCOUNT) { "needed" } else { "optional" }
-            );
-            text(words).style(text::secondary)
+            let needed = site.features.contains(Features::NEEDS_ACCOUNT);
+            let first = if needed { l10n().account_needed() } else { l10n().account_optional() };
+            let with_token = site.token_page.is_some();
+            let kept = if with_token { l10n().token_kept() } else { l10n().login_kept() };
+            text(format!("{first} {kept}")).style(text::secondary)
         });
         let about = column![text(state).size(17), told].spacing(3);
         let buttons = row(buttons).spacing(16).align_y(Center).wrap();
@@ -221,14 +212,11 @@ fn message(message: Message) -> crate::Message {
 }
 
 fn explain(site: &str, browser: Option<&str>, error: &LoginError) -> String {
-    let browser = browser.unwrap_or("your browser");
+    let browser = browser.map_or_else(|| l10n().your_browser(), str::to_owned);
     match error {
-        LoginError::NotLoggedIn => format!(
-            "Nobody is logged in to {site} in {browser}. Log in to the site there, and then try \
-             again."
-        ),
-        LoginError::Browser(why) => format!("Couldn't read the login from {browser}: {why}."),
+        LoginError::NotLoggedIn => l10n().nobody_logged_in(site, browser),
+        LoginError::Browser(why) => l10n().login_not_read(browser, why),
         LoginError::Site(error) => words::error(site, error),
-        LoginError::Library(error) => error.to_string(),
+        LoginError::Library(error) => l10n().not_saved(error.to_string()),
     }
 }

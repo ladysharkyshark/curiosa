@@ -9,7 +9,7 @@ use curiosa_core::types::{
 };
 use curiosa_core::words::{self, PlayProblem};
 use curiosa_core::{
-    CallError, Comments, Playback, SiteCreator, SiteVideo, Source, USER_AGENT, masked_url,
+    CallError, Comments, Playback, SiteCreator, SiteVideo, Source, USER_AGENT, l10n, masked_url,
     quality_menu,
 };
 
@@ -469,11 +469,11 @@ impl Inner {
         };
         let is_hidden = |video| !state.anyway && self.core.library().hides(&video);
         if self.as_item(state).is_some_and(is_hidden) {
-            return State::Hidden { words: words::HIDDEN_AI_VIDEO.into() };
+            return State::Hidden { words: l10n().hidden_ai_video() };
         }
         match (&details.media, state.problem) {
             (Err(error), _) => problem(&CallError::Site(error.clone())),
-            (Ok(_), Some(why)) => State::Problem { words: words::playback(why).into() },
+            (Ok(_), Some(why)) => State::Problem { words: words::playback(why) },
             (Ok(_), None) => State::Ready,
         }
     }
@@ -627,13 +627,13 @@ impl Inner {
         let (end, more) = match (&state.discussion, state.comments.next()) {
             (Discussion::Loading(_), _) => ("Loading comments…".into(), None),
             (Discussion::Failed(CallError::Site(Error::Unsupported | Error::NotFound)), _) => {
-                (words::no_comments(&name), None)
+                (l10n().no_comments(&name), None)
             }
             (Discussion::Failed(error), _) => (words::error(&name, error), Some("Try again")),
             (Discussion::Waiting, Some(None)) => (String::new(), Some("Show comments")),
             (Discussion::Waiting, Some(Some(_))) => (String::new(), Some("Show more comments")),
             (Discussion::Waiting, None) if state.comments.threads().is_empty() => {
-                (words::NO_COMMENTS.into(), None)
+                (l10n().no_comments_yet(), None)
             }
             (Discussion::Waiting, None) => (String::new(), None),
         };
@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(watch.seek(90_000), 60_000);
         assert_eq!(watch.seek(30_000), 30_000);
         assert!(watch.failed(PlayError::Damaged).is_none());
-        let words = words::playback(PlayProblem::Damaged).into();
+        let words = words::playback(PlayProblem::Damaged);
         assert_eq!(watch.read().state, State::Problem { words });
         drop(watch);
 
@@ -709,7 +709,7 @@ mod tests {
         assert_eq!(watch.failed(PlayError::Refused).unwrap().stream, 1);
         assert_eq!(watch.failed(PlayError::Refused).unwrap().stream, 2);
         assert!(watch.failed(PlayError::Refused).is_none(), "although there is a fourth one");
-        let words = words::playback(PlayProblem::Refused).into();
+        let words = words::playback(PlayProblem::Refused);
         assert_eq!(watch.read().state, State::Problem { words });
     }
 

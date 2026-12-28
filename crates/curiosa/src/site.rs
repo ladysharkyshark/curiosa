@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use curiosa_core::types::{Features, SettingKind, SettingOption};
-use curiosa_core::{Core, PluginSetting, SettingError, SettingValue, Share};
+use curiosa_core::{Core, PluginSetting, SettingError, SettingValue, Share, l10n};
 use iced::widget::{column, container, pick_list, row, space, text, text_input};
 use iced::{Center, Fill, padding};
 
@@ -135,7 +135,7 @@ impl Options {
         let (hint, note) = match &about.kind {
             SettingKind::Server => {
                 let out = changed && !now.is_empty() && core.is_logged_in(site);
-                ("https://", out.then_some("Another server logs you out."))
+                ("https://", out.then_some(l10n().save_logs_out()))
             }
             _ => ("", None),
         };
@@ -145,7 +145,7 @@ impl Options {
             .on_submit(save.clone())
             .on_input(move |words| message(Message::Type(place.0.clone(), place.1.clone(), words)));
         let button = changed.then(|| {
-            reach::button(look::filled("Save", look::BOLD).style(look::primary), Some(save))
+            reach::button(look::filled(l10n().save(), look::BOLD).style(look::primary), Some(save))
         });
         if matches!(about.kind, SettingKind::Number(_)) {
             let field = boxed(field).width(120);
@@ -191,10 +191,10 @@ struct Places(Share);
 
 impl fmt::Display for Places {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self.0 {
-            Share::Less => "Less",
-            Share::Normal => "Normal",
-            Share::More => "More",
+        f.write_str(&match self.0 {
+            Share::Less => l10n().share_less(),
+            Share::Normal => l10n().share_normal(),
+            Share::More => l10n().share_more(),
         })
     }
 }
@@ -208,8 +208,7 @@ fn places<'a>(core: &Core, id: &str, name: &str) -> Element<'a> {
     });
     let list = list.font(look::BOLD).padding([10, 14]);
     let list = list.style(look::choices).menu_style(look::menu);
-    let details = "In lists with other sites. Normal depends on how many videos the site has";
-    setting(format!("Videos from {name}"), details, list)
+    setting(l10n().videos_from(name), l10n().videos_from_details(), list)
 }
 
 type Field<'a> = iced::widget::TextInput<'a, crate::Message, iced::Theme, curiosa_video::Renderer>;
@@ -233,7 +232,7 @@ pub fn view<'a>(
     accounts: &'a Accounts,
     plugins: &'a Plugins,
 ) -> Element<'a> {
-    let back = look::action(look::Icon::Back, "All sites");
+    let back = look::action(look::Icon::Back, l10n().all_sites());
     let back = reach::button(back, Some(settings::open(None)));
     let name = core.site_name(id);
     let title = look::heading(name.clone(), 26.0);
@@ -241,36 +240,44 @@ pub fn view<'a>(
     let settings = settings.into_iter().map(|setting| options.setting(core, id, setting));
     let places = core.site(id).map(|_| places(core, id, &name));
     let settings =
-        column![look::heading("Settings", 22.0), column(settings).push(places)].spacing(4);
+        column![look::heading(l10n().settings(), 22.0), column(settings).push(places)].spacing(4);
     let account = core.site(id).map(|site| {
         let features = site.info().features;
         let on = core.library().settings();
         let logged_in = core.is_logged_in(id);
-        let send =
-            |feature, title: String, details, on: &[String], change: fn(String, bool) -> _| {
-                let site = id.to_owned();
-                (logged_in && features.contains(feature)).then(|| {
-                    let on = on.contains(&site);
-                    let change = move |on| message(change(site.clone(), on));
-                    setting(title, details, switch(on, true, change))
-                })
-            };
+        let send = |feature,
+                    title: String,
+                    details: String,
+                    on: &[String],
+                    change: fn(String, bool) -> _| {
+            let site = id.to_owned();
+            (logged_in && features.contains(feature)).then(|| {
+                let on = on.contains(&site);
+                let change = move |on| message(change(site.clone(), on));
+                setting(title, details, switch(on, true, change))
+            })
+        };
         let watched = send(
             Features::REPORT_WATCHED,
-            format!("Tell {name} what I watch"),
-            "It then knows where you stopped. Nothing is sent while you're incognito",
+            l10n().tell_watched(&name),
+            l10n().tell_watched_details(),
             &on.send_watched,
             Message::SendWatched,
         );
         let likes = send(
             Features::SET_FAVOURITE,
-            format!("Send my likes to {name}"),
-            "They are also saved in your account there. Nothing is sent while you're incognito",
+            l10n().send_likes(&name),
+            l10n().send_likes_details(),
             &on.send_favourites,
             Message::SendLikes,
         );
-        column![look::heading("Account", 22.0), accounts.view(core, site.info()), watched, likes]
-            .spacing(8)
+        column![
+            look::heading(l10n().account(), 22.0),
+            accounts.view(core, site.info()),
+            watched,
+            likes
+        ]
+        .spacing(8)
     });
     let plugin = plugins.plugin(width, core, id);
     let sections = column![].push(settings).push(account).push(plugin).spacing(28);

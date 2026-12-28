@@ -15,6 +15,7 @@ the others. So whatever the next one has to know belongs here, in `docs`, or in 
 | [docs/building.md](docs/building.md) | Nix, CI, Android builds, and the tests |
 | [docs/video.md](docs/video.md) | Traps in GStreamer, Wayland and the compositors |
 | [docs/sites.md](docs/sites.md) | How the sites behave, and how to test with them without being blocked |
+| [docs/text.md](docs/text.md) | How to add or change a text of the apps, or a language |
 | [docs/plugin-repos.md](docs/plugin-repos.md) | The plan for installing and updating plugins from repos |
 | [docs/android.md](docs/android.md) | The plan for the Android app |
 | [docs/design](docs/design/README.md) | The look, and sketches of pages that aren't built yet |
@@ -87,8 +88,8 @@ change to documents needs none of this.
 
 - `rustfmt.toml` decides the formatting. Public items of the libraries have documentation.
 - Comments and documents are in plain, short English. Comments say why, not what.
-- Text in the app is plain too. It says what happened and what someone can do. The core's words are in
-  `crates/curiosa-core/src/words.rs`, so that all apps say the same.
+- Text in the apps is plain too, in American English. It says what happened and what someone can do. All of
+  it is in the Fluent files of `crates/curiosa-core/i18n`, never in the code. See [docs/text.md](docs/text.md).
 - A commit message says what changes for the user or developer, such as "Read who someone follows on
   PornHub if they are channels". The reason goes below it.
 - When behaviour or a plan changes, change the README, the roadmap or `docs` in the same commit.

@@ -2,9 +2,9 @@
 
 use std::fmt;
 
-use curiosa_core::search::{AGES, HEIGHTS, LENGTHS, SORTS};
+use curiosa_core::search::{ages, all_sites, heights, lengths, sorts};
 use curiosa_core::types::Sort;
-use curiosa_core::{Criterion, Search};
+use curiosa_core::{Criterion, Search, l10n};
 use iced::widget::{button, column, container, pick_list, row, text};
 use iced::{Center, Fill, padding};
 
@@ -26,8 +26,8 @@ impl<T> fmt::Display for Choice<T> {
     }
 }
 
-fn choices<T, const N: usize>(choices: [(T, &str); N]) -> Vec<Choice<T>> {
-    choices.map(|(value, words)| Choice { value, words: words.into() }).into()
+fn choices<T, const N: usize>(choices: [(T, String); N]) -> Vec<Choice<T>> {
+    choices.map(|(value, words)| Choice { value, words }).into()
 }
 
 /// Whether there is anything to clear.
@@ -46,24 +46,29 @@ pub fn view<'a>(
     let only = site.cloned();
     let filter = move |search| Message::Filter(search, only.clone());
 
-    let sort = field("Sort by", choices(SORTS), search.sort.unwrap_or(Sort::Relevance), {
+    let sort = field(l10n().sort_by(), choices(sorts()), search.sort.unwrap_or(Sort::Relevance), {
         let filter = filter.clone();
         move |sort| {
             let sort = Some(sort).filter(|sort| *sort != Sort::Relevance);
             filter(Search { sort, ..search.clone() })
         }
     });
-    let length = field("Length", choices(LENGTHS), (search.min_duration, search.max_duration), {
-        let filter = filter.clone();
-        move |(min_duration, max_duration)| {
-            filter(Search { min_duration, max_duration, ..search.clone() })
-        }
-    });
-    let uploaded = field("Uploaded", choices(AGES), search.uploaded_within, {
+    let length = field(
+        l10n().filter_length(),
+        choices(lengths()),
+        (search.min_duration, search.max_duration),
+        {
+            let filter = filter.clone();
+            move |(min_duration, max_duration)| {
+                filter(Search { min_duration, max_duration, ..search.clone() })
+            }
+        },
+    );
+    let uploaded = field(l10n().filter_uploaded(), choices(ages()), search.uploaded_within, {
         let filter = filter.clone();
         move |uploaded_within| filter(Search { uploaded_within, ..search.clone() })
     });
-    let quality = field("Quality", choices(HEIGHTS), search.min_height, {
+    let quality = field(l10n().quality(), choices(heights()), search.min_height, {
         move |min_height| filter(Search { min_height, ..search.clone() })
     });
     let mut sites: Vec<_> = names
@@ -71,9 +76,10 @@ pub fn view<'a>(
         .map(|(id, name)| Choice { value: Some(id.clone()), words: name.clone() })
         .collect();
     sites.sort_by(|a, b| a.words.cmp(&b.words));
-    let all = if sites.len() == 2 { "Both" } else { "All" };
-    sites.insert(0, Choice { value: None, words: all.into() });
-    let sites = field("Sites", sites, site.cloned(), |site| Message::Filter(search.clone(), site));
+    let all = all_sites(sites.len());
+    sites.insert(0, Choice { value: None, words: all });
+    let sites =
+        field(l10n().sites(), sites, site.cloned(), |site| Message::Filter(search.clone(), site));
 
     let columns = if width >= 720.0 { 5.0 } else { 3.0 };
     let one = ((width - (columns - 1.0) * SPACING) / columns).floor();
@@ -90,7 +96,7 @@ pub fn view<'a>(
     let notes = column(notes).width(Fill);
     let clear = active(search, site).then(|| {
         let clear = Message::Filter(Search::new(&*search.words), None);
-        let bar = row![notes, link("Clear filters", clear)].spacing(18).align_y(Center);
+        let bar = row![notes, link(l10n().clear_filters(), clear)].spacing(18).align_y(Center);
         // Without a note, the button stands alone.
         let style = if any { look::panel } else { container::transparent };
         container(bar).padding(if any { [4, 16] } else { [0, 0] }).style(style)
@@ -99,7 +105,7 @@ pub fn view<'a>(
 }
 
 /// Pink words that do something, as high as a button.
-pub fn link<'a>(words: &'a str, message: Message) -> look::Button<'a> {
+pub fn link<'a>(words: String, message: Message) -> look::Button<'a> {
     button(container(text(words).font(look::BOLD)).center_y(Fill))
         .height(look::HEIGHT)
         .padding(0)
@@ -109,7 +115,7 @@ pub fn link<'a>(words: &'a str, message: Message) -> look::Button<'a> {
 
 /// A list to choose from, with a label in it.
 fn field<'a, T: Clone + PartialEq + 'a>(
-    label: &'a str,
+    label: String,
     choices: Vec<Choice<T>>,
     chosen: T,
     message: impl Fn(T) -> Message + 'a,

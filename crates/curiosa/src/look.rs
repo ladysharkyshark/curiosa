@@ -1,5 +1,6 @@
 //! Colours, fonts, icons and the shapes of small things.
 
+use curiosa_core::l10n;
 use iced::overlay::menu;
 use iced::theme::Palette;
 use iced::theme::palette::{Extended, Pair};
@@ -326,10 +327,10 @@ pub fn with_icon<'a>(which: Icon, field: impl Into<Element<'a>>) -> Element<'a> 
 }
 
 /// Asks before something that can't be undone.
-pub fn question<'a>(words: &str, yes: &'a str, delete: Message, cancel: Message) -> Element<'a> {
+pub fn question<'a>(words: &str, yes: String, delete: Message, cancel: Message) -> Element<'a> {
     let (first, more) = crate::words::split(words);
     let words = column![text(first.to_owned()).font(BOLD), text(more.to_owned())].width(Fill);
-    let cancel = words_button("Cancel").on_press(cancel);
+    let cancel = words_button(l10n().cancel()).on_press(cancel);
     let delete = filled(yes, BOLD).style(primary).on_press(delete);
     let content = row![words, cancel, delete].spacing(18).align_y(Center);
     container(content).padding([10, 16]).width(Fill).style(panel).into()

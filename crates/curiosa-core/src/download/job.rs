@@ -17,7 +17,7 @@ use super::{delete, tags, unfinished};
 use crate::http::MAX_BODY;
 use crate::library::{Job, Saved, SavedFile};
 use crate::types::{Codec, Error, Header, Protocol, Quality, RequestError, Stream, Video};
-use crate::{CallError, Core, LibraryError, Response, Site, SiteVideo, words};
+use crate::{CallError, Core, LibraryError, Response, Site, SiteVideo, l10n, words};
 
 /// After this many failures in a row, with nothing new in between, it gives up.
 const TRIES: u32 = 7;
@@ -96,10 +96,10 @@ impl JobError {
             Self::Call(error) => words::error(site, error),
             Self::Request(error) => words::error(site, &Error::Request(error.clone()).into()),
             Self::File(error) if error.kind() == std::io::ErrorKind::StorageFull => {
-                "The disk is full.".into()
+                l10n().disk_full()
             }
-            Self::File(error) => format!("Couldn't write the file: {error}."),
-            error => format!("The download from {site} doesn't work: {error}."),
+            Self::File(error) => l10n().download_not_written(error.to_string()),
+            error => l10n().download_failed(site, error.to_string()),
         }
     }
 }

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use curiosa_core::{CallError, quality_menu};
+use curiosa_core::{CallError, l10n, quality_menu};
 use curiosa_video::{State, video};
 use iced::widget::{
     button, center, column, container, mouse_area, opaque, row, slider, space, stack, text,
@@ -75,22 +75,23 @@ impl Watch {
             let (heading, more) = words::split(&why);
             let heading = text(heading.to_owned()).size(26).font(look::BOLD).line_height(1.15);
             let more = (!more.is_empty()).then(|| text(more.to_owned()).size(18).center());
-            let retry = look::filled("Try again", look::BOLD)
+            let retry = look::filled(l10n().try_again(), look::BOLD)
                 .style(look::primary)
                 .on_press(crate::Message::Reload);
             let content = column![heading.center(), more, retry].spacing(18).align_x(Center);
             return black(content.max_width(520).into()).into();
         }
         if self.player.is_none() && self.is_hidden() {
-            let (heading, more) = words::split(words::HIDDEN_AI_VIDEO);
-            let watch = look::filled("Watch anyway", look::BOLD)
+            let why = l10n().hidden_ai_video();
+            let (heading, more) = words::split(&why);
+            let watch = look::filled(l10n().watch_anyway(), look::BOLD)
                 .style(look::primary)
                 .on_press(watch(Message::WatchAnyway));
             let heading = text(heading.to_owned()).size(26).font(look::BOLD).line_height(1.15);
             let content = column![heading, text(more.to_owned()).size(18).center(), watch];
             return black(content.spacing(18).align_x(Center).max_width(520).into()).into();
         }
-        let Some(player) = &self.player else { return black(text("Loading…").into()).into() };
+        let Some(player) = &self.player else { return black(text(l10n().loading()).into()).into() };
 
         let state = player.video.state();
         let playing = matches!(state, State::Playing | State::Buffering);
@@ -105,7 +106,7 @@ impl Watch {
                 mouse::Interaction::Idle
             });
         let waiting = matches!(state, State::Loading | State::Buffering)
-            .then(|| center(text("Loading…").color(Color::WHITE)));
+            .then(|| center(text(l10n().loading()).color(Color::WHITE)));
         let title = (fullscreen && show).then(|| {
             let creator = self.item.as_ref().and_then(|item| item.creator.as_ref());
             let creator = creator.map(|creator| text(&creator.name));
@@ -113,12 +114,13 @@ impl Watch {
             container(column![title, creator]).padding([14, 24]).width(Fill).style(look::over_video)
         });
         let carried = self.playback.carried().map(|from| {
-            let words = text(format!("Carried on from {}", words::time(from)));
-            let start = button(container(text("Start over").font(look::BOLD)).center_y(Fill))
-                .height(look::HEIGHT)
-                .padding(0)
-                .style(look::link)
-                .on_press(watch(Message::StartOver));
+            let words = text(l10n().continued_from(words::time(from)));
+            let start =
+                button(container(text(l10n().start_over()).font(look::BOLD)).center_y(Fill))
+                    .height(look::HEIGHT)
+                    .padding(0)
+                    .style(look::link)
+                    .on_press(watch(Message::StartOver));
             let content = row![words, start].spacing(18).align_y(Center);
             opaque(container(content).padding([4, 14]).style(look::over_video))
         });
@@ -166,18 +168,20 @@ impl Watch {
             .style(look::volume_slider);
 
         let subtitles = (!video.subtitle_tracks().is_empty()).then(|| {
-            let shown = if video.subtitles().is_some() { "Subtitles on" } else { "Subtitles off" };
-            words_button(shown.into(), Message::ToggleMenu)
+            let on = video.subtitles().is_some();
+            let shown = if on { l10n().subtitles_on() } else { l10n().subtitles_off() };
+            words_button(shown, Message::ToggleMenu)
         });
-        let speed = words_button(format!("{}×", video.speed()), Message::ToggleMenu);
+        let speed = words_button(l10n().speed_times(video.speed()), Message::ToggleMenu);
         let quality = quality_menu(self.streams()).into_iter();
         let quality = quality.filter(|choice| Some(choice.stream) == player.stream);
         // What it chose by itself.
         let mut quality = quality.map(|choice| match video.size() {
-            Some((_, height)) if choice.name == "Automatic" => format!("Automatic, {height}p"),
+            Some((_, height)) if choice.name == l10n().automatic() => l10n().automatic_now(height),
             _ => choice.name,
         });
-        let other = || if player.stream.is_none() { "Downloaded" } else { "Quality" }.into();
+        let from_file = player.stream.is_none();
+        let other = || if from_file { l10n().downloaded() } else { l10n().quality() };
         let quality = words_button(quality.next().unwrap_or_else(other), Message::ToggleMenu);
         let full = if fullscreen { Icon::LeaveFullscreen } else { Icon::Fullscreen };
         let full = look::icon_button(full, 22.0, white).on_press(crate::Message::Fullscreen);
@@ -197,7 +201,7 @@ impl Watch {
     /// Quality, speed and subtitles.
     fn menu<'a>(&'a self, player: &'a Player) -> Element<'a> {
         let video = &player.video;
-        let column_of = |title, choices: Vec<(String, bool, Message)>| {
+        let column_of = |title: String, choices: Vec<(String, bool, Message)>| {
             let choices = choices.into_iter().map(|(words, chosen, message)| {
                 let font = if chosen { look::BOLD } else { look::FONT };
                 button(container(text(words).font(font)).center_y(Fill))
@@ -216,24 +220,25 @@ impl Watch {
             let chosen = Some(choice.stream) == player.stream;
             (choice.name, chosen, Message::Quality(Some(choice.stream)))
         });
-        let file = ("Downloaded".into(), player.stream.is_none(), Message::Quality(None));
+        let file = (l10n().downloaded(), player.stream.is_none(), Message::Quality(None));
         let quality = self.file.is_some().then_some(file).into_iter().chain(quality);
         let speeds = SPEEDS.into_iter();
-        let speeds = speeds
-            .map(|speed| (format!("{speed}×"), speed == video.speed(), Message::Speed(speed)));
+        let speeds = speeds.map(|speed| {
+            (l10n().speed_times(speed), speed == video.speed(), Message::Speed(speed))
+        });
         let tracks = video.subtitle_tracks();
         let subtitles = (!tracks.is_empty()).then(|| {
             let shown = video.subtitles();
-            let off = ("Off".into(), shown.is_none(), Message::Subtitles(None));
+            let off = (l10n().off(), shown.is_none(), Message::Subtitles(None));
             let tracks = tracks.into_iter().map(|track| {
-                let name = track.title.or(track.language).unwrap_or_else(|| "On".into());
+                let name = track.title.or(track.language).unwrap_or_else(|| l10n().on());
                 let chosen = shown.as_ref() == Some(&track.id);
                 (name, chosen, Message::Subtitles(Some(track.id)))
             });
-            column_of("Subtitles", std::iter::once(off).chain(tracks).collect())
+            column_of(l10n().subtitles(), std::iter::once(off).chain(tracks).collect())
         });
-        let content = row![column_of("Quality", quality.collect())]
-            .push(column_of("Speed", speeds.collect()))
+        let content = row![column_of(l10n().quality(), quality.collect())]
+            .push(column_of(l10n().speed(), speeds.collect()))
             .push(subtitles);
         container(content.spacing(26))
             .padding([14, 18])
@@ -289,9 +294,9 @@ impl Watch {
         let creator = self.item.as_ref().and_then(|item| item.creator.as_ref());
         let facts = [
             creator.map(|creator| creator.name.clone()),
-            Some(if playing { "playing".into() } else { "paused".into() }),
+            Some(if playing { l10n().playing() } else { l10n().paused() }),
             player.video.duration().map(|duration| {
-                format!("{} of {}", words::time(self.playback.position()), words::time(duration))
+                l10n().position_of(words::time(self.playback.position()), words::time(duration))
             }),
         ];
         let facts = facts.into_iter().flatten().collect::<Vec<_>>().join(", ");

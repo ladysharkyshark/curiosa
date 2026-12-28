@@ -34,7 +34,7 @@ video, so nothing about video could be taken from there.
 | Material 3, with colours from the wallpaper or cover, and springy motion | Our green and pink, Alegreya Sans, Material Symbols Sharp and square corners. Material's parts get our colours and shapes in one file, `Theme.kt` | The owner wants one look on both. The numbers come from `look.rs` |
 | Database, search, network and settings are in Kotlin | All of it stays in `curiosa-core`. No Room, no DataStore, no HTTP in Kotlin, except in Media3 | It exists, it is tested, and Linux uses it |
 | Rust is called with short blocking functions | Also `async` functions, because most of our calls wait for a site | See "Between Kotlin and Rust" |
-| One error with a text | Typed errors, with the words from `words.rs` | One was too little, says Obelus |
+| One error with a text | Typed errors, with the words from the core's [Fluent files](text.md) | One was too little, says Obelus |
 | Music goes on in a service, with a notification | A video goes on in a small window, without either. See "Leaving the app" | The owner chose it |
 | Pictures are kept by Coil | Coil only draws and keeps them in memory. The core loads them | The core knows which hosts are allowed, and what incognito means |
 | Asks for access to all files | Asks for nothing at the start | We don't read other files |

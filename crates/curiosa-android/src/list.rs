@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use curiosa_core::types::{Creator, CreatorItem, Error, HomeSection};
-use curiosa_core::{CallError, Feed, FeedState, PageRequest, Share, SiteCreator, What, words};
+use curiosa_core::{
+    CallError, Feed, FeedState, PageRequest, Share, SiteCreator, What, l10n, words,
+};
 
 use crate::core::Core;
 use crate::known::{Known, Person, Rows, VideoRow};
@@ -348,7 +350,7 @@ impl Inner {
             above.splice(0..0, missing.map(|words| Note { words, action: None }));
         }
         let hidden = if feed.hides_creator() {
-            Some(words::HIDDEN_AI_CREATOR.into())
+            Some(l10n().hidden_ai_creator())
         } else {
             words::hidden_ai(feed.hidden())
         };
@@ -528,7 +530,7 @@ mod tests {
         assert_eq!(creator.facts, "On Alpha, 36 videos, 212K subscribers there");
         list.mark_creator(true);
         let view = list.read();
-        assert_eq!(view.above[0].words, words::HIDDEN_AI_CREATOR);
+        assert_eq!(view.above[0].words, l10n().hidden_ai_creator());
         assert!(view.creator.unwrap().ai);
     }
 }

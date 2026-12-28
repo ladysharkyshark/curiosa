@@ -6,7 +6,7 @@
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
-use curiosa_core::{Library, LibraryError};
+use curiosa_core::{Library, LibraryError, l10n};
 use iced::widget::{button, column, container, text, text_input};
 use iced::{Fill, Task, Theme, padding};
 
@@ -57,11 +57,11 @@ pub fn set_away(library: &Library, away: bool) -> Result<(), LibraryError> {
 /// Sets a new password. This takes a moment, on purpose.
 pub fn set(library: &Library, password: &str) -> Result<(), String> {
     let hash = Argon2::default().hash_password(password.as_bytes());
-    let hash = hash.map_err(|error| error.to_string())?.to_string();
+    let hash = hash.map_err(|error| l10n().lock_not_changed(error.to_string()))?.to_string();
     let change = library.change_settings(|settings| {
         settings.other.insert(HASH.into(), hash);
     });
-    change.map_err(|error| error.to_string())
+    change.map_err(|error| l10n().lock_not_changed(error.to_string()))
 }
 
 pub fn remove(library: &Library) -> Result<(), LibraryError> {
@@ -114,22 +114,23 @@ impl Lock {
             .style(look::field);
         let field = container(field)
             .style(|theme: &Theme| container::background(theme.palette().background));
-        let unlock = button(container(text("Unlock").size(17).font(look::BOLD)).center(Fill))
-            .width(Fill)
-            .height(48)
-            .padding(0)
-            .style(look::primary)
-            .on_press_maybe((!self.checking).then_some(crate::Message::Lock(Message::Submit)));
+        let unlock =
+            button(container(text(l10n().unlock()).size(17).font(look::BOLD)).center(Fill))
+                .width(Fill)
+                .height(48)
+                .padding(0)
+                .style(look::primary)
+                .on_press_maybe((!self.checking).then_some(crate::Message::Lock(Message::Submit)));
         let state = if self.checking {
-            text("Checking…")
+            text(l10n().checking())
         } else if self.wrong {
-            text("That isn't the password.").style(text::warning)
+            text(l10n().password_wrong()).style(text::warning)
         } else {
             text("")
         };
         let form = column![
             container(look::name(72.0)).padding(padding::bottom(16)),
-            text("Password").size(17),
+            text(l10n().password()).size(17),
             field,
             unlock,
             state,

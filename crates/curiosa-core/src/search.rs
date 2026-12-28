@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::l10n;
 use crate::types::{Features, Info, Query, Sort, Timestamp, VideoItem};
 
 /// What someone searches for, on all sites.
@@ -26,41 +27,54 @@ pub struct Search {
 const DAY: u64 = 24 * 60 * 60;
 
 /// Every order that someone can choose, with its name.
-pub const SORTS: [(Sort, &str); 5] = [
-    (Sort::Relevance, "Relevance"),
-    (Sort::Newest, "Newest"),
-    (Sort::MostViewed, "Most viewed"),
-    (Sort::TopRated, "Top rated"),
-    (Sort::Longest, "Longest"),
-];
+pub fn sorts() -> [(Sort, String); 5] {
+    [
+        (Sort::Relevance, l10n().sort_by_relevance()),
+        (Sort::Newest, l10n().sort_by_newest()),
+        (Sort::MostViewed, l10n().sort_by_most_viewed()),
+        (Sort::TopRated, l10n().sort_by_top_rated()),
+        (Sort::Longest, l10n().sort_by_longest()),
+    ]
+}
 
 /// `min_duration` and `max_duration`.
 pub type Lengths = (Option<u32>, Option<u32>);
 
 /// What someone can choose for [`Lengths`].
-pub const LENGTHS: [(Lengths, &str); 4] = [
-    ((None, None), "Any"),
-    ((None, Some(10 * 60)), "Up to 10 minutes"),
-    ((Some(10 * 60), Some(40 * 60)), "10 to 40 minutes"),
-    ((Some(40 * 60), None), "Over 40 minutes"),
-];
+pub fn lengths() -> [(Lengths, String); 4] {
+    [
+        ((None, None), l10n().filter_length_any()),
+        ((None, Some(10 * 60)), l10n().filter_length_short()),
+        ((Some(10 * 60), Some(40 * 60)), l10n().filter_length_medium()),
+        ((Some(40 * 60), None), l10n().filter_length_long()),
+    ]
+}
 
 /// What someone can choose for `uploaded_within`.
-pub const AGES: [(Option<Duration>, &str); 5] = [
-    (None, "Any time"),
-    (Some(Duration::from_secs(DAY)), "Today"),
-    (Some(Duration::from_secs(7 * DAY)), "This week"),
-    (Some(Duration::from_secs(30 * DAY)), "This month"),
-    (Some(Duration::from_secs(365 * DAY)), "This year"),
-];
+pub fn ages() -> [(Option<Duration>, String); 5] {
+    let days = |days| Some(Duration::from_secs(days * DAY));
+    [
+        (None, l10n().filter_uploaded_any()),
+        (days(1), l10n().filter_uploaded_day()),
+        (days(7), l10n().filter_uploaded_week()),
+        (days(30), l10n().filter_uploaded_month()),
+        (days(365), l10n().filter_uploaded_year()),
+    ]
+}
 
 /// What someone can choose for `min_height`.
-pub const HEIGHTS: [(Option<u32>, &str); 4] = [
-    (None, "Any"),
-    (Some(720), "720p and up"),
-    (Some(1080), "1080p and up"),
-    (Some(2160), "2160p and up"),
-];
+pub fn heights() -> [(Option<u32>, String); 4] {
+    [None, Some(720), Some(1080), Some(2160)].map(|height| {
+        let name = height
+            .map_or_else(|| l10n().filter_quality_any(), |height| l10n().filter_quality(height));
+        (height, name)
+    })
+}
+
+/// For searching all of this many sites.
+pub fn all_sites(count: usize) -> String {
+    if count == 2 { l10n().all_of_two() } else { l10n().all_of_more() }
+}
 
 /// A part of a [`Search`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

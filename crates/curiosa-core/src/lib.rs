@@ -37,6 +37,7 @@ mod feed;
 mod firefox;
 mod hosts;
 mod http;
+mod l10n;
 mod library;
 mod masked;
 mod playback;
@@ -64,6 +65,7 @@ pub use download::DownloadChanges;
 pub use feed::{Feed, FeedState, PageRequest, What};
 pub use firefox::USER_AGENT;
 pub use http::{Body, Browser, Cookie, Cookies, Engine, Fetch, Request, Response};
+pub use l10n::{L10n, L10nLanguage, NewOfSubscriptions, l10n};
 pub use library::{
     Cursor, Download, DownloadId, DownloadState, HidingList, Imported, Library, LibraryError,
     Login, NewVideo, Page, Playlist, PlaylistId, PlaylistVideo, Progress, Seen, Settings, Share,
