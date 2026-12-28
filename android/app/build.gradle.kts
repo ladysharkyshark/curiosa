@@ -1,16 +1,31 @@
 import com.android.build.api.variant.Variant
+import com.mikepenz.aboutlibraries.plugin.StrictMode
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.aboutlibraries)
     // It comes with the Kotlin plugin.
     id("org.jetbrains.kotlin.plugin.parcelize")
 }
 
 // Phones use arm64-v8a. For an emulator on a PC, build with -Pabi=x86_64.
 val targetAbi = providers.gradleProperty("abi").getOrElse("arm64-v8a")
+
+// The version of both apps, such as 1.2.3.
+val appVersion =
+    providers
+        .fileContents(rootProject.layout.projectDirectory.file("../Cargo.toml"))
+        .asText
+        .map { toml ->
+            requireNotNull(Regex("""\[workspace\.package]\s+version = "(\d+\.\d+\.\d+)"""").find(toml)) {
+                    "Cargo.toml has no version like 1.2.3 below [workspace.package]"
+                }
+                .groupValues[1]
+        }
+        .get()
 
 android {
     namespace = "io.github.ladysharkyshark.curiosa"
@@ -27,8 +42,10 @@ android {
         applicationId = "io.github.ladysharkyshark.curiosa"
         minSdk = 37
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.0.1"
+        versionName = appVersion
+        // Android only updates to a higher number: 1.2.3 becomes 1002003.
+        versionCode =
+            appVersion.split(".").fold(0) { code, part -> code * 1000 + part.toInt() }.coerceAtLeast(1)
         // JNA ships libraries for many ABIs. We only build Rust for this one.
         ndk { abiFilters += targetAbi }
     }
@@ -74,6 +91,29 @@ android {
 // Its sheets, sliders and pulling to refresh.
 kotlin { compilerOptions { optIn.add("androidx.compose.material3.ExperimentalMaterial3Api") } }
 
+// Lists the licenses of the libraries below for the app. licenses.sh does the same for Rust.
+aboutLibraries {
+    // The same result everywhere, also without internet.
+    offlineMode = true
+    collect {
+        includePlatform = false
+        // The license texts, which the libraries themselves don't contain.
+        configPath = file("../licenses")
+    }
+    // Stops the build if a new library has another license. If that's fine, add the library here, and
+    // its license text to `licenses`.
+    license {
+        strictMode = StrictMode.FAIL
+        allowedLicenses = listOf("Apache-2.0")
+        allowedLicensesMap =
+            mapOf(
+                "MIT" to listOf("org.checkerframework:checker-qual"),
+                // Can be used under this one or the Apache License. We use the Apache License.
+                "LGPL-2.1-or-later" to listOf("net.java.dev.jna:jna"),
+            )
+    }
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
@@ -85,6 +125,7 @@ dependencies {
     implementation(libs.androidx.media3.ui.compose)
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.webkit)
+    implementation(libs.aboutlibraries.compose.material3)
     implementation(libs.coil.compose)
 
     // Both are needed by the Kotlin code that UniFFI generates.

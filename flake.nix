@@ -76,6 +76,8 @@
             toolchain
             android.androidsdk
             jdk
+            pkgs.cargo-about # For licenses.sh, together with jq.
+            pkgs.jq
             pkgs.cmake # Builds BoringSSL, for `wreq`, and Git patches it.
             pkgs.ffmpeg-headless # Makes the test videos.
             pkgs.git
@@ -173,7 +175,7 @@
       # Cargo.lock, a Cargo.toml or this flake changes.
       craneLib = (crane.mkLib pkgs).overrideToolchain rust;
       source = {
-        version = "0.0.0";
+        inherit ((nixpkgs.lib.importTOML ./Cargo.toml).workspace.package) version;
         src = nixpkgs.lib.fileset.toSource {
           root = ./.;
           fileset = nixpkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./plugins ];
@@ -247,6 +249,13 @@
         meta.mainProgram = "curiosa-publish";
       });
 
+      # Makes the key for releases of the Android app. The owner runs it once.
+      makeReleaseKey = pkgs.writeShellApplication {
+        name = "make-release-key";
+        runtimeInputs = [ pkgs.gh pkgs.jdk21_headless ];
+        text = builtins.readFile ./release/make-key.sh;
+      };
+
       # Makes plugins components. It comes with Rust, but not in PATH.
       wasmLinker.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER =
         "${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld";
@@ -289,7 +298,7 @@
       ] ++ pkgs.lib.concatLists (pkgs.lib.mapAttrsToList (name: value: [ "--set" name value ]) environment);
     in
     {
-      packages.${system} = { default = curiosa; inherit curiosa plugins publish; };
+      packages.${system} = { default = curiosa; inherit curiosa plugins publish; make-release-key = makeReleaseKey; };
 
       devShells.${system} = {
         # Two coding agents, and what they read the issues with.

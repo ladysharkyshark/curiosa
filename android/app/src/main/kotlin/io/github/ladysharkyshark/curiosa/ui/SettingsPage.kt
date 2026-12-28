@@ -101,6 +101,8 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
             Line(labels.log, labels.logDetails) {
                 onOpen(Page.Log)
             }
+            Heading(labels.about)
+            Line(labels.licenses, labels.licensesDetails) { onOpen(Page.Licenses) }
         }
     }
     val choice = @Composable { words: String, isChosen: Boolean, new: Settings ->

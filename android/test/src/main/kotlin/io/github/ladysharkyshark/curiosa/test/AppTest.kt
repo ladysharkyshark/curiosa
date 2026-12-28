@@ -582,5 +582,11 @@ class AppTest {
         press("Log")
         find(By.desc("Share the log"))
         screenshot("log")
+
+        device.pressBack()
+        scrollTo("Of the free software")
+        press("Licenses")
+        find(By.textContains("AboutLibraries Core"))
+        screenshot("licenses")
     }
 }

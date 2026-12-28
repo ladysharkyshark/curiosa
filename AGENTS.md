@@ -13,6 +13,7 @@ the others. So whatever the next one has to know belongs here, in `docs`, or in 
 | [Issues](https://github.com/ladysharkyshark/curiosa/issues) | Everything that is left to do |
 | [docs/decisions.md](docs/decisions.md) | What the owner decided. Don't reopen these without a reason |
 | [docs/building.md](docs/building.md) | Nix, CI, Android builds, and the tests |
+| [docs/releasing.md](docs/releasing.md) | How a new version gets to people. It needs nobody's approval |
 | [docs/video.md](docs/video.md) | Traps in GStreamer, Wayland and the compositors |
 | [docs/sites.md](docs/sites.md) | How the sites behave, and how to test with them without being blocked |
 | [docs/text.md](docs/text.md) | How to add or change a text of the apps, or a language |
@@ -65,6 +66,12 @@ With `RUSTFLAGS=-Dwarnings` and `RUSTDOCFLAGS=-Dwarnings`, as in CI. Also run `.
 changes to `curiosa-video`, `./android.sh` after changes to `curiosa-core`, and `nix build` after
 changes to `flake.nix` or dependencies. While you fix something, only repeat the tests that failed. A
 change to documents needs none of this.
+
+## Changelog and releases
+
+If people notice your change, add a line below "Next" in [CHANGELOG.md](CHANGELOG.md) in the same commit. When it
+is finished and tested, release it as [docs/releasing.md](docs/releasing.md) says. Raising the version on `master` is all it
+takes, and it can't be taken back.
 
 ## Rules
 
