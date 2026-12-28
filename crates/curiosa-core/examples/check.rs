@@ -4,21 +4,28 @@
 //! cargo run -p curiosa-core --example check -- FOLDER_WITH_PLUGINS [search terms]
 //! ```
 //!
+//! It waits a few seconds before each step, because sites refuse someone who asks for much at once.
+//!
 //! It prints no titles, names or addresses, so the output can be shared.
 
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use curiosa_core::types::{Features, HomeSection, Protocol, Query, Sort, Stream, VideoPage};
+use curiosa_core::types::{
+    CommentPage, Features, HomeSection, Protocol, Query, Sort, Stream, VideoPage,
+};
 use curiosa_core::{Core, Library, Setup, Site};
 use futures_util::StreamExt;
+
+const PAUSE: Duration = Duration::from_secs(5);
 
 async fn step<T, E: Debug>(
     name: &str,
     call: impl Future<Output = Result<T, E>>,
     describe: impl Fn(&T) -> String,
 ) -> Option<T> {
+    tokio::time::sleep(PAUSE).await;
     let start = Instant::now();
     let result = call.await;
     let time = start.elapsed().as_millis();
@@ -147,7 +154,18 @@ async fn check(site: Arc<dyn Site>, text: &str) {
     }
     if site.info().features.contains(Features::COMMENTS) {
         let id = found.items[0].id.clone();
-        step("comments", site.comments(id, None), |page| page.items.len().to_string()).await;
+        let describe = |page: &CommentPage| page.items.len().to_string();
+        let first = step("comments", site.comments(id.clone(), None), describe).await;
+        if let Some((first, next)) = first.and_then(|page| Some((page.items, page.next?))) {
+            let describe = |page: &CommentPage| {
+                let old = page.items.iter().filter(|new| first.iter().any(|old| old.id == new.id));
+                format!("{}, {} of them again", page.items.len(), old.count())
+            };
+            step("comments, page 2", site.comments(id, Some(next)), describe).await;
+        }
+    }
+    if site.info().features.contains(Features::AI_VIDEOS) {
+        step("AI videos", site.ai_videos(None), page).await;
     }
     let mut kinds: Vec<&str> = Vec::new();
     for creator in found.items.iter().filter_map(|item| item.creator.as_ref()) {

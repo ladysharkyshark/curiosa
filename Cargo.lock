@@ -4396,6 +4396,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-xvideos"
+version = "0.0.0"
+dependencies = [
+ "curiosa-plugin",
+ "futures-util",
+ "scraper",
+ "serde_json",
+]
+
+[[package]]
 name = "png"
 version = "0.17.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"

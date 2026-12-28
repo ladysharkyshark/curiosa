@@ -1,7 +1,7 @@
 # Curiosa
 
 An app for Linux that browses, plays and downloads porn from several sites in one place. Early days:
-so far it searches PornHub and xHamster together, plays and downloads videos, and keeps your history,
+so far it searches PornHub, xHamster and XVideos together, plays and downloads videos, and keeps your history,
 subscriptions and playlists on your computer. It can use your accounts there to show your favourites and
 who you follow. [The roadmap](ROADMAP.md) explains the plan, and
 [the issues](https://github.com/ladysharkyshark/curiosa/issues) are what is left to do.
@@ -83,7 +83,7 @@ look through a log before you share it: some classes on a page can say what sect
 ```sh
 nix develop
 cargo build --profile plugin --target wasm32-unknown-unknown -p plugin-lewdex -p plugin-pornhub \
-  -p plugin-xhamster
+  -p plugin-xhamster -p plugin-xvideos
 CURIOSA_PLUGINS=target/wasm32-unknown-unknown/plugin cargo run --release -p curiosa
 ```
 

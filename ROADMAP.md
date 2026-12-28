@@ -30,7 +30,7 @@ work on them.
 | Plugins | WebAssembly components with a WIT interface, run by wasmtime |
 | HTTP | In the core, imitating a browser with `wreq`. Plugins never open connections |
 | Plugin repos | Git repos with an index and signed `.wasm` files, read over HTTPS. See [docs/plugin-repos.md](docs/plugin-repos.md) |
-| First sites | PornHub and xHamster, then Lewdex, a library of someone's own videos on their own server |
+| First sites | PornHub and xHamster, then Lewdex, a library of someone's own videos on their own server, and XVideos |
 | Accounts | Optional, by importing cookies from a browser or with a token. View-only, unless someone lets a site know what they watch and like |
 | Checks such as Cloudflare's | You pass them in your own browser, and the core reuses its clearance cookie. No web view in the Linux app, no automatic solving |
 | Telemetry | None of ours. Reporting views to a site is off by default |
@@ -81,7 +81,7 @@ Android will call the same core, so it is shaped for that from the start:
 - `Feed` mixes the sites (`feed.rs`). Each gets places in regular distances, by the size of its library and
   the setting `shares`. Videos without a place wait, and a site is only asked for its next page when they
   soon run out. What someone has seen never moves.
-- A plugin says how many videos its site has with `library-size`. For PornHub and xHamster it is a rough
+- A plugin says how many videos its site has with `library-size`. For the large sites it is a rough
   fixed number, because only the number of digits matters much. Lewdex counts, which is one more request a
   day to someone's own server.
 - Videos that were made with AI are hidden in the core (`library/ai.rs`), so that all apps do the same. A

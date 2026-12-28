@@ -178,6 +178,42 @@ a browser. Requests without a login start without any, and look like Firefox.
   the uploader's name.
 - When a search finds nothing, it shows unrelated videos and doesn't say so.
 
+## XVideos
+
+Looked at on 2026-12-28, without a login, from about 60 pages with 10 seconds or more between them. The site
+never refused, and showed no robot check or age check.
+
+- It has a straight, a gay and a trans section. Each address has the videos of only one, without any cookie:
+  `/` and `/new/1`, `/gay` and `/gay/1`, `/trans` and `/trans/1`. A search takes `typef=gay` or
+  `typef=shemale`. Pages count from 0, so the second one is 1. So the plugin loads three pages for each list.
+- `/best` leads to the last month that is over, such as `/best/2026-11`, and only exists for the straight
+  section. For the others, popular is a search for "gay" or "trans" with `sort=views&datef=week`. Without a
+  word, the search finds nothing.
+- `/best` comes from a newer version of the site, and its HTML is built differently.
+- The links in lists can have more between the ID and the title, such as `/video.ID/123/0/title`. Any title
+  works, because the site redirects to the right one. A missing video is a 404.
+- Lists only say how old a video is if they are sorted by date or have a filter for it.
+- A search only has steps for the length, and none for everything below 10 minutes. The plugin leaves
+  out what is shorter than 3 minutes then. The longest age is 6 months, and the best quality 1080p and more.
+- A creator's videos are JSON at `/channels/NAME/videos/new/0`, with 36 on a page. It mixes the
+  sections of someone who has videos in several. Channels are linked as `/NAME`, and `/channels/NAME` is the
+  same page. The addresses of their pictures expire after about 3 hours.
+- Some pictures in lists have `THUMBNUM` in their address, where a script puts one of the numbers in
+  `data-thumbs`, or any. The plugin takes the first, or 1.
+- Comments need the number of the video from its page, and come 10 at a time. The next page needs the IDs of
+  all that came before (`loaded_ids`), or it starts again from the top.
+- One HLS playlist has all heights, so automatic quality works. The MP4 files are small, 240p and 360p. Both
+  expire after 3 hours, and subtitles after one. The servers want no `Referer`.
+- The settings in a video's page (`window.xv.conf`) have the visitor's IP address, so never log them.
+- AI videos have the category `ai` in `window.wpn_categories` on their page. The category `trans_ai` beside it
+  doesn't count, and tags are the uploader's.
+- Nothing in lists says that a video is AI, except for the category `/c/AI-239`, which has no gay or trans
+  version. Use it in its usual order, without a filter. Then all 81 videos on three of its pages had AI in the
+  title or the uploader's name, and both that were opened had the mark. The first pages have videos of the last
+  days, and page 9 has older ones.
+- With a filter or by date, the category also has ordinary videos: of 27 on a page, up to 10 had no AI in their
+  title or uploader this week, and by date 19 of 24. Of six such videos that were opened, one had the mark.
+
 ## Lewdex
 
 Someone's own server, so nothing here can block us. Its `docs/api.md` describes the API that the plugin

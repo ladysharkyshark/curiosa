@@ -257,7 +257,7 @@ androidComponents {
                 .addGeneratedSourceDirectory(buildPlugins, BuildPlugins::outputDir)
         }
     }
-    val real = listOf("lewdex", "pornhub", "xhamster").associateBy { "plugin-$it" }
+    val real = listOf("lewdex", "pornhub", "xhamster", "xvideos").associateBy { "plugin-$it" }
     val addReal = tasksFor("Real", "", real)
     val addSample = tasksFor("Sample", "made-up", mapOf("test-plugin" to "test_plugin"))
     // Cargo builds both to the same place, from where they are copied.

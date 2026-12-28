@@ -1,0 +1,75 @@
+{
+ "form": "",
+ "posts": {
+  "nb_posts_total": 12,
+  "ids": [
+   "1100000000000000001",
+   "1100000000000000002",
+   "1100000000000000009"
+  ],
+  "children": {
+   "1100000000000000001": 1
+  },
+  "posts": {
+   "1100000000000000002": {
+    "id": "1100000000000000002",
+    "date": "Jan 9, 2025, 3:51\u202fAM",
+    "time_diff": "1 year ago",
+    "profile": "sample user 2",
+    "name": "Sample User 2",
+    "pic": "",
+    "message": "Second",
+    "votes": {
+     "nb": 0,
+     "nbb": 0,
+     "user": null
+    }
+   },
+   "1100000000000000001": {
+    "id": "1100000000000000001",
+    "date": "Jan 9, 2025, 3:51\u202fAM",
+    "time_diff": "1 year ago",
+    "profile": "sample user 1",
+    "name": "Sample User 1",
+    "pic": "",
+    "message": "Sample caf&eacute;<br />comment &amp; text",
+    "votes": {
+     "nb": 16,
+     "nbb": 15,
+     "user": null
+    },
+    "replies": {
+     "nb_posts_total": 1,
+     "ids": [
+      "1100000000000000003"
+     ],
+     "children": [],
+     "posts": {
+      "1100000000000000003": {
+       "id": "1100000000000000003",
+       "date": "Jan 9, 2025, 3:51\u202fAM",
+       "time_diff": "1 year ago",
+       "profile": "sample channel 1",
+       "name": "Sample Channel 1",
+       "pic": "",
+       "message": "A reply",
+       "votes": {
+        "nb": 2,
+        "nbb": 0,
+        "user": null
+       }
+      }
+     },
+     "nb_by_page": 50,
+     "nb_after": 0,
+     "id_post_end": "1100000000000000003"
+    }
+   }
+  },
+  "nb_by_page": 10,
+  "nb_after": 2,
+  "id_post_end": "1100000000000000002"
+ },
+ "result": true,
+ "code": 0
+}

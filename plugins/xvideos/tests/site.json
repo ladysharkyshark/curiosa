@@ -1,0 +1,56 @@
+{
+ "video": {
+  "id": "uabcdef1234",
+  "url": "https://www.xvideos.com/video.uabcdef1234/sample_title_7"
+ },
+ "creator": {
+  "id": "channels/sample_channel_1",
+  "url": "https://www.xvideos.com/channels/sample_channel_1"
+ },
+ "pages": [
+  {
+   "url": "https://www.xvideos.com/video.uabcdef1234/",
+   "file": "video.html"
+  },
+  {
+   "url": "https://www.xvideos.com/threads/video-comments/get-posts/",
+   "file": "comments.json"
+  },
+  {
+   "url": "https://www.xvideos.com/channels/sample_channel_1/videos/new/",
+   "file": "videos.json"
+  },
+  {
+   "url": "https://www.xvideos.com/channels/sample_channel_1",
+   "file": "channel.html"
+  },
+  {
+   "url": "https://www.xvideos.com/best",
+   "file": "best.html"
+  },
+  {
+   "url": "https://www.xvideos.com/?k=",
+   "file": "search.html"
+  },
+  {
+   "url": "https://www.xvideos.com/c/AI-239",
+   "file": "search.html"
+  },
+  {
+   "url": "https://www.xvideos.com/new/",
+   "file": "front.html"
+  },
+  {
+   "url": "https://www.xvideos.com/gay",
+   "file": "front.html"
+  },
+  {
+   "url": "https://www.xvideos.com/trans",
+   "file": "front.html"
+  },
+  {
+   "url": "https://www.xvideos.com/",
+   "file": "front.html"
+  }
+ ]
+}
