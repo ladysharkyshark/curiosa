@@ -327,7 +327,7 @@ class OpenVideo(context: Context, private val curiosa: Curiosa, val site: String
                     .filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
                     .map { group ->
                         val format = group.getTrackFormat(0)
-                        val name = format.label ?: format.language ?: "Subtitles"
+                        val name = format.label ?: format.language ?: labels.subtitles
                         SubtitleChoice(name, group.isSelected, group)
                     }
             _playing.update { it.copy(subtitles = subtitles) }

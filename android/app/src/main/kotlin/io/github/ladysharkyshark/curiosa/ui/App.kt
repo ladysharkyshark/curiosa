@@ -47,6 +47,7 @@ import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.Start
+import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.pageSaver
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,9 +57,9 @@ val BAR = 64.dp
 val SMALL_PLAYER = 72.dp
 
 private enum class Tab(val words: String, @param:DrawableRes val icon: Int, val page: Page) {
-    Home("Home", R.drawable.home, Page.Home),
-    Search("Search", R.drawable.search, Page.Search("")),
-    History("History", R.drawable.history, Page.History),
+    Home(labels.home, R.drawable.home, Page.Home),
+    Search(labels.search, R.drawable.search, Page.Search("")),
+    History(labels.history, R.drawable.history, Page.History),
 }
 
 @Composable
@@ -73,7 +74,7 @@ fun App(starting: StateFlow<Start>, isSmallWindow: StateFlow<Boolean>, videoPlac
                 Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             is Start.Failed ->
                 Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center) {
-                    Text("Curiosa can't start", style = MaterialTheme.typography.headlineSmall)
+                    Text(labels.cantStart, style = MaterialTheme.typography.headlineSmall)
                     Text(now.words, Modifier.padding(top = 8.dp))
                 }
             is Start.Ready -> Pages(now.curiosa, isSmallWindow, videoPlace)

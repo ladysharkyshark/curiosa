@@ -35,6 +35,10 @@ l10n().delete_file_question();
   `crates/curiosa-core/src/words.rs`.
 - American spelling: "favorites", "color", "canceled".
 
+On Android, text without arguments is in the list in `crates/curiosa-android/src/labels.rs`, and Kotlin gets it
+as `labels.showAll`. The rest is ready when it comes from Rust, inside the rows and views. Texts that only
+Android needs are in `android.ftl`. `AppTest.kt` looks for some of them on the screen.
+
 Logs aren't translated, and neither are the technical details at the end of some errors. Names of settings
 that a site has, and their descriptions, come from its plugin, so they aren't here either.
 

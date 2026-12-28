@@ -58,6 +58,7 @@ import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.OpenVideo
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
+import io.github.ladysharkyshark.curiosa.labels
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -186,7 +187,7 @@ fun PlayerLayer(
                         // Large, it has controls that react to a tap.
                         .then(
                             if (isMostlyLarge) Modifier
-                            else Modifier.clickable(onClickLabel = "Show the video") { goLarge() }
+                            else Modifier.clickable(onClickLabel = labels.showVideo) { goLarge() }
                         )
                 ) {
                     VideoBox(
@@ -254,7 +255,7 @@ private fun SmallPlayer(curiosa: Curiosa, video: OpenVideo, title: String) {
     Box(
         Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClickLabel = "Show the video") { curiosa.player.setLarge(true) }
+            .clickable(onClickLabel = labels.showVideo) { curiosa.player.setLarge(true) }
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -265,11 +266,11 @@ private fun SmallPlayer(curiosa: Curiosa, video: OpenVideo, title: String) {
                 style = MaterialTheme.typography.titleSmall,
             )
             if (playing.wanted && !playing.hasEnded) {
-                IconAction(R.drawable.pause, "Pause", onClick = video::togglePlay)
+                IconAction(R.drawable.pause, labels.pause, onClick = video::togglePlay)
             } else {
-                IconAction(R.drawable.play, "Play", onClick = video::togglePlay)
+                IconAction(R.drawable.play, labels.play, onClick = video::togglePlay)
             }
-            IconAction(R.drawable.close, "Close", onClick = curiosa.player::close)
+            IconAction(R.drawable.close, labels.close, onClick = curiosa.player::close)
         }
         if (playing.length > 0) {
             ProgressLine(

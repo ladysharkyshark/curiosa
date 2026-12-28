@@ -40,19 +40,19 @@ import io.github.ladysharkyshark.curiosa.core.Settings
 import io.github.ladysharkyshark.curiosa.core.Share
 import io.github.ladysharkyshark.curiosa.core.SiteSwitch
 import io.github.ladysharkyshark.curiosa.core.logText
+import io.github.ladysharkyshark.curiosa.core.qualityName
+import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.shareFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val HEIGHTS: List<UInt?> = listOf(null, 2160u, 1440u, 1080u, 720u, 480u)
 
-private fun nameOf(height: UInt?) = if (height == null) "Automatic" else "Up to ${height}p"
-
 private fun nameOf(share: Share) =
     when (share) {
-        Share.LESS -> "Less"
-        Share.NORMAL -> "Normal"
-        Share.MORE -> "More"
+        Share.LESS -> labels.shareLess
+        Share.NORMAL -> labels.shareNormal
+        Share.MORE -> labels.shareMore
     }
 
 @Composable
@@ -65,41 +65,41 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
         curiosa.changeSettings(new)
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Settings", onBack)
+        TopBar(labels.settings, onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(below)) {
-            Heading("Videos")
-            Line("Best quality", nameOf(settings.maxHeight)) { choosesHeight = true }
+            Heading(labels.playback)
+            Line(labels.settingQuality, qualityName(settings.maxHeight)) { choosesHeight = true }
             SwitchLine(
-                "Hide AI videos",
-                "Videos that a site or you marked as made with AI stay out of all lists.",
+                labels.settingHideAi,
+                labels.settingHideAiDetails,
                 settings.hideAi,
             ) {
                 change(settings.copy(hideAi = it))
             }
             SwitchLine(
-                "Pause history",
-                "What you watch is not added to it.",
-                settings.historyPaused,
+                labels.settingRemember,
+                labels.settingRememberDetails,
+                !settings.historyPaused,
             ) {
-                change(settings.copy(historyPaused = it))
+                change(settings.copy(historyPaused = !it))
             }
-            Heading("Sites")
+            Heading(labels.sites)
             for (site in settings.sites) {
                 SwitchLine(site.name, null, site.on) { on ->
                     val sites = settings.sites.map { if (it.id == site.id) it.copy(on = on) else it }
                     change(settings.copy(sites = sites))
                 }
             }
-            Heading("Mixed lists")
+            Heading(labels.mixedLists)
             Muted(
-                "How many videos of each site are in lists with others. Normal depends on its size.",
+                labels.mixedListsDetails,
                 Modifier.padding(horizontal = EDGE),
             )
             for (site in settings.sites.filter { it.on }) {
                 Line(site.name, nameOf(site.share)) { choosesShare = site }
             }
-            Heading("If something doesn't work")
-            Line("Log", "What Curiosa did, without titles or addresses. You can share it.") {
+            Heading(labels.somethingWrong)
+            Line(labels.log, labels.logDetails) {
                 onOpen(Page.Log)
             }
         }
@@ -119,7 +119,7 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
     if (choosesHeight) {
         Sheet({ choosesHeight = false }) {
             for (height in HEIGHTS) {
-                ChoiceLine(nameOf(height), height == settings.maxHeight) {
+                ChoiceLine(qualityName(height), height == settings.maxHeight) {
                     choosesHeight = false
                     change(settings.copy(maxHeight = height))
                 }
@@ -175,8 +175,8 @@ fun LogPage(below: PaddingValues, onBack: () -> Unit) {
     val log by produceState("") { value = withContext(Dispatchers.IO) { logText() } }
     val lines = remember(log) { log.lines() }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Log", onBack) {
-            IconAction(R.drawable.share, "Share the log") { context.shareFile("curiosa.log", log) }
+        TopBar(labels.log, onBack) {
+            IconAction(R.drawable.share, labels.logShare) { context.shareFile("curiosa.log", log) }
         }
         val state = rememberLazyListState()
         LaunchedEffect(lines) { state.scrollToItem(lines.lastIndex) }

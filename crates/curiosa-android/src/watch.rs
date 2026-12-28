@@ -353,7 +353,7 @@ impl Watch {
     /// Where the video went on from the last time, for some seconds after that. In words.
     pub fn carried(&self) -> Option<String> {
         let carried = self.0.state().playback.carried()?;
-        Some(format!("Carried on at {}", words::time(carried)))
+        Some(l10n().continued_from(words::time(carried)))
     }
 
     /// Remembers where the video is. Call this when the player closes.
@@ -552,7 +552,7 @@ impl Inner {
                 .name
                 .clone()
                 .or_else(|| subtitle.language.clone())
-                .unwrap_or_else(|| "Subtitles".into()),
+                .unwrap_or_else(|| l10n().subtitles()),
         });
         Some(Play {
             stream: index as u32,
@@ -625,19 +625,21 @@ impl Inner {
             }
         });
         let (end, more) = match (&state.discussion, state.comments.next()) {
-            (Discussion::Loading(_), _) => ("Loading comments…".into(), None),
+            (Discussion::Loading(_), _) => (l10n().loading_comments(), None),
             (Discussion::Failed(CallError::Site(Error::Unsupported | Error::NotFound)), _) => {
                 (l10n().no_comments(&name), None)
             }
-            (Discussion::Failed(error), _) => (words::error(&name, error), Some("Try again")),
-            (Discussion::Waiting, Some(None)) => (String::new(), Some("Show comments")),
-            (Discussion::Waiting, Some(Some(_))) => (String::new(), Some("Show more comments")),
+            (Discussion::Failed(error), _) => {
+                (words::error(&name, error), Some(l10n().try_again()))
+            }
+            (Discussion::Waiting, Some(None)) => (String::new(), Some(l10n().show_comments())),
+            (Discussion::Waiting, Some(Some(_))) => (String::new(), Some(l10n().more_comments())),
             (Discussion::Waiting, None) if state.comments.threads().is_empty() => {
                 (l10n().no_comments_yet(), None)
             }
             (Discussion::Waiting, None) => (String::new(), None),
         };
-        CommentsView { threads: threads.collect(), end, more: more.map(Into::into) }
+        CommentsView { threads: threads.collect(), end, more }
     }
 }
 
@@ -688,7 +690,7 @@ mod tests {
         assert_eq!(watch.start().unwrap().position, 30_000);
         watch.works();
         watch.at(30_500, Some(60_000), false);
-        assert_eq!(watch.carried().as_deref(), Some("Carried on at 0:30"));
+        assert_eq!(watch.carried().as_deref(), Some("Continued from 0:30"));
     }
 
     #[test]

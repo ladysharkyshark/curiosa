@@ -60,7 +60,7 @@ How it is built:
   long list doesn't cross again for each page.
 - In Kotlin, `OpenList`, `OpenHistory` and `OpenVideo` turn that into flows. They live as long as the page is
   open, not only while it is visible.
-- All sentences about videos, times and errors come from the core's `words.rs`.
+- All text comes from the core's [Fluent files](text.md).
 - Tests of the bindings run on any computer: `CoreTest` uses the real library through JNA. It showed that
   cancelling, typed errors and panics behave as above.
 

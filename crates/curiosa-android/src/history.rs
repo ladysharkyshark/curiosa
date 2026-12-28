@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use curiosa_core::{Cursor, HidingList, Watched, words};
+use curiosa_core::{Cursor, HidingList, Watched, l10n, words};
 
 use crate::core::{Core, Problem};
 use crate::known::{Known, Rows, VideoRow};
@@ -30,10 +30,8 @@ pub struct HistoryRow {
     pub day: Option<String>,
     /// How far, from 0 to 1.
     pub part: f32,
-    /// The same in words.
+    /// The same in words, and whether the site no longer has it.
     pub state: String,
-    /// Whether the site no longer has it.
-    pub gone: bool,
 }
 
 /// What someone watched, the last one first.
@@ -77,14 +75,11 @@ impl History {
             let day = words::day(watched.at);
             let is_new = before.as_ref() != Some(&day);
             before = Some(day.clone());
-            let (part, state) = words::watched(&video.item, &watched.progress);
-            HistoryRow {
-                video: maker.row(&video),
-                day: is_new.then_some(day),
-                part,
-                state,
-                gone: watched.gone,
+            let (part, mut state) = words::watched(&video.item, &watched.progress);
+            if watched.gone {
+                state = format!("{state}, {}", l10n().gone_from_site());
             }
+            HistoryRow { video: maker.row(&video), day: is_new.then_some(day), part, state }
         });
         let rows = rows.collect();
         let (same, rows) = changed_rows(&mut state.sent, rows);

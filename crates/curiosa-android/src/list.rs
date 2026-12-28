@@ -392,18 +392,16 @@ impl Inner {
     fn creator(&self, about: &About) -> CreatorView {
         let About { creator: SiteCreator { site, item }, details, .. } = about;
         let details = details.as_ref();
-        let facts = [
-            Some(format!("On {}", self.core.site_name(site))),
-            details.and_then(|details| details.videos).map(|videos| format!("{videos} videos")),
-            details
-                .and_then(|details| details.subscribers)
-                .map(|count| format!("{} subscribers there", words::count(count))),
-        ];
+        let facts = words::about_creator(
+            &self.core.site_name(site),
+            details.and_then(|details| details.videos),
+            details.and_then(|details| details.subscribers),
+        );
         CreatorView {
             site: site.clone(),
             name: item.name.clone(),
             picture: item.avatar.clone(),
-            facts: facts.into_iter().flatten().collect::<Vec<_>>().join(", "),
+            facts,
             description: details.and_then(|details| details.description.clone()),
             url: details.map(|details| details.url.clone()),
             ai: self.core.library().is_ai_creator(site, item),
@@ -480,15 +478,18 @@ mod tests {
         list.refresh();
         wait(&changes, &list, &mut rows);
         assert_eq!(rows.len(), 12);
+        // Only a new start is at the top again. It may be loaded already when this looks.
+        list.visible(1, 1);
         list.reload();
-        assert!(!list.read().loaded);
+        assert!(list.0.state().at_top);
         wait(&changes, &list, &mut rows);
         let mut settings = core.settings();
         settings.sites[0].share = crate::core::Share::More;
         core.change_settings(settings.clone()).unwrap();
         assert_eq!(core.settings(), settings);
+        list.visible(1, 1);
         list.refresh();
-        assert!(!list.read().loaded);
+        assert!(list.0.state().at_top);
     }
 
     #[test]

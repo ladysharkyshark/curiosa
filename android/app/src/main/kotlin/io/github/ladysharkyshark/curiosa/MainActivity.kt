@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(TOGGLE).setPackage(packageName)
         val press = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         val icon = Icon.createWithResource(this, if (plays) R.drawable.pause else R.drawable.play)
-        val words = if (plays) "Pause" else "Play"
+        val words = if (plays) labels.pause else labels.play
         return RemoteAction(icon, words, words, press)
     }
 }

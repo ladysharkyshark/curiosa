@@ -52,6 +52,7 @@ import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.Filter
 import io.github.ladysharkyshark.curiosa.core.Found
 import io.github.ladysharkyshark.curiosa.kind
+import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.page
 import io.github.ladysharkyshark.curiosa.search
 import kotlinx.coroutines.flow.drop
@@ -86,8 +87,8 @@ fun SearchPage(
             Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconAction(R.drawable.back, "Back", onClick = onBack)
-            SearchField(page.words, "Search all sites", Modifier.weight(1f), onSearch = search)
+            IconAction(R.drawable.back, labels.back, onClick = onBack)
+            SearchField(page.words, labels.searchHint, Modifier.weight(1f), onSearch = search)
         }
         if (page.words.isNotEmpty()) {
             Filters(remember(page) { curiosa.core.filters(page.search()) }, onFilter)
@@ -143,7 +144,7 @@ fun SearchField(
             )
         }
         if (field.text.isNotEmpty()) {
-            IconAction(R.drawable.close, "Clear") {
+            IconAction(R.drawable.close, labels.clear) {
                 field.clearText()
                 focus.requestFocus()
             }
@@ -174,7 +175,7 @@ private fun Filters(filters: List<Filter>, onChoose: (Page.Search) -> Unit) {
         for (filter in filters) {
             Column(
                 Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable(onClickLabel = "Change") { open = filter.name }
+                    .clickable(onClickLabel = labels.change) { open = filter.name }
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Text(

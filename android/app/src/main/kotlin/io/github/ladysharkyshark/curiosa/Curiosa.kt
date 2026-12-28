@@ -3,6 +3,7 @@ package io.github.ladysharkyshark.curiosa
 import io.github.ladysharkyshark.curiosa.core.Core
 import io.github.ladysharkyshark.curiosa.core.History
 import io.github.ladysharkyshark.curiosa.core.HistoryRow
+import io.github.ladysharkyshark.curiosa.core.Labels
 import io.github.ladysharkyshark.curiosa.core.Level
 import io.github.ladysharkyshark.curiosa.core.ListKind
 import io.github.ladysharkyshark.curiosa.core.ListView
@@ -12,6 +13,7 @@ import io.github.ladysharkyshark.curiosa.core.Problem
 import io.github.ladysharkyshark.curiosa.core.Settings
 import io.github.ladysharkyshark.curiosa.core.VideoList
 import io.github.ladysharkyshark.curiosa.core.VideoRow
+import io.github.ladysharkyshark.curiosa.core.labels
 import io.github.ladysharkyshark.curiosa.core.logLine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +24,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** The text of the app, from the Fluent files of the core. */
+val labels: Labels by lazy { labels() }
 
 /** The core, and what is open. */
 class Curiosa(app: CuriosaApp, val core: Core) {

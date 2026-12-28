@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use curiosa_core::types::{Codec, Error, Link, RequestError};
-use curiosa_core::{CallError, Library, LibraryError, Setup, StartError, words};
+use curiosa_core::{CallError, Library, LibraryError, Setup, StartError, l10n, words};
 use wasmtime::{Cache, CacheConfig, Config};
 
 use crate::known::{Known, Person};
@@ -89,13 +89,13 @@ pub enum Problem {
 
 impl From<LibraryError> for Problem {
     fn from(error: LibraryError) -> Self {
-        Self::Library { words: format!("Curiosa's library on this phone has a problem: {error}.") }
+        Self::Library { words: l10n().library_problem(error.to_string()) }
     }
 }
 
 impl From<StartError> for Problem {
     fn from(error: StartError) -> Self {
-        Self::Start { words: format!("Curiosa can't start: {error}.") }
+        Self::Start { words: l10n().cant_start_because(error.to_string()) }
     }
 }
 

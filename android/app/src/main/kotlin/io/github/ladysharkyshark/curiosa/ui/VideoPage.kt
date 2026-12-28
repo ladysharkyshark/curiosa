@@ -40,6 +40,7 @@ import io.github.ladysharkyshark.curiosa.core.CommentRow
 import io.github.ladysharkyshark.curiosa.core.CommentsView
 import io.github.ladysharkyshark.curiosa.core.Person
 import io.github.ladysharkyshark.curiosa.core.WatchView
+import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.page
 import io.github.ladysharkyshark.curiosa.share
 
@@ -67,7 +68,7 @@ fun VideoPage(curiosa: Curiosa, video: OpenVideo, page: WatchView, onOpen: (Page
                     Modifier.padding(top = 8.dp, bottom = 12.dp),
                     containerColor = MaterialTheme.colorScheme.background,
                 ) {
-                    listOf("Related", "Comments").forEachIndexed { place, words ->
+                    listOf(labels.related, labels.comments).forEachIndexed { place, words ->
                         Tab(
                             selected = tab == place,
                             onClick = {
@@ -149,10 +150,10 @@ private fun About(video: OpenVideo, page: WatchView, onOpen: (Page) -> Unit) {
             Chips(people, Person::name, isPink = true) { onOpen(it.page()) }
         }
         Row(Modifier.padding(horizontal = 4.dp)) {
-            page.url?.let { url -> LinkButton("Share") { context.share(url) } }
-            LinkButton(if (page.ai) "Not AI" else "Mark as AI") { video.mark(!page.ai) }
+            page.url?.let { url -> LinkButton(labels.share) { context.share(url) } }
+            LinkButton(if (page.ai) labels.notAi else labels.markAi) { video.mark(!page.ai) }
             if (page.creator != null) {
-                LinkButton(if (page.creatorAi) "Uploader isn't AI" else "Mark uploader as AI") {
+                LinkButton(if (page.creatorAi) labels.uploaderNotAi else labels.markUploaderAi) {
                     video.markCreator(!page.creatorAi)
                 }
             }
@@ -161,7 +162,7 @@ private fun About(video: OpenVideo, page: WatchView, onOpen: (Page) -> Unit) {
         if (description.isNotEmpty()) {
             Text(
                 description,
-                Modifier.clickable(onClickLabel = if (isOpen) "Show less" else "Show all") {
+                Modifier.clickable(onClickLabel = if (isOpen) labels.showLess else labels.showAll) {
                         isOpen = !isOpen
                     }
                     .fillMaxWidth()
@@ -175,7 +176,7 @@ private fun About(video: OpenVideo, page: WatchView, onOpen: (Page) -> Unit) {
         if (tags.isNotEmpty()) {
             Chips(tags, { it }) { onOpen(Page.Search(it)) }
             if (page.tags.size > FEW_TAGS) {
-                LinkButton(if (isOpen) "Show less" else "Show all", Modifier.padding(start = 4.dp)) {
+                LinkButton(if (isOpen) labels.showLess else labels.showAll, Modifier.padding(start = 4.dp)) {
                     isOpen = !isOpen
                 }
             }

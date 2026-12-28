@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.HistoryRow
+import io.github.ladysharkyshark.curiosa.labels
 
 /** Everything that was watched, by day. */
 @Composable
@@ -48,15 +49,15 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "History",
+                labels.history,
                 Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall,
             )
-            if (page?.rows?.isNotEmpty() == true) LinkButton("Delete all") { isAsking = true }
+            if (page?.rows?.isNotEmpty() == true) LinkButton(labels.deleteAsk) { isAsking = true }
         }
         SearchField(
             words,
-            "Search your history",
+            labels.searchHistory,
             Modifier.padding(horizontal = 8.dp),
             onChange = {
                 words = it
@@ -74,8 +75,8 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues) {
             if (open.rows.isEmpty() && open.hidden == null) {
                 item("empty") {
                     Muted(
-                        if (words.isEmpty()) "Videos that you watch appear here."
-                        else "Nothing in your history has these words.",
+                        if (words.isEmpty()) labels.historyEmpty
+                        else labels.historyNothingFound,
                         Modifier.padding(EDGE),
                     )
                 }
@@ -93,15 +94,14 @@ fun HistoryPage(curiosa: Curiosa, below: PaddingValues) {
     if (isAsking) {
         AlertDialog(
             onDismissRequest = { isAsking = false },
-            title = { Text("Delete the whole history?") },
-            text = { Text("You can't undo that.") },
+            text = { Text(labels.deleteHistoryQuestion) },
             confirmButton = {
-                LinkButton("Delete history") {
+                LinkButton(labels.deleteHistory) {
                     isAsking = false
                     history.deleteAll()
                 }
             },
-            dismissButton = { LinkButton("Cancel") { isAsking = false } },
+            dismissButton = { LinkButton(labels.cancel) { isAsking = false } },
         )
     }
 }
@@ -123,11 +123,11 @@ private fun HistoryLine(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val more = @Composable {
-                Muted(if (row.gone) "${row.state}, no longer on the site" else row.state)
+                Muted(row.state)
                 ProgressLine(row.part, Modifier.padding(top = 4.dp))
             }
             VideoLine(row.video, Modifier.weight(1f), more, onOpen)
-            IconAction(R.drawable.close, "Remove from history", size = 20.dp, onClick = onRemove)
+            IconAction(R.drawable.close, labels.removeFromHistory, size = 20.dp, onClick = onRemove)
         }
     }
 }

@@ -52,6 +52,7 @@ import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.CreatorView
 import io.github.ladysharkyshark.curiosa.core.ListKind
 import io.github.ladysharkyshark.curiosa.kind
+import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.share
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -60,9 +61,9 @@ import kotlinx.coroutines.launch
 private const val AHEAD = 8
 
 private enum class HomeTab(val words: String, val kind: ListKind) {
-    Recommended("Recommended", ListKind.Recommended),
-    Popular("Popular", ListKind.Popular),
-    New("New", ListKind.Newest),
+    Recommended(labels.recommended, ListKind.Recommended),
+    Popular(labels.popular, ListKind.Popular),
+    New(labels.newest, ListKind.Newest),
 }
 
 /** The start page, with a list for each tab. */
@@ -82,7 +83,7 @@ fun HomePage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit) {
                 fontFamily = nameFont,
                 fontSize = 32.sp,
             )
-            IconAction(R.drawable.settings, "Settings") { onOpen(Page.Settings) }
+            IconAction(R.drawable.settings, labels.settings) { onOpen(Page.Settings) }
         }
         PrimaryTabRow(
             pager.currentPage,
@@ -115,7 +116,7 @@ fun CreatorPage(curiosa: Curiosa, page: Page.Creator, below: PaddingValues, onBa
     Column(Modifier.fillMaxSize()) {
         TopBar(creator?.name?.ifEmpty { null } ?: page.name, onBack) {
             creator?.url?.let { url ->
-                IconAction(R.drawable.share, "Share") { context.share(url) }
+                IconAction(R.drawable.share, labels.share) { context.share(url) }
             }
         }
         VideoGrid(curiosa, list, below) {
@@ -132,7 +133,7 @@ private fun CreatorHead(creator: CreatorView, onMark: (Boolean) -> Unit) {
             Column(Modifier.weight(1f).align(Alignment.CenterVertically)) {
                 Muted(creator.facts)
                 // Its words start where the other ones do.
-                val words = if (creator.ai) "Not AI" else "Mark as AI"
+                val words = if (creator.ai) labels.notAi else labels.markAi
                 LinkButton(words, Modifier.offset(x = (-12).dp)) { onMark(!creator.ai) }
             }
         }

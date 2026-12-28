@@ -29,12 +29,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +58,8 @@ import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.SPEEDS
 import io.github.ladysharkyshark.curiosa.core.State
 import io.github.ladysharkyshark.curiosa.core.WatchView
+import io.github.ladysharkyshark.curiosa.core.speedName
+import io.github.ladysharkyshark.curiosa.labels
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -98,8 +100,8 @@ fun BoxScope.VideoBox(
     val inside = if (isFull) Modifier.safeDrawingPadding() else Modifier
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         when (val state = page.state) {
-            is State.Problem -> Message(state.words, "Try again", video::reload)
-            is State.Hidden -> Message(state.words, "Watch it anyway", video::watchAnyway)
+            is State.Problem -> Message(state.words, labels.tryAgain, video::reload)
+            is State.Hidden -> Message(state.words, labels.watchAnyway, video::watchAnyway)
             State.Loading ->
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp))
             State.Ready -> Controls(video, page, playing, isFull, onSmaller, onFull)
@@ -107,7 +109,7 @@ fun BoxScope.VideoBox(
         if (page.state != State.Ready) {
             IconAction(
                 R.drawable.down,
-                "Make smaller",
+                labels.makeSmaller,
                 Modifier.align(Alignment.TopStart).then(inside),
                 onClick = onSmaller,
             )
@@ -171,8 +173,8 @@ private fun BoxScope.Controls(
                 }
             }
             .semantics {
-                contentDescription = "Video"
-                onClick(if (isVisible) "Hide the controls" else "Show the controls") {
+                contentDescription = labels.video
+                onClick(if (isVisible) labels.hideControls else labels.showControls) {
                     isVisible = !isVisible
                     true
                 }
@@ -185,7 +187,7 @@ private fun BoxScope.Controls(
                 .then(if (isFull) Modifier.safeDrawingPadding() else Modifier)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconAction(R.drawable.down, "Make smaller", onClick = onSmaller)
+                IconAction(R.drawable.down, labels.makeSmaller, onClick = onSmaller)
                 Text(
                     if (isFull) page.title else "",
                     Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -193,14 +195,14 @@ private fun BoxScope.Controls(
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                IconAction(R.drawable.tune, "Quality, speed and subtitles") { isMenuOpen = true }
+                IconAction(R.drawable.tune, labels.playerMenu) { isMenuOpen = true }
             }
             Row(
                 Modifier.align(Alignment.Center),
                 Arrangement.spacedBy(28.dp),
                 Alignment.CenterVertically,
             ) {
-                IconAction(R.drawable.replay_10, "10 seconds back", size = 34.dp) {
+                IconAction(R.drawable.replay_10, labels.tenSecondsBack, size = 34.dp) {
                     use { video.skip(-SKIP) }
                 }
                 Box(Modifier.size(56.dp), Alignment.Center) {
@@ -208,14 +210,14 @@ private fun BoxScope.Controls(
                     else {
                         IconAction(
                             if (plays) R.drawable.pause else R.drawable.play,
-                            if (plays) "Pause" else "Play",
+                            if (plays) labels.pause else labels.play,
                             size = 48.dp,
                         ) {
                             use(video::togglePlay)
                         }
                     }
                 }
-                IconAction(R.drawable.forward_10, "10 seconds forward", size = 34.dp) {
+                IconAction(R.drawable.forward_10, labels.tenSecondsForward, size = 34.dp) {
                     use { video.skip(SKIP) }
                 }
             }
@@ -226,9 +228,9 @@ private fun BoxScope.Controls(
             ) {
                 Seeker(video, playing.length, Modifier.weight(1f)) { isSliding = it }
                 if (isFull) {
-                    IconAction(R.drawable.leave_fullscreen, "Leave full screen") { onFull(false) }
+                    IconAction(R.drawable.leave_fullscreen, labels.leaveFullscreen) { onFull(false) }
                 } else {
-                    IconAction(R.drawable.fullscreen, "Full screen") { onFull(true) }
+                    IconAction(R.drawable.fullscreen, labels.fullscreen) { onFull(true) }
                 }
             }
         }
@@ -264,7 +266,7 @@ private fun Seeker(video: OpenVideo, length: Long, modifier: Modifier, onSlide: 
             },
             modifier =
                 Modifier.weight(1f).semantics {
-                    contentDescription = "Position"
+                    contentDescription = labels.position
                     stateDescription = clock(shown)
                 },
             enabled = length > 0,
@@ -294,7 +296,7 @@ private fun clock(milliseconds: Long): String {
 @Composable
 private fun Menu(video: OpenVideo, page: WatchView, playing: Playing, onClose: () -> Unit) {
     Sheet(onClose) {
-        MenuHeading("Quality")
+        MenuHeading(labels.quality)
         for (quality in page.qualities) {
             ChoiceLine(quality.name, quality.stream.toInt() == playing.stream) {
                 onClose()
@@ -302,8 +304,8 @@ private fun Menu(video: OpenVideo, page: WatchView, playing: Playing, onClose: (
             }
         }
         if (playing.subtitles.isNotEmpty()) {
-            MenuHeading("Subtitles")
-            ChoiceLine("Off", playing.subtitles.none { it.isOn }) {
+            MenuHeading(labels.subtitles)
+            ChoiceLine(labels.off, playing.subtitles.none { it.isOn }) {
                 onClose()
                 video.setSubtitles(null)
             }
@@ -314,10 +316,9 @@ private fun Menu(video: OpenVideo, page: WatchView, playing: Playing, onClose: (
                 }
             }
         }
-        MenuHeading("Speed")
+        MenuHeading(labels.speed)
         for (speed in SPEEDS) {
-            val name = if (speed == 1f) "Normal" else "${speed.toString().removeSuffix(".0")}×"
-            ChoiceLine(name, speed == playing.speed) {
+            ChoiceLine(speedName(speed), speed == playing.speed) {
                 onClose()
                 video.setSpeed(speed)
             }

@@ -47,6 +47,7 @@ import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.Note
 import io.github.ladysharkyshark.curiosa.core.NoteAction
 import io.github.ladysharkyshark.curiosa.core.VideoRow
+import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.picture
 
 /** The space at both sides of a page. */
@@ -99,7 +100,7 @@ fun TopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -
         Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconAction(R.drawable.back, "Back", onClick = onBack)
+        IconAction(R.drawable.back, labels.back, onClick = onBack)
         Text(
             title,
             Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
@@ -131,8 +132,8 @@ fun Notice(words: String, modifier: Modifier = Modifier, button: String? = null,
 fun NoteView(note: Note, modifier: Modifier = Modifier, onAction: (NoteAction) -> Unit) {
     val button =
         when (note.action) {
-            is NoteAction.Retry -> "Try again"
-            NoteAction.ShowAi -> "Show them"
+            is NoteAction.Retry -> labels.tryAgain
+            NoteAction.ShowAi -> labels.showHidden
             null -> null
         }
     Notice(note.words, modifier, button) { note.action?.let(onAction) }
@@ -166,7 +167,7 @@ fun Thumbnail(video: VideoRow, modifier: Modifier = Modifier, isSmall: Boolean =
         if (video.watched) {
             Icon(
                 painterResource(R.drawable.check),
-                "Watched",
+                labels.watched,
                 Modifier.align(Alignment.TopEnd)
                     .background(ground)
                     .padding(start = 4.dp, bottom = 4.dp)
@@ -272,7 +273,7 @@ fun ChoiceLine(words: String, isChosen: Boolean, onClick: () -> Unit) {
             Icon(
                 painterResource(R.drawable.check),
                 null,
-                Modifier.size(24.dp).semantics { contentDescription = "Chosen" },
+                Modifier.size(24.dp).semantics { contentDescription = labels.chosen },
                 tint = MaterialTheme.colorScheme.primary,
             )
         }

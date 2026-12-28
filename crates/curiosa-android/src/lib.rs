@@ -10,6 +10,7 @@
 mod core;
 mod history;
 mod known;
+mod labels;
 mod list;
 mod log_file;
 #[cfg(any(test, feature = "made-up"))]
@@ -23,6 +24,7 @@ pub use crate::core::{
 };
 pub use crate::history::{History, HistoryRow, HistoryView};
 pub use crate::known::{Person, VideoRow};
+pub use crate::labels::{Labels, labels, quality_name, speed_name};
 pub use crate::list::{CreatorView, ListKind, ListView, Note, NoteAction, VideoList};
 pub use crate::log_file::{Level, log_line, log_text, start_log};
 pub use crate::run::Listener;
