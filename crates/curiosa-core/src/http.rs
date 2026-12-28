@@ -8,8 +8,9 @@ use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use wreq::cookie::Jar;
+use wreq::header::{HeaderMap, HeaderValue};
 use wreq::redirect::Policy;
-use wreq::{Client, ClientBuilder};
+use wreq::{Client, ClientBuilder, RequestBuilder};
 
 use crate::chromium::chromium;
 use crate::firefox::firefox;
@@ -327,6 +328,76 @@ pub trait Fetch: Send + Sync {
 pub struct Browser {
     chromium: Client,
     firefox: Client,
+    /// What the scripts of a page send, by the same two.
+    scripts: Arc<[HeaderMap; 2]>,
+}
+
+/// Whether a script of a page would send this, and not someone who opens a page.
+fn is_from_script(request: &Request) -> bool {
+    let has = |name: &str, start: &str| {
+        let mut headers = request.headers.iter();
+        headers.any(|h| h.name.eq_ignore_ascii_case(name) && h.value.starts_with(start))
+    };
+    request.method != Method::Get
+        || has("x-requested-with", "")
+        || has("accept", "application/json")
+}
+
+/// Changes the headers for opening a page into those for a script. Recorded from Firefox 162 and
+/// Chromium 159.
+fn for_scripts(mut headers: HeaderMap) -> HeaderMap {
+    for name in ["upgrade-insecure-requests", "sec-fetch-user"] {
+        headers.remove(name);
+    }
+    // Only Chromium still has one then.
+    if headers.remove("priority").is_some() && headers.contains_key("sec-ch-ua") {
+        headers.insert("priority", HeaderValue::from_static("u=1, i"));
+    }
+    headers.insert("accept", HeaderValue::from_static("*/*"));
+    headers.insert("sec-fetch-dest", HeaderValue::from_static("empty"));
+    headers.insert("sec-fetch-mode", HeaderValue::from_static("cors"));
+    headers
+}
+
+/// How the page that sends a request is related to its address. Without a page, it is the same site.
+fn fetch_site(request: &Request) -> &'static str {
+    let named = |name: &str| request.headers.iter().find(|h| h.name.eq_ignore_ascii_case(name));
+    let from = named("origin").or_else(|| named("referer"));
+    let Some(from) = from.and_then(|header| Url::parse(&header.value).ok()) else {
+        return "same-origin";
+    };
+    // Close enough, because the hosts of a plugin belong to one site.
+    let domain = |url: &Url| {
+        let host = url.host_str().unwrap_or_default();
+        host.rsplit('.').take(2).map(str::to_owned).collect::<Vec<_>>()
+    };
+    if from.origin() == request.url.origin() {
+        "same-origin"
+    } else if domain(&from) == domain(&request.url) {
+        "same-site"
+    } else {
+        "cross-site"
+    }
+}
+
+/// Adds those of the plugin, and those of a script if it looks like one.
+fn add_headers(
+    mut builder: RequestBuilder,
+    script: &HeaderMap,
+    request: &Request,
+) -> RequestBuilder {
+    if is_from_script(request) {
+        let mut headers = script.clone();
+        headers.insert("sec-fetch-site", HeaderValue::from_static(fetch_site(request)));
+        for header in &request.headers {
+            headers.remove(&header.name);
+        }
+        builder = builder.default_headers(false).headers(headers);
+    }
+    for header in &request.headers {
+        builder = builder.header(&header.name, &header.value);
+    }
+    builder
 }
 
 impl Browser {
@@ -344,6 +415,7 @@ impl Browser {
         Ok(Self {
             chromium: client(Client::builder().emulation(chromium()))?,
             firefox: client(Client::builder().emulation(firefox()))?,
+            scripts: Arc::new([chromium().headers, firefox().headers].map(for_scripts)),
         })
     }
 
@@ -354,22 +426,21 @@ impl Browser {
             Method::Put => wreq::Method::PUT,
             Method::Delete => wreq::Method::DELETE,
         };
-        let client = match request.cookies.engine {
-            Engine::Chromium => &self.chromium,
-            Engine::Firefox => &self.firefox,
+        let [chromium, firefox] = &*self.scripts;
+        let (client, script) = match request.cookies.engine {
+            Engine::Chromium => (&self.chromium, chromium),
+            Engine::Firefox => (&self.firefox, firefox),
         };
         let authorization = request.cookies.authorization(&request.url);
         let mut builder = client.request(method, request.url.as_str());
         if let Some(authorization) = authorization {
             builder = builder.header(wreq::header::AUTHORIZATION, authorization);
         }
+        builder = add_headers(builder, script, &request);
         let sent = request.cookies.jar.matches(request.url.as_str());
         let sent: Vec<_> = sent.map(|cookie| cookie.name().to_owned()).collect();
         let engine = request.cookies.engine;
         builder = builder.cookie_provider(request.cookies.jar);
-        for header in &request.headers {
-            builder = builder.header(&header.name, &header.value);
-        }
         if !request.body.is_empty() {
             builder = builder.body(request.body);
         }
@@ -493,6 +564,102 @@ mod tests {
             cookies.jar.matches(url).map(|cookie| cookie.name().to_owned()).collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn scripts_do_not_look_like_someone_who_opens_a_page() {
+        let request = |method, headers: &[(&str, &str)]| Request {
+            method,
+            url: Url::parse("https://www.a.test/rate").unwrap(),
+            headers: headers
+                .iter()
+                .map(|(name, value)| Header { name: (*name).into(), value: (*value).into() })
+                .collect(),
+            body: vec![],
+            cookies: Cookies::default(),
+        };
+        assert!(!is_from_script(&request(Method::Get, &[("Referer", "https://www.a.test/")])));
+        assert!(is_from_script(&request(Method::Get, &[("x-requested-with", "XMLHttpRequest")])));
+        assert!(is_from_script(&request(Method::Post, &[])));
+        let site = |from| fetch_site(&request(Method::Post, &[("Origin", from)]));
+        assert_eq!(site("https://www.a.test"), "same-origin");
+        assert_eq!(site("https://api.a.test"), "same-site");
+        assert_eq!(site("https://b.test"), "cross-site");
+
+        for (page, priority) in [(chromium().headers, Some("u=1, i")), (firefox().headers, None)] {
+            assert_eq!(page["sec-fetch-mode"], "navigate");
+            let script = for_scripts(page.clone());
+            assert_eq!(script["user-agent"], page["user-agent"]);
+            assert_eq!(script["accept"], "*/*");
+            assert_eq!(
+                (&script["sec-fetch-dest"], &script["sec-fetch-mode"]),
+                (&"empty".parse().unwrap(), &"cors".parse().unwrap())
+            );
+            assert!(!script.contains_key("sec-fetch-user"));
+            assert!(!script.contains_key("upgrade-insecure-requests"));
+            assert_eq!(script.get("priority").map(|value| value.to_str().unwrap()), priority);
+        }
+    }
+
+    /// As the real Firefox sends it with `XMLHttpRequest`.
+    #[tokio::test]
+    async fn sends_what_a_script_would() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let from = format!("http://{}", server.local_addr().unwrap());
+        let url = Url::parse(&format!("{from}/rate")).unwrap();
+        let client = Client::builder().emulation(firefox()).no_proxy().build().unwrap();
+        let header = |name: &str, value: &str| Header { name: name.into(), value: value.into() };
+        let request = Request {
+            method: Method::Post,
+            url: url.clone(),
+            headers: vec![
+                header("Accept", "application/json"),
+                header("Content-Type", "application/json"),
+                header("Origin", &from),
+                header("Referer", &format!("{from}/")),
+            ],
+            body: b"{}".to_vec(),
+            cookies: Cookies::default(),
+        };
+        let builder = client.request(wreq::Method::POST, url.as_str()).body("{}");
+        let builder = add_headers(builder, &for_scripts(firefox().headers), &request);
+        let read = async {
+            let (mut connection, _) = server.accept().await.unwrap();
+            let mut all = Vec::new();
+            while !all.ends_with(b"{}") {
+                assert!(connection.read_buf(&mut all).await.unwrap() > 0);
+            }
+            connection.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").await.unwrap();
+            String::from_utf8(all).unwrap()
+        };
+        let (sent, answer) = tokio::join!(read, builder.send());
+        answer.unwrap();
+        let mut names: Vec<_> =
+            sent.lines().skip(1).filter_map(|line| line.split_once(": ")).collect();
+        names.sort_unstable_by_key(|(name, _)| name.to_lowercase());
+        let all: Vec<_> = names.iter().map(|(name, _)| name.to_lowercase()).collect();
+        let expected = [
+            "accept",
+            "accept-encoding",
+            "accept-language",
+            "content-length",
+            "content-type",
+            "host",
+            "origin",
+            "referer",
+            "sec-fetch-dest",
+            "sec-fetch-mode",
+            "sec-fetch-site",
+            "te",
+            "user-agent",
+        ];
+        assert_eq!(all, expected, "{sent}");
+        let value =
+            |name| names.iter().find(|(other, _)| other.eq_ignore_ascii_case(name)).unwrap().1;
+        assert_eq!(value("accept"), "application/json");
+        assert_eq!(value("sec-fetch-mode"), "cors");
+        assert_eq!(value("sec-fetch-site"), "same-origin");
     }
 
     #[test]

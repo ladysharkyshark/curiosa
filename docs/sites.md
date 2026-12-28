@@ -84,6 +84,10 @@ and the priority of HTTP/2 streams differed. Those are fixed. The new signatures
 `--host-resolver-rules="MAP look.test 127.0.0.1" --ignore-certificate-errors`, and open the server from above.
 The names and versions of its brands are different each time.
 
+Requests that a script of a page would send look like that since 2026-12-28: everything that isn't a GET, and those
+with `X-Requested-With` or `Accept: application/json`. Before, all of them looked as if someone had typed the
+address. `http.rs` has the headers, as recorded with a small page on this computer.
+
 Another difference that is left: every page looks as if someone typed its address, without a `Referer`, and so
 do pictures.
 
