@@ -17,6 +17,8 @@ mod list;
 mod log_file;
 #[cfg(any(test, feature = "made-up"))]
 mod made_up;
+#[cfg(feature = "made-up")]
+mod made_up_repo;
 mod playlists;
 mod plugins;
 mod run;

@@ -184,7 +184,7 @@ impl Core {
 
     /// Looks for updates of plugins once a day, and installs them. Runs until it is cancelled.
     pub async fn run_plugin_updates(&self) {
-        // The made-up sites contact nobody.
+        // It would only find out that our own repo is missing on the made-up internet.
         if cfg!(not(feature = "made-up")) {
             run(self.core.run_plugin_updates()).await;
         }
@@ -269,7 +269,10 @@ impl Plugins {
 
     /// Installs what the question is about.
     pub fn install(&self) {
-        let Some((place, plugin)) = self.inner.now().question.take() else { return };
+        let Some((place, plugin)) = self.inner.now().question.take() else {
+            log::warn!("there is no plugin to install");
+            return;
+        };
         let (id, name) = (plugin.info().id.clone(), plugin.info().name.clone());
         let answer = self.inner.core.install_plugin(plugin);
         let done = (PluginPlace::Offers, l10n().plugin_installed());

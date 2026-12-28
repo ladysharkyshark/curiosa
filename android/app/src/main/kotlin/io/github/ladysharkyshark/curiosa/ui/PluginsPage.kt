@@ -60,7 +60,8 @@ fun PluginsPage(curiosa: Curiosa, below: PaddingValues, onBack: () -> Unit) {
             }
             for (repo in now.repos) Repo(now, repo) { plugins.removeRepo(repo.address) }
 
-            val address = remember(now.removed) { TextFieldState(now.removed) }
+            // Empty again once it was added.
+            val address = remember(now.removed, now.repos.size) { TextFieldState(now.removed) }
             Column(Modifier.padding(horizontal = EDGE)) {
                 val canAdd = now.busy == null && address.text.isNotBlank()
                 Entry(address, labels.repoAddress, labels.repoAddress, KeyboardType.Uri, labels.add, canAdd) {

@@ -247,6 +247,11 @@ impl Core {
                 sites: sites(),
                 ..Setup::default()
             };
+            #[cfg(feature = "made-up")]
+            let setup = {
+                let internet = setup.bundled.as_deref().map(crate::made_up_repo::internet);
+                Setup { fetch: internet, ..setup }
+            };
             // Its answers to most searches are errors.
             #[cfg(feature = "made-up")]
             if library.settings().sites_off.is_empty() {

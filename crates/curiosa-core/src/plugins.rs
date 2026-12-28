@@ -860,6 +860,7 @@ impl Core {
             }
             let row = core.library().installed_plugin(&id)?.ok_or(RepoError::NotInstalled)?;
             core.library().remove_plugin_row(&id)?;
+            log::info!("{id}: removed its plugin");
             let own = loaded.own.get(&id).cloned();
             loaded.exchange(&id, own.map(|site| Active { site, source: PluginSource::OwnFile }));
             log_problem(core.library().change_settings(|settings| {
