@@ -69,6 +69,7 @@ import io.github.ladysharkyshark.curiosa.OpenVideo
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.ShortsPage
+import io.github.ladysharkyshark.curiosa.core.Note
 import io.github.ladysharkyshark.curiosa.core.NoteAction
 import io.github.ladysharkyshark.curiosa.core.State
 import io.github.ladysharkyshark.curiosa.core.VideoRow
@@ -116,19 +117,24 @@ private fun Shorts(curiosa: Curiosa, shorts: OpenShorts, page: ShortsPage, onOpe
         val open = video?.takeIf { it.site == row?.site && it.id == row.id }
         // Otherwise the pager would put them below each other.
         Box(Modifier.fillMaxSize()) {
+            // Later ones have it no more, because it covers a part of them.
+            val invitation = page.view.notes.find { it.action == NoteAction.FindNiches && place == 0 }
             when {
                 row == null -> End(shorts, page, onOpen)
-                open == null -> Waiting(row)
-                else -> Short(curiosa, shorts, open, row, onOpen)
-            }
-            // Later ones have it no more, because it covers a part of them.
-            val invitation = page.view.notes.find { it.action == NoteAction.FindNiches }
-            if (place == 0 && row != null && invitation != null) {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    NoteView(invitation) { onOpen(Page.Niches) }
+                open == null -> {
+                    Waiting(row)
+                    invitation?.let { Invitation(it, onOpen) }
                 }
+                else -> Short(curiosa, shorts, open, row, invitation, onOpen)
             }
         }
+    }
+}
+
+@Composable
+private fun Invitation(note: Note, onOpen: (Page) -> Unit) {
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        NoteView(note) { onOpen(Page.Niches) }
     }
 }
 
@@ -174,6 +180,7 @@ private fun Short(
     shorts: OpenShorts,
     video: OpenVideo,
     row: VideoRow,
+    invitation: Note?,
     onOpen: (Page) -> Unit,
 ) {
     val page by video.page.collectAsStateWithLifecycle()
@@ -230,6 +237,11 @@ private fun Short(
                 else if (playing.hasPicture && !plays) {
                     Icon(painterResource(R.drawable.play), null, Modifier.size(72.dp))
                 }
+        }
+        invitation?.let {
+            AnimatedVisibility(isShown, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
+                Invitation(it, onOpen)
+            }
         }
         About(
             curiosa,

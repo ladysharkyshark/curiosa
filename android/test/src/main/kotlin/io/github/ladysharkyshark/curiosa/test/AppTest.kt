@@ -205,10 +205,10 @@ class AppTest : UsesApp() {
     fun niches() {
         press("Shorts")
         find(By.res("playing short"), 30)
+        pauseShort()
         find(By.textStartsWith("Follow some niches."))
         screenshot("invitation-to-niches")
         // Only Alpha has them, and it isn't always the first one.
-        pauseShort()
         if (!device.wait(Until.hasObject(By.text("Slippers")), 3_000)) {
             val (width, height) = device.displayWidth to device.displayHeight
             device.swipe(width / 3, height * 2 / 3, width / 3, height / 4, 15)
