@@ -1,6 +1,9 @@
 package io.github.ladysharkyshark.curiosa.test
 
 import android.content.Intent
+import android.graphics.Region
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -514,6 +517,32 @@ class AppTest {
         device.pressEnter()
     }
 
+    /** Between the keyboard and the button above it is no empty space. */
+    private fun keyboardLeavesRoom() {
+        // Emulators can have a keyboard of their own, and then none is on the screen.
+        val setting = "secure show_ime_with_hard_keyboard"
+        device.executeShellCommand("settings put $setting 1")
+        try {
+            find(By.clazz("android.widget.EditText")).click()
+            val end = SystemClock.uptimeMillis() + 15_000
+            var gap = Int.MAX_VALUE
+            // It slides in, and the page with it.
+            while (gap !in 0..device.displayWidth / 10 && SystemClock.uptimeMillis() < end) {
+                Thread.sleep(500)
+                val windows = InstrumentationRegistry.getInstrumentation().uiAutomation.windows
+                val keyboard =
+                    windows.find { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: continue
+                val covered = Region().also(keyboard::getRegionInScreen).bounds
+                gap = covered.top - find(By.text("I'm logged in")).visibleBounds.bottom
+            }
+            screenshot("login-with-keyboard")
+            assertTrue("$gap pixels are between them", gap in 0..device.displayWidth / 10)
+            device.pressBack()
+        } finally {
+            device.executeShellCommand("settings put $setting 0")
+        }
+    }
+
     @Test
     fun logins() {
         // This list is open while the settings change.
@@ -530,6 +559,7 @@ class AppTest {
         find(By.textStartsWith("Nobody is logged in to Alpha there."))
         press("Log in as ann")
         find(By.text("Hello, ann."))
+        keyboardLeavesRoom()
         press("I'm logged in")
         find(By.text("Logged in as ann"))
         screenshot("site")

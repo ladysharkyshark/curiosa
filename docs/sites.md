@@ -322,6 +322,9 @@ Looked at on 2026-12-28, without a login. The plugin worked then on the site its
 Written from what the website's script does. The same requests, with cookies copied from Firefox, were tried with a
 real account on 2026-12-28 and all worked. The plugin itself wasn't run with a login then.
 
+- `www.redgifs.com/auth/signin` opens the form straight away, after a notice about privacy and the question
+  about the age. Plugins can't name such an address yet, so the app opens the start page, where the icon of a person
+  leads there. The form has a check by Cloudflare that wants a tap.
 - The website logs in with Kinde at `auth2.redgifs.com`. A cookie there keeps the login, for the path
   `/oauth2/token` only, so the app has to ask Android's web view for the cookies of exactly that address. That is what
   `login-addresses` is for.

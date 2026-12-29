@@ -12,9 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -149,7 +153,9 @@ private fun Pages(
         Column(Modifier.fillMaxSize()) {
             NavDisplay(
                 pages,
-                Modifier.weight(1f),
+                // The keyboard also covers the bar below, so pages only make way for the rest of it.
+                Modifier.weight(1f)
+                    .consumeWindowInsets(WindowInsets.navigationBars.add(WindowInsets(bottom = BAR))),
                 onBack = back,
                 entryDecorators =
                     listOf(
