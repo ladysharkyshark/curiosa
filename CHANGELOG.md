@@ -3,7 +3,7 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
-## Next
+## 0.2.1
 
 - Android: the browser for logging in no longer pretends to be on a computer when a site checks whether you are
   human. RedGIFs' login should work with that.
