@@ -3,7 +3,7 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
-## Next
+## 0.2.0
 
 - On Linux, you can now install Curiosa as a Flatpak, without Nix. Download the `.flatpak` file below. It starts with
   an empty library: export yours from the other version and import it.
