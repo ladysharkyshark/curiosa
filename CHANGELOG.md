@@ -8,6 +8,7 @@ How to write here and when to release is in [docs/releasing.md](docs/releasing.m
 - Creators that you follow on RedGIFs are no longer in your subscriptions, because they can be thousands. Shorts still
   has videos of them.
 - Shorts has more of the niches that you follow, if you also follow many creators.
+- Unfollowing a creator now reaches RedGIFs if you follow more than 2,000 there.
 
 ## 0.1.0
 

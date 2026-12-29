@@ -32,8 +32,8 @@ use curiosa_core::types::{
     CreatorItem, Features, Header, HomeSection, Method, RequestError, VideoPage,
 };
 use curiosa_core::{
-    Answer, Browser, Core, Fetch, Library, LibraryError, PageRequest, Playback, Request, Response,
-    Runtime, Search, SiteCreator, SiteNiche, Source, What, installed_browsers,
+    Answer, Browser, Cookies, Core, Fetch, Library, LibraryError, PageRequest, Playback, Plugin,
+    Request, Response, Runtime, Search, SiteCreator, SiteNiche, Source, What, installed_browsers,
 };
 use tokio::sync::Mutex;
 
@@ -58,12 +58,40 @@ struct Slow {
     left: AtomicU32,
     last: Mutex<Option<Instant>>,
     saved: Mutex<HashMap<(String, bool), Saved>>,
+    /// The answer with a token, for sites that turn a login into one.
+    token: Mutex<Option<Saved>>,
     too_soon: AtomicBool,
     refused: AtomicBool,
 }
 
 impl Slow {
+    /// Asks for a token at most once, and without a pause after it. Logging in starts over with a new copy
+    /// of the browser's login each time, so it would never get to the request after the token.
+    async fn token(&self, request: Request) -> Result<Response, RequestError> {
+        let mut token = self.token.lock().await;
+        let saved = match &*token {
+            Some(saved) => saved.clone(),
+            None => {
+                if self.refused.load(Relaxed) {
+                    return Err(RequestError::Network("stopped".into()));
+                }
+                let Response { status, headers, body, .. } = self.browser.fetch(request).await?;
+                println!("  (asked for a token: {status})");
+                if status >= 400 {
+                    self.refused.store(true, Relaxed);
+                }
+                let saved = Saved { status, headers, body: body.read(16 << 20).await? };
+                token.insert(saved).clone()
+            }
+        };
+        let Saved { status, headers, body } = saved;
+        Ok(Response { status, headers, body: body.into(), ..Response::default() })
+    }
+
     async fn load(&self, request: Request) -> Result<Response, RequestError> {
+        if request.method == Method::Post && request.url.path().ends_with("/oauth2/token") {
+            return self.token(request).await;
+        }
         let logged_in = !request.cookies.header(&request.url).is_empty();
         let key = (request.url.to_string(), logged_in);
         let sends = request.method != Method::Get;
@@ -216,7 +244,7 @@ async fn in_history(core: &Core, id: &str, slow: &Slow, video: &str) -> Result<(
 }
 
 /// Tells the site things, and takes back what can be taken back, also after an error.
-async fn send(core: &Core, id: &str, slow: &Slow) -> Result<()> {
+async fn send(core: &Core, id: &str, slow: &Slow, plugin: &Plugin) -> Result<()> {
     core.library().change_settings(|settings| {
         settings.send_watched = vec![id.into()];
         settings.send_likes = vec![id.into()];
@@ -273,7 +301,7 @@ async fn send(core: &Core, id: &str, slow: &Slow) -> Result<()> {
             results.push(follow_creator(core, id, slow, creator).await);
         }
         if core.site(id).is_some_and(|site| site.info().features.contains(Features::NICHES)) {
-            results.push(follow_niche(core, id, slow).await);
+            results.push(follow_niche(core, id, slow, plugin).await);
         }
     }
     for error in results.iter().filter_map(|result| result.as_ref().err()) {
@@ -305,8 +333,22 @@ async fn follow_creator(core: &Core, id: &str, slow: &Slow, creator: CreatorItem
     follow_twice(slow, "a subscription", |follow| core.subscribe(&creator, follow)).await
 }
 
-async fn follow_niche(core: &Core, id: &str, slow: &Slow) -> Result<()> {
-    let site = core.site(id).ok_or("no such plugin")?;
+/// The plugin with the login of a browser, for calls that the core only makes by itself.
+async fn logged_in(core: &Core, id: &str, plugin: &Plugin) -> Result<Plugin> {
+    let addresses = core.login_addresses(id);
+    for browser in installed_browsers() {
+        for profile in browser.profiles() {
+            let cookies = browser.cookies(profile, &addresses).await.unwrap_or_default();
+            if !cookies.is_empty() {
+                return Ok(plugin.logged_in(Cookies::of(&cookies, browser.engine())));
+            }
+        }
+    }
+    Err("no login".into())
+}
+
+async fn follow_niche(core: &Core, id: &str, slow: &Slow, plugin: &Plugin) -> Result<()> {
+    let site = logged_in(core, id, plugin).await?;
     let (mut cursor, mut followed) = (None, HashSet::new());
     for number in 1..=MAX_PAGES {
         let name = format!("followed niches, page {number}");
@@ -336,8 +378,8 @@ async fn follow_niche(core: &Core, id: &str, slow: &Slow) -> Result<()> {
     follow_twice(slow, "a niche", |follow| core.follow_niche(&niche, follow)).await
 }
 
-/// Follows something and takes it back, each twice. The second time, the site should know it already, and
-/// then nothing is sent.
+/// Follows something and takes it back, each twice. The second time, most plugins see that the site knows
+/// it already, and send nothing.
 async fn follow_twice(
     slow: &Slow,
     name: &str,
@@ -352,10 +394,10 @@ async fn follow_twice(
         slow.step(name, call, |()| "done".into()).await
     };
     let followed = set(true).await;
-    println!("once more, which should send nothing:");
+    println!("once more:");
     let again = set(true).await;
     set(false).await?;
-    println!("once more, which should send nothing:");
+    println!("once more:");
     set(false).await?;
     followed.and(again)
 }
@@ -372,12 +414,13 @@ async fn main() -> Result<()> {
         left: number(1, 40)?.into(),
         last: Mutex::default(),
         saved: Mutex::default(),
+        token: Mutex::default(),
         too_soon: false.into(),
         refused: false.into(),
     });
     let wasm = std::fs::read(Path::new(folder).join(format!("{id}.wasm")))?;
     let plugin = Runtime::new()?.load(wasm, slow.clone()).await?;
-    let core = Core::with_sites(vec![Arc::new(plugin)], Library::in_memory()?);
+    let core = Core::with_sites(vec![Arc::new(plugin.clone())], Library::in_memory()?);
     let site = core.site(id).ok_or("no such plugin")?;
     let has = |feature| site.info().features.contains(feature);
 
@@ -401,7 +444,7 @@ async fn main() -> Result<()> {
         return home(&core, id, &slow).await;
     }
     if more.get(2).is_some_and(|what| what == "send") {
-        return send(&core, id, &slow).await;
+        return send(&core, id, &slow, &plugin).await;
     }
     // First, because PornHub refused creators while other pages still worked.
     if has(Features::NEW_VIDEOS) {
