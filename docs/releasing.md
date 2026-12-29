@@ -18,8 +18,8 @@ release. Nobody has to ask the owner first.
 2. In [CHANGELOG.md](../CHANGELOG.md), change the heading "Next" to the new version, such as `## 1.2.3`.
 3. In `Cargo.toml`, write the same version below `[workspace.package]`. Run `cargo update --workspace`, so that
    `Cargo.lock` has it too.
-4. Push to `master`. Once CI passes there, [release.yml](../.github/workflows/release.yml) builds, signs and
-   publishes it. If CI fails or is canceled, the next push that passes releases it.
+4. Push to `master`. Once CI passes there, [release.yml](../.github/workflows/release.yml) signs and
+   publishes what CI built. If CI fails or is canceled, the next push that passes releases it.
 5. Look whether the release is on GitHub. If a job of "Release" failed without a fault of ours, run it again on the
    page of that run.
 
@@ -67,7 +67,8 @@ nobody can update any more. If someone else gets it, they can make updates that 
 
 - The key and its password are secrets of the environment `release` on GitHub, which only gives them to jobs
   on `master`. GitHub never shows them again. The owner has the only other copy, in a password manager.
-- The job that has the key runs none of our dependencies' code. Another job, without the key, builds the app.
+- The job that has the key runs none of our dependencies' code. CI builds the app, without the
+  key and without files of earlier runs, and the release signs exactly that file.
 - **Anyone who can push to `master` could misuse the key**, by changing the workflow. That includes every
   coding agent with the owner's access to GitHub. Obelus asks a person each time to prevent that. The owner
   decided against it for Curiosa.

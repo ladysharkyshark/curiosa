@@ -85,6 +85,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 
 - A new version on `master` is built, signed and published without anyone's approval (2026-12-28). So the signing
   key is on GitHub, where anyone who can push to `master` could misuse it.
+- A release signs the app that CI built and tested, instead of building it again. CI builds it without files of
+  earlier runs (2026-12-29).
 - The owner keeps signing our own plugins on their laptop, although the apps are signed on GitHub.
 
 **The Flatpak** ([how it is made](flatpak.md))

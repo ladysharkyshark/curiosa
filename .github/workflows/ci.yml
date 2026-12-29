@@ -77,17 +77,20 @@ jobs:
       # The build needs more space than the runner has left.
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
       - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v32
-      - uses: actions/cache@v6
         with:
-          # Without `target`: BoringSSL's build breaks when it gets another NDK.
-          path: |
-            ~/.cargo/registry
-            ~/.gradle/caches
-          key: android-${{ hashFiles('Cargo.lock', 'flake.lock', 'android/gradle/libs.versions.toml') }}
-          restore-keys: android-
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      # Without a cache, because a release publishes this app. It shouldn't contain anything left over from
+      # other runs.
       - run: ./android/licenses.sh --check
       - run: ./android/build.sh :app:assembleRelease :app:lintRelease :app:testSampleUnitTest
+      # release.yml signs and publishes exactly this file.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          overwrite: true # If someone runs the job again.
 
   # Uses the app in the emulator, which needs it for another processor. Apart from the job above, because
   # both compile most of the core, and one after the other took more than half an hour.
@@ -102,14 +105,12 @@ jobs:
       - uses: cachix/install-nix-action@v32
       - uses: actions/cache@v6
         with:
-          # Without `target`, as above.
+          # Without `target`: BoringSSL's build breaks when it gets another NDK.
           path: |
             ~/.cargo/registry
             ~/.gradle/caches
           key: emulator-${{ hashFiles('Cargo.lock', 'flake.lock', 'android/gradle/libs.versions.toml') }}
-          restore-keys: |
-            emulator-
-            android-
+          restore-keys: emulator-
       - run: ./android/test.sh --update
       # The pictures also when all went well, because a test can't tell whether it looks right.
       - if: ${{ !cancelled() }}
@@ -164,3 +165,4 @@ jobs:
           name: flatpak
           path: ${{ runner.temp }}/curiosa.flatpak
           if-no-files-found: error
+          overwrite: true

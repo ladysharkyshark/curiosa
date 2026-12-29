@@ -1,5 +1,6 @@
 # Releases a new version by itself, once CI passed on master. Nobody has to approve anything.
 # docs/releasing.md explains how, and what it needs.
+# It publishes exactly the files that CI built and tested, and compiles nothing itself.
 name: Release
 
 on:
@@ -53,55 +54,16 @@ jobs:
           ./release/version.sh notes
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
-  # Runs the code of every dependency, so it never sees the key.
-  build:
-    needs: check
-    if: needs.check.outputs.version
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    steps:
-      # The build needs more space than the runner has left.
-      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.COMMIT }}
-          persist-credentials: false
-      - uses: cachix/install-nix-action@v32
-      # Without a cache, because a release shouldn't contain anything left over from other runs.
-      - run: ./android/build.sh :app:assembleRelease
-      - uses: actions/upload-artifact@v7
-        with:
-          name: unsigned
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-
-  # The same for Linux. It isn't signed.
-  flatpak:
-    needs: check
-    if: needs.check.outputs.version
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.COMMIT }}
-          persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install --yes flatpak flatpak-builder
-      - run: flatpak/build.sh "$RUNNER_TEMP/curiosa.flatpak"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: flatpak
-          path: ${{ runner.temp }}/curiosa.flatpak
-          if-no-files-found: error
-
   # Only runs our own few lines and GitHub's and Google's tools, because the key is here.
   sign:
-    needs: [check, build, flatpak]
+    needs: check
+    if: needs.check.outputs.version
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Has the key. Only jobs on master get it.
     environment: release
     permissions:
+      actions: read # For the files of the other workflow.
       contents: write
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -114,10 +76,14 @@ jobs:
         with:
           name: unsigned
           path: ${{ runner.temp }}/unsigned
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
           name: flatpak
           path: ${{ runner.temp }}/flatpak
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
       - name: Sign
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
