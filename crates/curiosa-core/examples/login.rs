@@ -9,8 +9,8 @@
 //!
 //! With `home`, it only tries the lists of the first page, up to two pages each, and the watch history.
 //!
-//! With `send`, it changes the account: it opens a video from the first page, reports a view, likes it and
-//! follows its uploader, and takes the last two back. Only do that if the owner of the account says so.
+//! With `send`, it changes the account: it opens a video from the first page or a short, reports a view,
+//! likes it, follows its uploader and a niche, and takes the last three back. Only do that if the owner of the account says so.
 //! It can't take back everything if the site refuses something: see "Telling it what someone does" in
 //! `docs/sites.md`.
 //!
@@ -28,10 +28,12 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::time::{Duration, Instant};
 
-use curiosa_core::types::{Features, Header, HomeSection, Method, RequestError, VideoPage};
+use curiosa_core::types::{
+    CreatorItem, Features, Header, HomeSection, Method, RequestError, VideoPage,
+};
 use curiosa_core::{
-    Browser, Core, Fetch, Library, Playback, Request, Response, Runtime, Search, SiteCreator,
-    Source, What, installed_browsers,
+    Answer, Browser, Core, Fetch, Library, LibraryError, PageRequest, Playback, Request, Response,
+    Runtime, Search, SiteCreator, SiteNiche, Source, What, installed_browsers,
 };
 use tokio::sync::Mutex;
 
@@ -83,7 +85,8 @@ impl Slow {
                 }
                 *last = Some(Instant::now());
                 let Response { status, headers, body, .. } = self.browser.fetch(request).await?;
-                println!("  (loaded a page: {status})");
+                let what = if sends { "sent something" } else { "loaded a page" };
+                println!("  ({what}: {status})");
                 if status >= 400 {
                     self.refused.store(true, Relaxed);
                 }
@@ -219,14 +222,15 @@ async fn send(core: &Core, id: &str, slow: &Slow) -> Result<()> {
         settings.send_likes = vec![id.into()];
         settings.send_subscriptions = vec![id.into()];
     })?;
-    let what = What::Home(HomeSection::Popular);
-    let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
-    let request = request.ok_or("no list")?;
+    let first = |what: &What| core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
+    let lists = [What::Home(HomeSection::Popular), What::Shorts];
+    let found = lists.into_iter().find_map(|what| first(&what).map(|request| (what, request)));
+    let (what, request) = found.ok_or("no list")?;
     let call = || {
         core.ask_again(&what);
         core.page(&what, request.clone())
     };
-    let found = slow.step("popular", call, videos).await?;
+    let found = slow.step("a list", call, videos).await?;
     let known = found.items.iter().find(|item| item.creator.is_some());
     let video = known.or(found.items.first()).ok_or("no video")?.id.clone();
     in_history(core, id, slow, &video).await?;
@@ -252,20 +256,33 @@ async fn send(core: &Core, id: &str, slow: &Slow) -> Result<()> {
     tokio::time::sleep(slow.pause).await;
     in_history(core, id, slow, &video).await?;
 
+    // Each is tried, even if the one before it failed.
+    let mut results = vec![];
     if core.sends_likes(id) && opened.liked == Some(false) {
         let set = async |liked: bool| {
             let name = if liked { "a like" } else { "taking it back" };
             slow.step(name, || core.set_liked(id, &video, liked), |()| "sent".into()).await
         };
-        let liked = set(true).await;
-        let after = open("the video after it").await;
-        set(false).await?;
-        open("the video at the end").await?;
-        liked.and(after)?;
+        results.push(set(true).await);
+        results.push(open("the video after it").await.map(drop));
+        results.push(set(false).await);
+        results.push(open("the video at the end").await.map(drop));
     }
-    let Some(creator) = opened.item.creator.filter(|_| core.sends_subscriptions(id)) else {
-        return Ok(());
-    };
+    if core.sends_subscriptions(id) {
+        if let Some(creator) = opened.item.creator {
+            results.push(follow_creator(core, id, slow, creator).await);
+        }
+        if core.site(id).is_some_and(|site| site.info().features.contains(Features::NICHES)) {
+            results.push(follow_niche(core, id, slow).await);
+        }
+    }
+    for error in results.iter().filter_map(|result| result.as_ref().err()) {
+        println!("{error}");
+    }
+    if results.iter().any(Result::is_err) { Err("not everything worked".into()) } else { Ok(()) }
+}
+
+async fn follow_creator(core: &Core, id: &str, slow: &Slow, creator: CreatorItem) -> Result<()> {
     let mut cursor = None;
     for number in 1..=MAX_PAGES {
         let call = || core.site_subscriptions(id, cursor.clone());
@@ -285,21 +302,62 @@ async fn send(core: &Core, id: &str, slow: &Slow) -> Result<()> {
         return Ok(());
     }
     let creator = SiteCreator { site: id.into(), item: creator };
-    let set = async |subscribed: bool| {
-        let name = if subscribed { "a subscription" } else { "taking it back" };
+    follow_twice(slow, "a subscription", |follow| core.subscribe(&creator, follow)).await
+}
+
+async fn follow_niche(core: &Core, id: &str, slow: &Slow) -> Result<()> {
+    let site = core.site(id).ok_or("no such plugin")?;
+    let (mut cursor, mut followed) = (None, HashSet::new());
+    for number in 1..=MAX_PAGES {
+        let name = format!("followed niches, page {number}");
+        let call = || site.followed_niches(cursor.clone());
+        let page = slow.step(&name, call, |page| format!("more: {}", page.next.is_some())).await?;
+        let new = page.items.iter().filter(|niche| followed.insert(niche.id.clone())).count();
+        if new < page.items.len() {
+            println!("  some of these were there before");
+        }
+        cursor = page.next;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    if cursor.is_some() {
+        println!("there are too many niches to know them all, so nothing is sent");
+        return Ok(());
+    }
+    let first = PageRequest { site: id.into(), cursor: None };
+    let call = || core.niches(None, first.clone());
+    let all = slow.step("niches", call, |page| format!("more: {}", page.next.is_some())).await?;
+    let Some(item) = all.items.into_iter().find(|niche| !followed.contains(&niche.id)) else {
+        println!("they follow all of these already, so nothing is sent");
+        return Ok(());
+    };
+    let niche = SiteNiche { site: id.into(), item };
+    follow_twice(slow, "a niche", |follow| core.follow_niche(&niche, follow)).await
+}
+
+/// Follows something and takes it back, each twice. The second time, the site should know it already, and
+/// then nothing is sent.
+async fn follow_twice(
+    slow: &Slow,
+    name: &str,
+    tell: impl Fn(bool) -> Result<Answer<'static, ()>, LibraryError>,
+) -> Result<()> {
+    let set = async |follow: bool| {
+        let name = if follow { name } else { "taking it back" };
         let call = || {
-            let answer = core.subscribe(&creator, subscribed);
+            let answer = tell(follow);
             async { answer.map_err(|error| error.to_string())?.await.map_err(|e| format!("{e:?}")) }
         };
-        slow.step(name, call, |()| "sent".into()).await
+        slow.step(name, call, |()| "done".into()).await
     };
-    // The log says that the site knows it already the second time.
-    let subscribed = set(true).await;
+    let followed = set(true).await;
+    println!("once more, which should send nothing:");
     let again = set(true).await;
     set(false).await?;
-    println!("once more, which should find nothing to take back:");
+    println!("once more, which should send nothing:");
     set(false).await?;
-    subscribed.and(again)
+    followed.and(again)
 }
 
 #[tokio::main]
