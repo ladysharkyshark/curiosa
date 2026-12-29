@@ -110,7 +110,13 @@ jobs:
           restore-keys: |
             emulator-
             android-
-      - run: ./android/test.sh
+      # Before a release, also whether an update to it keeps what people have. That builds the last one again.
+      - run: |
+          if git ls-remote --exit-code --tags origin "v$(./release/version.sh)" >/dev/null; then
+            ./android/test.sh
+          else
+            ./android/test.sh --update
+          fi
       # The pictures also when all went well, because a test can't tell whether it looks right.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

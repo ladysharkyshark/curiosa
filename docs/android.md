@@ -6,7 +6,7 @@ creators, videos with their comments, history, a few settings and the log
 a token or the WebView, and plugins from repos ([#38](https://github.com/ladysharkyshark/curiosa/issues/38)),
 subscriptions, playlists, favorites, downloads, export and import
 ([#37](https://github.com/ladysharkyshark/curiosa/issues/37)), incognito and the app lock. What the Linux app can do,
-this one can too. It is [released](releasing.md) since 2026-12-29. A test of updating is missing.
+this one can too. It is [released](releasing.md) since 2026-12-29. CI tests the update to each new version.
 
 The owner wants it made like [Obelus](https://github.com/ladysharkyshark/obelus), their music player for
 Android, but with the look of our Linux app. Everything about Obelus here comes from its code and documents
@@ -27,7 +27,7 @@ video, so nothing about video could be taken from there.
 | Other apps | Only trusted ones may control the player or read what plays | Stricter, see "Privacy" |
 | Log | A page in the app shows the log, also after a crash, and shares it | The same, with the core's log in it, what someone opened, and what the video servers answered. So the owner can send it without a cable |
 | Tests | Every fixed bug gets one. Tests in the emulator use the whole app, and wait for a result instead of a time | The same, but few in the emulator, because our logic is in Rust |
-| Updates | A test installs the last release, fills it, updates, and compares | The same, from the second release on |
+| Updates | A test installs the last release, fills it, updates, and compares | The same, as a person would: it fills the last release, updates it, and looks. Android runs it with the made-up sites |
 | Releases | One job builds, and another one signs after the owner approves. A draft on GitHub, and Obtainium installs it | The same two jobs, but [without approval or draft](releasing.md) |
 
 ## What is different, and why
