@@ -105,7 +105,7 @@ impl Library {
         let sql = "SELECT site, id, name, avatar FROM subscriptions
                    JOIN creators ON creators.key = creator
                    WHERE site = ?1 AND (tried IS NULL OR tried > ?4
-                       OR tried <= CASE WHEN in_feed THEN ?3 ELSE ?2 END)
+                       OR tried < CASE WHEN in_feed THEN ?3 ELSE ?2 END)
                    ORDER BY tried LIMIT 1";
         let state = self.lock();
         let mut query = state.db.prepare_cached(sql)?;

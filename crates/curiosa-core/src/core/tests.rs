@@ -292,6 +292,17 @@ async fn checks_one_creator_at_a_time_and_after_what_someone_opens() {
     assert_eq!(times, [9, 5, 10, 10]);
 }
 
+/// It used to go on forever if the check began and ended in the same millisecond of a new second.
+#[tokio::test(start_paused = true)]
+async fn checks_a_creator_only_once() {
+    let (core, site) = core();
+    follow(&core, &["a", "b"]);
+    core.library().wait_for_whole_second();
+    let checks = core.check_subscriptions(Duration::ZERO).unwrap();
+    assert_eq!(checks.take(3).count().await, 2);
+    assert_eq!(site.asked(), ["a", "b"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn leaves_a_site_alone_that_refuses() {
     const HOUR: Duration = Duration::from_secs(60 * 60);

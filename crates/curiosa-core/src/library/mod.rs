@@ -291,6 +291,13 @@ impl Library {
         state.clock = Box::new(move || now);
     }
 
+    /// Stops its clock at the start of the next second.
+    #[cfg(test)]
+    pub(crate) fn wait_for_whole_second(&self) {
+        let now = self.now() + 1;
+        self.lock().clock = Box::new(move || millis(Duration::from_secs(now)));
+    }
+
     /// The time in seconds.
     pub(crate) fn now(&self) -> Timestamp {
         timestamp((self.lock().clock)())
