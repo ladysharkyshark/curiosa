@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Curiosa
+Comment=Browse and play videos from several sites in one place
+Exec=curiosa
+Icon=io.github.ladysharkyshark.curiosa
+Categories=AudioVideo;Video;Player;
+Terminal=false
+StartupNotify=true

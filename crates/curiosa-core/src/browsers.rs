@@ -1,6 +1,7 @@
 //! Copies logins from the browsers on this computer.
 
 use std::cmp::Reverse;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -28,9 +29,16 @@ enum Kind {
 /// The browsers that have cookies here. Only looks for their files, and doesn't read them.
 pub fn installed_browsers() -> Vec<InstalledBrowser> {
     let Some(home) = std::env::home_dir() else { return vec![] };
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-    let config = config.filter(|path| path.is_absolute()).unwrap_or_else(|| home.join(".config"));
-    find(&home, &config)
+    find(&home, &config_folder(&home, |name| std::env::var_os(name)))
+}
+
+/// Where browsers have their settings.
+fn config_folder(home: &Path, variable: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    // In a Flatpak, the usual variable is about the folder of Curiosa itself.
+    let name =
+        if variable("FLATPAK_ID").is_some() { "HOST_XDG_CONFIG_HOME" } else { "XDG_CONFIG_HOME" };
+    let config = variable(name).map(PathBuf::from).filter(|path| path.is_absolute());
+    config.unwrap_or_else(|| home.join(".config"))
 }
 
 fn find(home: &Path, config: &Path) -> Vec<InstalledBrowser> {
@@ -206,6 +214,21 @@ mod tests {
             db.execute(sql, [host, name, attributes]).unwrap();
         }
         db
+    }
+
+    #[test]
+    fn looks_outside_the_flatpak() {
+        let folder = |variables: &[(&str, &str)]| {
+            let value = |name: &str| variables.iter().find(|(known, _)| *known == name);
+            config_folder(Path::new("/home/me"), |name| value(name).map(|(_, value)| value.into()))
+        };
+        let own = ("XDG_CONFIG_HOME", "/home/me/.var/app/curiosa/config");
+        let flatpak = ("FLATPAK_ID", "curiosa");
+        assert_eq!(folder(&[]), Path::new("/home/me/.config"));
+        assert_eq!(folder(&[("XDG_CONFIG_HOME", "/other")]), Path::new("/other"));
+        assert_eq!(folder(&[own, flatpak]), Path::new("/home/me/.config"));
+        let host = ("HOST_XDG_CONFIG_HOME", "/other");
+        assert_eq!(folder(&[own, flatpak, host]), Path::new("/other"));
     }
 
     #[tokio::test]

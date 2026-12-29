@@ -95,7 +95,8 @@ pub fn run(core: Core, words: &str) -> iced::Result {
             size: (1280.0, 800.0).into(),
             transparent: true,
             platform_specific: window::settings::PlatformSpecific {
-                application_id: "curiosa".into(),
+                // Desktops find the name and icon by this. It is also the name of the Flatpak.
+                application_id: "io.github.ladysharkyshark.curiosa".into(),
                 ..Default::default()
             },
             ..Default::default()

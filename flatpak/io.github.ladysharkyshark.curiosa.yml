@@ -1,0 +1,115 @@
+# Builds Curiosa as a Flatpak. docs/flatpak.md explains how, and why it is done this way.
+id: io.github.ladysharkyshark.curiosa
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.llvm22 # libclang, with which bindgen reads BoringSSL's headers.
+command: curiosa
+
+finish-args:
+  - --share=network
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --env=CURIOSA_PLUGINS=/app/share/curiosa/plugins
+  # Where downloads go, unless someone chooses another folder.
+  - --filesystem=xdg-videos/Curiosa:create
+  # The logins of browsers like Firefox, as in `browsers.rs`. Those like Chromium also need the desktop's
+  # keyring, and so every password in it, so the Flatpak leaves them out.
+  - --filesystem=xdg-config/mozilla/firefox:ro
+  - --filesystem=~/.mozilla/firefox:ro
+  - --filesystem=~/.var/app/org.mozilla.firefox/.mozilla/firefox:ro
+  - --filesystem=~/.var/app/org.mozilla.firefox/config/mozilla/firefox:ro
+  - --filesystem=~/snap/firefox/common/.mozilla/firefox:ro
+  - --filesystem=xdg-config/librewolf/librewolf:ro
+  - --filesystem=~/.librewolf:ro
+  - --filesystem=~/.var/app/io.gitlab.librewolf-community/.librewolf:ro
+  - --filesystem=xdg-config/zen:ro
+  - --filesystem=~/.zen:ro
+  - --filesystem=~/.var/app/app.zen_browser.zen/.zen:ro
+  - --filesystem=xdg-config/floorp:ro
+  - --filesystem=~/.floorp:ro
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - '*.la'
+
+modules:
+  # Not from Flathub, because the app often needs a newer Rust than there is.
+  - name: rust
+    buildsystem: simple
+    build-commands:
+      - ./install.sh --prefix=/app/rust --disable-ldconfig --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu
+      - ./wasm/install.sh --prefix=/app/rust --disable-ldconfig
+    cleanup: ['*']
+    sources:
+      - type: archive
+        url: https://static.rust-lang.org/dist/2026-12-24/rust-1.101.0-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 1ca5a637c974ee38f38baf6d2bc697d87dc9c221579982d00b44a179f67a8858
+      - type: archive
+        dest: wasm
+        url: https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-wasm32-unknown-unknown.tar.xz
+        sha256: 1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a
+
+  # Only the plugins that we patch, as in `flake.nix`. The runtime looks for plugins in /app first. Keep the
+  # version equal to the runtime's: `flatpak run --command=gst-inspect-1.0 org.freedesktop.Sdk//26.08 --version`.
+  - name: gst-curiosa
+    buildsystem: meson
+    subdir: subprojects/gst-plugins-bad
+    config-opts:
+      - -Dauto_features=disabled
+      - -Dwayland=enabled
+      - -Dmpegtsdemux=enabled
+    sources:
+      - &gstreamer
+        type: git
+        url: https://gitlab.freedesktop.org/gstreamer/gstreamer.git
+        tag: 1.28.6
+        commit: 2d3e05cbdad68e47d645f548899b432dc9fb4473
+      - type: patch
+        options: [-d, subprojects/gst-plugins-bad]
+        paths:
+          - ../nix/waylandsink-race.patch
+          - ../nix/waylandsink-clip.patch
+          - ../nix/tsdemux-continuity.patch
+
+  - name: gst-curiosa-hls
+    buildsystem: meson
+    subdir: subprojects/gst-plugins-good
+    config-opts:
+      - -Dauto_features=disabled
+      - -Dadaptivedemux2=enabled
+      - -Dhls-crypto=nettle
+    sources:
+      - *gstreamer
+      - type: patch
+        options: [-d, subprojects/gst-plugins-good]
+        path: ../nix/hls-start-race.patch
+
+  - name: curiosa
+    buildsystem: simple
+    build-options:
+      append-path: /app/rust/bin:/usr/lib/sdk/llvm22/bin
+      # Cargo downloads the crates of Cargo.lock.
+      build-args: [--share=network]
+      env:
+        CARGO_HOME: /run/build/curiosa/cargo
+        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER: /app/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld
+        LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
+    build-commands:
+      - cargo build --release --locked -p curiosa
+      - >-
+        cargo build --profile plugin --locked --target wasm32-unknown-unknown
+        -p plugin-lewdex -p plugin-pornhub -p plugin-redgifs -p plugin-xhamster -p plugin-xvideos
+      - install -Dm755 target/release/curiosa -t /app/bin
+      - install -Dm644 target/wasm32-unknown-unknown/plugin/{lewdex,pornhub,redgifs,xhamster,xvideos}.wasm -t /app/share/curiosa/plugins
+      - install -Dm644 flatpak/$FLATPAK_ID.desktop -t /app/share/applications
+      - install -Dm644 flatpak/$FLATPAK_ID.svg -t /app/share/icons/hicolor/scalable/apps
+      - install -Dm644 flatpak/$FLATPAK_ID.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 LICENSE -t /app/share/licenses/$FLATPAK_ID
+    sources:
+      - type: dir
+        path: ..
+        skip: [target, .git, android/app/build, flatpak/build, flatpak/repo, flatpak/.flatpak-builder]

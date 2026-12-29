@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ladysharkyshark.curiosa</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Curiosa</name>
+  <summary>Browse and play porn from several sites in one place</summary>
+  <developer id="io.github.ladysharkyshark">
+    <name>ladysharkyshark</name>
+  </developer>
+  <description>
+    <p>Curiosa searches several porn sites at once and plays their videos without a browser. It has a history,
+      subscriptions, playlists and downloads, which stay on your computer. For adults only.</p>
+  </description>
+  <launchable type="desktop-id">io.github.ladysharkyshark.curiosa.desktop</launchable>
+  <url type="homepage">https://github.com/ladysharkyshark/curiosa</url>
+  <url type="bugtracker">https://github.com/ladysharkyshark/curiosa/issues</url>
+  <content_rating type="oars-1.1">
+    <content_attribute id="sex-nudity">intense</content_attribute>
+    <content_attribute id="sex-themes">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="0.1.0" date="2026-12-29"/>
+  </releases>
+</component>
