@@ -131,7 +131,8 @@ class AppTest : UsesApp() {
         // It stays there while someone looks for a place, and its page goes on from that. They are 5 seconds long.
         find(By.res("playing short")).click()
         val line = find(By.desc("Position")).visibleBounds
-        device.click(line.left + line.width() * 9 / 10, line.centerY())
+        val place = { part: Int -> line.left + line.width() * part / 10 }
+        device.swipe(place(2), line.centerY(), place(9), line.centerY(), 25)
         screenshot("place-in-a-short")
         assertTrue("still in Shorts", device.hasObject(By.res("playing short")))
         press("Comments and more")
