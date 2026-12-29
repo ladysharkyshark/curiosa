@@ -3,7 +3,7 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
-## Next
+## 0.3.1
 
 - Android: the words and buttons over a short are smaller, and fade out after 3 seconds. A tap brings them back, and
   the next one pauses. The options are behind one button, and a tap on the title opens the comments and more.
