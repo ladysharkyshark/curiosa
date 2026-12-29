@@ -2,7 +2,8 @@
 
 A release has the same version for both apps. Android gets a signed APK on GitHub's
 [releases page](https://github.com/ladysharkyshark/curiosa/releases), where
-[Obtainium](https://obtainium.imranr.dev) finds it and keeps the app up to date. Linux gets a tag, so that
+[Obtainium](https://obtainium.imranr.dev) finds it and keeps the app up to date. Linux gets a
+[Flatpak](flatpak.md) there, which isn't signed and doesn't update by itself, and a tag, so that
 `nix run github:ladysharkyshark/curiosa/v1.2.3` starts exactly that version.
 
 It works like the releases of [Obelus](https://github.com/ladysharkyshark/obelus), except that nobody

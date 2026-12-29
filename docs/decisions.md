@@ -87,6 +87,11 @@ in the table at the top of the [roadmap](../ROADMAP.md).
   key is on GitHub, where anyone who can push to `master` could misuse it.
 - The owner keeps signing our own plugins on their laptop, although the apps are signed on GitHub.
 
+**The Flatpak** ([how it is made](flatpak.md))
+
+- It isn't on Flathub. Each release on GitHub has the file.
+- It doesn't copy logins from browsers like Chromium for now, because that needs the desktop's keyring.
+
 **Development**
 
 - Everything goes straight to `master`, without pull requests.

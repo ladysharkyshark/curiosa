@@ -75,9 +75,28 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
 
+  # The same for Linux. It isn't signed.
+  flatpak:
+    needs: check
+    if: needs.check.outputs.version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install --yes flatpak flatpak-builder
+      - run: flatpak/build.sh "$RUNNER_TEMP/curiosa.flatpak"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: ${{ runner.temp }}/curiosa.flatpak
+          if-no-files-found: error
+
   # Only runs our own few lines and GitHub's and Google's tools, because the key is here.
   sign:
-    needs: [check, build]
+    needs: [check, build, flatpak]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Has the key. Only jobs on master get it.
@@ -95,17 +114,22 @@ jobs:
         with:
           name: unsigned
           path: ${{ runner.temp }}/unsigned
+      - uses: actions/download-artifact@v8
+        with:
+          name: flatpak
+          path: ${{ runner.temp }}/flatpak
       - name: Sign
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           CERTIFICATE: ${{ vars.CERTIFICATE }}
         run: ./release/sign.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/curiosa-$VERSION.apk"
-      # This also creates the tag. The release stays hidden until its file is there.
+      # This also creates the tag. The release stays hidden until its files are there.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ./release/version.sh notes >"$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" "$RUNNER_TEMP/curiosa-$VERSION.apk" --target "$COMMIT" \
+          mv "$RUNNER_TEMP/flatpak/curiosa.flatpak" "$RUNNER_TEMP/curiosa-$VERSION.flatpak"
+          gh release create "v$VERSION" "$RUNNER_TEMP/curiosa-$VERSION."{apk,flatpak} --target "$COMMIT" \
             --title "Curiosa $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

@@ -1,24 +1,18 @@
 # The Flatpak
 
-For people without Nix. It isn't part of a release yet: see
-[#14](https://github.com/ladysharkyshark/curiosa/issues/14). The build file is
-[flatpak/io.github.ladysharkyshark.curiosa.yml](../flatpak/io.github.ladysharkyshark.curiosa.yml).
+For people without Nix. Each release has it as `curiosa-VERSION.flatpak`, which doesn't update by itself. The build
+file is [flatpak/io.github.ladysharkyshark.curiosa.yml](../flatpak/io.github.ladysharkyshark.curiosa.yml).
 
 ## Building it
 
-Nix has the tools, and `FLATPAK_USER_DIR` keeps everything out of your own Flatpaks. It downloads several GB.
+Nix has the tools, and the script keeps everything out of your own Flatpaks. It downloads several GB.
 
 ```sh
-nix shell nixpkgs#flatpak nixpkgs#flatpak-builder
-export FLATPAK_USER_DIR=$HOME/.cache/curiosa-flatpak
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-cd flatpak
-flatpak-builder --user --install-deps-from=flathub --install --force-clean --repo=repo build \
-  io.github.ladysharkyshark.curiosa.yml
-flatpak run --user io.github.ladysharkyshark.curiosa
-flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-  repo curiosa.flatpak io.github.ladysharkyshark.curiosa
+nix shell nixpkgs#flatpak nixpkgs#flatpak-builder --command flatpak/build.sh curiosa.flatpak
+env FLATPAK_USER_DIR=$HOME/.cache/curiosa-flatpak flatpak run --user io.github.ladysharkyshark.curiosa
 ```
+
+CI builds it on every push, and keeps the file at the bottom of the page of the run.
 
 - Don't start it inside `nix develop`. The variables for drivers there also reach the sandbox, and turn off
   hardware decoding.
@@ -35,3 +29,9 @@ flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakr
 - Logins can only be copied from browsers like Firefox. Those like Chromium need the desktop's keyring, which has every
   password in it. The owner decided to skip that for now.
 - It has a library of its own, below `~/.var/app`. Export and import move the history, subscriptions and playlists.
+- An unfinished download is a hidden file in the folder where the video will be, as without Flatpak.
+
+## Checked on a real GPU
+
+On the owner's laptop, with an AMD GPU and niri: videos from the sites play with sound, a login from Firefox can be
+copied, and H.264 and AV1 test videos are decoded by the hardware.

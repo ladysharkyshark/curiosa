@@ -53,9 +53,13 @@ Curiosa is young, and some things haven't been tried much.
 [latest release](https://github.com/ladysharkyshark/curiosa/releases/latest). To get updates by themselves, add
 `https://github.com/ladysharkyshark/curiosa` to [Obtainium](https://obtainium.imranr.dev) instead.
 
-**Linux:** you need a PC with Wayland, and [Nix](https://nixos.org/download/) with
-[flakes](https://wiki.nixos.org/wiki/Flakes). This downloads, builds, and starts it, which takes a while
-the first time:
+**Linux:** you need a PC with Wayland, and [Flatpak](https://flatpak.org/setup/). Download the `.flatpak` file from the
+[latest release](https://github.com/ladysharkyshark/curiosa/releases/latest), and open it or run
+`flatpak install --user` with it. It doesn't update by itself, so install the next one the same way. It can copy logins
+from Firefox, LibreWolf, Zen, and Floorp, but not from browsers like Chromium.
+
+With [Nix](https://nixos.org/download/) and [flakes](https://wiki.nixos.org/wiki/Flakes), this downloads, builds,
+and starts it instead, which takes a while the first time:
 
 ```sh
 nix run github:ladysharkyshark/curiosa
