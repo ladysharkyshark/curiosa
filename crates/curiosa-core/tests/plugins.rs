@@ -386,9 +386,16 @@ fn sql(world: &World, sql: &str) {
     db.execute_batch(sql).unwrap();
 }
 
-/// Runs the daily check until it waits for the next time.
+/// Runs the daily check until it waits for the next time. That has no fixed limit, because a busy computer can
+/// take many seconds to compile a plugin.
 async fn run_updates(core: &Core) {
-    let _ = tokio::time::timeout(Duration::from_secs(5), core.run_plugin_updates()).await;
+    let mut updates = std::pin::pin!(core.run_plugin_updates());
+    loop {
+        let _ = tokio::time::timeout(Duration::from_millis(50), &mut updates).await;
+        if !core.plugins().unwrap().checking {
+            break;
+        }
+    }
 }
 
 #[tokio::test]
