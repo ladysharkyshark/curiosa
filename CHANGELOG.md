@@ -3,6 +3,13 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## 0.1.1
+
+- Creators that you follow on RedGIFs are no longer in your subscriptions, because they can be thousands. Shorts still
+  has videos of them.
+- Shorts has more of the niches that you follow, if you also follow many creators.
+- Unfollowing a creator now reaches RedGIFs if you follow more than 2,000 there.
+
 ## 0.1.0
 
 The first release. The Android app needs Android 17 and a 64-bit ARM phone. On Linux, start it with

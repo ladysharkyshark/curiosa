@@ -1,4 +1,29 @@
-[
- "samplename",
- "samplename2"
-]
+{
+ "items": [
+  {
+   "name": "Sample Name",
+   "username": "samplename",
+   "description": null,
+   "followers": 33,
+   "following": 0,
+   "publishedGifs": 37,
+   "profileImageUrl": "https://userpic.redgifs.com/sample.png",
+   "url": "https://www.redgifs.com/users/samplename",
+   "verified": false
+  },
+  {
+   "name": null,
+   "username": "samplename2",
+   "description": null,
+   "followers": 33,
+   "following": 0,
+   "publishedGifs": 37,
+   "profileImageUrl": null,
+   "url": "https://www.redgifs.com/users/samplename2",
+   "verified": false
+  }
+ ],
+ "page": 1,
+ "pages": 1,
+ "total": 2
+}

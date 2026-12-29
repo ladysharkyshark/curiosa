@@ -319,8 +319,8 @@ Looked at on 2026-12-28, without a login. The plugin worked then on the site its
 
 ### Login
 
-Written from what the website's script does. The same requests, with cookies copied from Firefox, were tried with a
-real account on 2026-12-28 and all worked. The plugin itself wasn't run with a login then.
+Written from what the website's script does. The plugin was tried with a real account on 2026-12-29, and all of
+it worked.
 
 - `www.redgifs.com/auth/signin` opens the form straight away, after a notice about privacy and the question
   about the age. Plugins can't name such an address yet, so the app opens the start page, where the icon of a person
@@ -333,22 +333,29 @@ real account on 2026-12-28 and all worked. The plugin itself wasn't run with a l
 - The API takes the `id_token` as the bearer token. Without it, `feeds/for-you`, `niches/following` and
   `/v1/me/follows` answer 401.
 - That token lasts one hour. `expires_in` says 24, but that is for the `access_token`.
-- `niches/following` has `page` and `pages`. It wasn't tried whether it takes `page` as other lists do.
-- Each use of the cookie replaces it, and the new one lasts 28 days. So the browser that it was copied from is
-  probably logged out.
+- `niches/following` has `page` and `pages`. More than 400 niches came on one page, so it still isn't known whether
+  it takes `page` as other lists do.
+- Each use of the cookie answers with a new one, which lasts 28 days. The old one still worked 10 minutes and
+  about 60 uses later. Longer wasn't tried.
+- **Followed creators end at 2,000,** also on the website. `/v1/me/follows` has only their names, and
+  `/v2/me/following` has names and pictures too. With `count=2000` all come in one request, and a second page
+  is then a 400. Its `total` says 2,000 too, but
+  `following` in `/v1/me` has the real number. Nothing else says whether someone follows a creator.
 
 ### Telling it what someone does
 
-Read on 2026-12-28 in the website's scripts, without a login. The plugin likes and follows in the same way, but
-that **wasn't tried with a real account yet**.
+Read in the website's scripts, and tried with a real account on 2026-12-29. Likes, followed niches and taking both
+back work, and so do followed creators.
 
 - **Creators:** `PUT /v1/me/follows/NAME` with `source`, `source_id` and `position`, and `DELETE` without a body.
+  The plugin sends both without a look at the list, because that ends at 2,000. A second `PUT` or `DELETE`
+  gets a 204 too and changes nothing. `following` in `/v1/me` shows a few seconds later if one arrived.
 - **Niches:** `POST` and `DELETE /v2/niches/ID/subscription`, both without a body.
 - **Likes:** `PUT /v2/gifs/ID/like` with the same fields as for creators and `context`, and `DELETE` with `context`.
-- No video says whether someone likes it. `/v2/likes` seems to be a list of the IDs of all liked ones. The plugin
+- No video says whether someone likes it. `/v2/likes` is a list of the IDs of all liked ones. The plugin
   keeps it for 10 minutes.
-- It isn't known what happens if one of these is sent twice. So the plugin first looks whether it is like that
-  already.
+- It isn't known what happens if a like or a niche is sent twice. So the plugin first looks whether it is like
+  that already.
 - **Views:** `POST /v2/metrics/gifs` when a video starts, and `/v2/metrics/gif-playback` when it stops. They
   don't have the token, only the name of the account in the body. The plugin sends neither, because it isn't known
   whether they change anything for the account.

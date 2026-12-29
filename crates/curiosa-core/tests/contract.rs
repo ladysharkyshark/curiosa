@@ -6,6 +6,9 @@
 //! `status`, and then it needs no file. One with `post` only answers a POST that has this in its body, and
 //! one with `method` only this method, such as `Put`.
 //!
+//! With `"follows-end": true`, the site doesn't list everyone that someone follows, so the plugin has to send
+//! each change of that.
+//!
 //! For a plugin whose server is in its settings, `server` is the address that someone entered.
 
 #[path = "common/capture.rs"]
@@ -144,6 +147,7 @@ struct Site {
     creator: (String, String),
     /// Only for sites that have niches.
     niche: (String, String),
+    follows_end: bool,
 }
 
 impl Site {
@@ -325,7 +329,8 @@ async fn load(runtime: &Runtime, folder: PathBuf) -> Site {
     let plugin = plugin.with_settings(&server.into_iter().collect());
     let (video, creator) = (pair(&site["video"]), pair(&site["creator"]));
     let niche = pair(&site["niche"]);
-    let mut site = Site { folder: name, plugin, saved, video, creator, niche };
+    let follows_end = site["follows-end"] == true;
+    let mut site = Site { folder: name, plugin, saved, video, creator, niche, follows_end };
     if site.has(Features::NEEDS_ACCOUNT) {
         site.plugin = site.with_login("1");
     }
@@ -614,6 +619,19 @@ async fn tells_the_site_what_someone_does() {
         let results = report(&site.with_login("1")).await;
         assert!(results.iter().all(|result| result.is_ok()), "{results:?}");
         assert!(site.requests().len() >= results.len());
+        if site.follows_end {
+            let plugin = site.with_login("1");
+            for (id, follows) in
+                [(&*site.creator.0, true), (&*site.creator.0, false), ("gone", false)]
+            {
+                site.requests();
+                plugin.set_subscribed(FollowTarget::Creator(id.into()), follows).await.unwrap();
+                let sent = site.requests().iter().any(|url| url.path().ends_with(id));
+                assert!(sent, "{}: doesn't send that {id} is followed: {follows}", site.folder);
+            }
+            let gone = plugin.set_subscribed(FollowTarget::Creator("gone".into()), true).await;
+            assert!(gone.is_err(), "{}: follows someone who is gone", site.folder);
+        }
         if site.has(Features::SET_SUBSCRIBED) && site.has(Features::NICHES) {
             let (mut cursor, mut niches) = (None, vec![]);
             loop {

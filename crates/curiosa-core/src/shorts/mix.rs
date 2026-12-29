@@ -10,9 +10,12 @@ use crate::library::Seen;
 use crate::types::{Error, Features, RequestError, Short, ShortPage, ShortsSource};
 use crate::{CallError, Core, Library, LibraryError, Site, SiteVideo};
 
-/// How many of the followed niches and creators are asked for each page. All of them would be too many
-/// requests, so they take turns.
-const AT_ONCE: usize = 3;
+/// How many of the followed niches are asked for each page, and as many creators. All of them would be
+/// too many requests, so they take turns.
+const AT_ONCE: usize = 2;
+/// How many of each can get a turn. Someone can follow thousands, and all are in the cursor. The next
+/// time, it is others.
+const MOST: usize = 50;
 /// How many shorts of what someone follows come before one that the site picked.
 const FOLLOWED: usize = 3;
 
@@ -21,7 +24,11 @@ const FOLLOWED: usize = 3;
 struct Place {
     /// What the site picks, until that ends.
     picked: Option<Turn>,
-    followed: VecDeque<Turn>,
+    /// Apart from the creators, because those are often so many that no niche would get a turn.
+    #[serde(default)]
+    niches: VecDeque<Turn>,
+    #[serde(default)]
+    creators: VecDeque<Turn>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -34,25 +41,43 @@ impl Place {
     /// In another order each time, so that the same ones don't always come first.
     fn first(site: &dyn Site, library: &Library) -> Result<Self, LibraryError> {
         let (id, features) = (&site.info().id, site.info().features);
-        let mut followed = Vec::new();
+        let (mut niches, mut creators) = (Vec::new(), Vec::new());
         if features.contains(Features::NICHES) {
-            let niches = library.followed_niches()?.into_iter().filter(|niche| niche.site == *id);
-            followed.extend(niches.map(|niche| ShortsSource::Niche(niche.item.id)));
+            let all = library.followed_niches()?.into_iter().filter(|niche| niche.site == *id);
+            niches.extend(all.map(|niche| ShortsSource::Niche(niche.item.id)));
         }
         if features.contains(Features::CREATOR_SHORTS) {
             let all = library.subscriptions()?.into_iter().map(|followed| followed.creator);
-            let creators = all.filter(|creator| creator.site == *id);
-            followed.extend(creators.map(|creator| ShortsSource::Creator(creator.item.id)));
+            let all = all.filter(|creator| creator.site == *id);
+            creators.extend(all.map(|creator| ShortsSource::Creator(creator.item.id)));
         }
-        fastrand::shuffle(&mut followed);
         let turn = |source| Turn { source, cursor: None };
-        let followed = followed.into_iter().map(turn).collect();
-        Ok(Self { picked: Some(turn(ShortsSource::Everything)), followed })
+        let [niches, creators] = [niches, creators].map(|mut all| {
+            fastrand::shuffle(&mut all);
+            all.into_iter().take(MOST).map(turn).collect()
+        });
+        Ok(Self { picked: Some(turn(ShortsSource::Everything)), niches, creators })
     }
 
     fn write(&self) -> Option<String> {
-        let ended = self.picked.is_none() && self.followed.is_empty();
+        let ended = self.picked.is_none() && self.niches.is_empty() && self.creators.is_empty();
         if ended { None } else { serde_json::to_string(self).ok() }
+    }
+
+    /// Those whose turn it is. If there are too few niches, more creators, and the other way around.
+    fn take_turns(&mut self) -> Vec<Turn> {
+        let niches =
+            self.niches.len().min(AT_ONCE.max((2 * AT_ONCE).saturating_sub(self.creators.len())));
+        let creators = self.creators.len().min(2 * AT_ONCE - niches);
+        self.niches.drain(..niches).chain(self.creators.drain(..creators)).collect()
+    }
+
+    /// Puts one behind the others.
+    fn again(&mut self, turn: Turn) {
+        match turn.source {
+            ShortsSource::Niche(_) => self.niches.push_back(turn),
+            _ => self.creators.push_back(turn),
+        }
     }
 }
 
@@ -69,7 +94,7 @@ pub async fn page(
         None => Place::first(&*site, library).unwrap_or_else(|error| {
             log::warn!("{error}");
             let picked = Turn { source: ShortsSource::Everything, cursor: None };
-            Place { picked: Some(picked), followed: VecDeque::new() }
+            Place { picked: Some(picked), niches: VecDeque::new(), creators: VecDeque::new() }
         }),
     };
     let seen = library.seen().unwrap_or_else(|error| {
@@ -109,22 +134,23 @@ pub async fn page(
             }
         }
     }
-    let number = place.followed.len().min(AT_ONCE);
-    let mut turns: Vec<_> = place.followed.drain(..number).collect();
+    let mut turns = place.take_turns();
     let answers = futures_util::future::join_all(turns.iter_mut().map(ask)).await;
     let mut followed = Vec::new();
     for (turn, answer) in turns.into_iter().zip(answers) {
         match answer {
             Ok((items, more)) => {
                 followed.push(items);
-                place.followed.extend(more.then_some(turn));
+                if more {
+                    place.again(turn);
+                }
             }
             // It is gone from the site.
             Err(CallError::Site(Error::NotFound)) => {}
             Err(error) => {
                 log::warn!("{id}: shorts of something followed are missing: {error}");
                 problem.get_or_insert(error);
-                place.followed.push_back(turn);
+                place.again(turn);
             }
         }
     }

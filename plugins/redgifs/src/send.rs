@@ -76,17 +76,18 @@ pub async fn set_subscribed(target: FollowTarget, subscribed: bool) -> Result<()
             if !is_name(&name) {
                 return Err(Error::NotFound);
             }
-            let followed = item::followed(&get("/v1/me/follows").await?)?;
-            if followed.iter().any(|creator| creator.id == name) == subscribed {
-                return Ok(());
-            }
+            // Without a look at the list of them, because it ends at 2,000.
             let path = format!("/v1/me/follows/{name}");
             if subscribed {
                 // As the button on their own page does.
                 let place = json!({ "source": "profile", "source_id": null, "position": 1 });
                 send(Method::Put, &path, Some(&place)).await?;
             } else {
-                send(Method::Delete, &path, None).await?;
+                match send(Method::Delete, &path, None).await {
+                    // They didn't follow them, or the creator is gone.
+                    Err(Error::NotFound) => (),
+                    answer => drop(answer?),
+                }
             }
         }
         FollowTarget::Niche(id) => {

@@ -11,6 +11,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::core::log_problem;
 use crate::library::Question;
+use crate::library::Subscription;
 use crate::types::{Block, Error, Features, RequestError, Timestamp};
 use crate::{CallError, Core, LibraryError, Site, SiteCreator};
 
@@ -150,12 +151,33 @@ fn is_about_one_list(error: &CallError) -> bool {
     is_about_one_creator(error) || matches!(error, CallError::LoginExpired)
 }
 
+/// Whether a site is nowhere but in Shorts. Someone can follow thousands of creators there, to say what
+/// they like and not to see everything of them. So they aren't in the list of subscriptions, and
+/// nobody looks for their new videos.
+fn is_only_in_shorts(site: &dyn Site) -> bool {
+    let elsewhere = Features::RECOMMENDED | Features::POPULAR | Features::NEWEST | Features::SEARCH;
+    let features = site.info().features;
+    features.contains(Features::SHORTS) && !features.intersects(elsewhere)
+}
+
 impl Core {
+    /// Everyone to show in a list of subscriptions, by name. Without those of sites that are only in
+    /// Shorts, where someone can follow thousands. Shorts has videos of them.
+    pub fn followed_creators(&self) -> Result<Vec<Subscription>, LibraryError> {
+        let sites = self.sites().into_iter().filter(|site| is_only_in_shorts(&**site));
+        let left_out: Vec<_> = sites.map(|site| site.info().id.clone()).collect();
+        let mut all = self.library().subscriptions()?;
+        all.retain(|followed| !left_out.contains(&followed.creator.site));
+        Ok(all)
+    }
+
     /// Looks for new videos of the creators that were not checked for this long, and returns what it
     /// finds one by one. It is saved right away.
     ///
     /// If someone is logged in to a site that has a list of the new videos of everyone they follow, it
     /// reads that instead, and only checks the creators in it once a week.
+    ///
+    /// It leaves out the creators that aren't in [`followed_creators`](Self::followed_creators).
     ///
     /// It also reads which videos someone watched on the sites that have a history, see
     /// [`Library::seen`](crate::Library::seen). And once a day, it reads the newest pages of the lists
@@ -177,6 +199,10 @@ impl Core {
         }
         let before = library.now().saturating_sub(age.as_secs());
         let sites = self.sites().into_iter().filter_map(|site| {
+            if is_only_in_shorts(&*site) {
+                // Versions up to 0.1 looked for them.
+                log_problem(library.forget_new_videos(&site.info().id));
+            }
             let site = site.info().id.clone();
             let pace = self.0.paces.get(&site);
             let free = pace.checked.clone().try_lock_owned().ok();
@@ -403,6 +429,9 @@ impl Core {
                 })
             {
                 return Ok(Some(Next::Ai));
+            }
+            if self.site(site).is_some_and(|site| is_only_in_shorts(&*site)) {
+                return Ok(None);
             }
             // Nobody to look for.
             let Some(_) = library.unchecked(site, Timestamp::MAX, Timestamp::MAX)? else {

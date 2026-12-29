@@ -113,6 +113,9 @@ Nobody objected to these, but the owner didn't pick them either. They can change
   is trending without one. Someone who follows nothing there gets only the site's pick.
 - Shorts leaves out the ones that someone watched already. New videos in niches don't appear among the new
   videos of the subscriptions, because there would be far too many.
+- Creators of a site that is only in Shorts, such as RedGIFs, aren't among the creators in the subscriptions, and
+  nobody looks for their new videos (2026-12-29). The owner follows thousands there. Shorts still has videos of
+  them, and their page still says that they are followed.
 - "Comments and more" opens the ordinary page of a short. That doesn't bring it into the ordinary history.
 - A site's share in lists is the logarithm of its number of videos: 5,000 videos beside 4 and 6 million get
   a bit more than half as many places as each of the others. "Less" halves the share, and "More" doubles

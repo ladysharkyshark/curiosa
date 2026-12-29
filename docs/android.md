@@ -6,7 +6,7 @@ creators, videos with their comments, history, a few settings and the log
 a token or the WebView, and plugins from repos ([#38](https://github.com/ladysharkyshark/curiosa/issues/38)),
 subscriptions, playlists, favorites, downloads, export and import
 ([#37](https://github.com/ladysharkyshark/curiosa/issues/37)), incognito and the app lock. What the Linux app can do,
-this one can too. Tests of updating are missing, and so is [the first release](releasing.md).
+this one can too. It is [released](releasing.md) since 2026-12-29. A test of updating is missing.
 
 The owner wants it made like [Obelus](https://github.com/ladysharkyshark/obelus), their music player for
 Android, but with the look of our Linux app. Everything about Obelus here comes from its code and documents

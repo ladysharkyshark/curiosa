@@ -7,6 +7,7 @@
   "id": "samplename",
   "url": "https://www.redgifs.com/users/samplename"
  },
+ "follows-end": true,
  "pages": [
   {
    "url": "https://api.redgifs.com/v2/niches/sample-niche-2/subscription",
@@ -75,12 +76,14 @@
    "login": true
   },
   {
-   "url": "https://api.redgifs.com/v1/me/follows",
+   "url": "https://api.redgifs.com/v2/me/following?count=2000&page=1",
+   "method": "Get",
    "file": "follows.json",
    "login": true
   },
   {
    "url": "https://api.redgifs.com/v1/me",
+   "method": "Get",
    "file": "me.json",
    "login": true
   },

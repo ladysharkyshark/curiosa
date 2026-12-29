@@ -171,10 +171,23 @@ pub fn niche_page(id: String, page: &Value) -> Result<Niche> {
     Ok(Niche { id, ..niche(about).or_changed("can't read the niche")? })
 }
 
-/// The names of the creators that someone follows.
-pub fn followed(names: &Value) -> Result<Vec<CreatorItem>> {
-    let names = names.as_array().or_changed("no list of names")?;
-    Ok(names.iter().filter_map(creator).collect())
+/// The creators that someone follows.
+pub fn followed(page: &Value) -> Result<Vec<CreatorItem>> {
+    let users = page["items"].as_array().or_changed("no list of creators")?;
+    let rows: Vec<_> = users.iter().filter_map(profile).collect();
+    if rows.is_empty() && !users.is_empty() {
+        return Err(Error::SiteChanged(format!("no creator in {}", json_shape(page))));
+    }
+    Ok(rows)
+}
+
+fn profile(user: &Value) -> Option<CreatorItem> {
+    let item = creator(&user["username"])?;
+    Some(CreatorItem {
+        name: text(&user["name"]).unwrap_or(item.name),
+        avatar: text(&user["profileImageUrl"]),
+        ..item
+    })
 }
 
 /// `page` is a list of their videos, which also has who made them.

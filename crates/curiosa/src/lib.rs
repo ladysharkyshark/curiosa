@@ -657,7 +657,7 @@ impl App {
     /// Reads what several pages show: the number of new videos, and what was watched.
     fn read_library(&mut self) {
         self.pictures.seen = watch::log_problem(self.core.library().seen()).unwrap_or_default();
-        let subscriptions = watch::log_problem(self.core.library().subscriptions());
+        let subscriptions = watch::log_problem(self.core.followed_creators());
         self.new = subscriptions.iter().flatten().map(|creator| creator.new).sum();
     }
 

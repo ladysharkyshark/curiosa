@@ -251,6 +251,27 @@ async fn finds_new_videos_of_subscriptions() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn creators_of_a_site_that_is_only_in_shorts_are_not_in_the_subscriptions() {
+    let shorts = Features::SHORTS | Features::CREATOR_SHORTS | Features::CREATORS;
+    for (features, only_in_shorts) in [(shorts, true), (shorts | Features::SEARCH, false)] {
+        let (core, site) = core_with(Info { features, ..fake_info() });
+        let library = core.library();
+        follow(&core, &["a"]);
+        // An earlier version looked for them.
+        let creator = library.subscriptions().unwrap().remove(0).creator;
+        library.checked(&creator, &[item("1")]).unwrap();
+        library.checked(&creator, &[item("2"), item("1")]).unwrap();
+        assert_eq!(library.new_videos(None, None).unwrap().rows.len(), 1);
+
+        check(&core, Duration::ZERO).await;
+        assert_eq!(site.asked().is_empty(), only_in_shorts);
+        assert_eq!(core.followed_creators().unwrap().is_empty(), only_in_shorts);
+        assert_eq!(library.new_videos(None, None).unwrap().rows.is_empty(), only_in_shorts);
+        assert!(library.is_subscribed("fake", "a").unwrap());
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn checks_one_creator_at_a_time_and_after_what_someone_opens() {
     let (core, site) = core();
     follow(&core, &["a", "b", "c"]);

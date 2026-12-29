@@ -28,7 +28,7 @@ impl Plugin for RedGifs {
         Info {
             id: "redgifs".into(),
             name: "RedGIFs".into(),
-            version: 2,
+            version: 3,
             site_hosts: vec![
                 "www.redgifs.com".into(),
                 "api.redgifs.com".into(),
@@ -129,7 +129,8 @@ impl Plugin for RedGifs {
     async fn subscriptions(cursor: Option<String>) -> Result<CreatorPage> {
         login::needed()?;
         only_page(cursor)?;
-        let items = item::followed(&get("/v1/me/follows").await?)?;
+        // Neither this nor the website can get more of them, and a second page is an error then.
+        let items = item::followed(&get("me/following?count=2000&page=1").await?)?;
         Ok(CreatorPage { items, next: None, missing: vec![] })
     }
 
