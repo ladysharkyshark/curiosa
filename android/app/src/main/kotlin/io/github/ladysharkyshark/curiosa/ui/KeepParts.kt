@@ -5,18 +5,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -64,7 +69,16 @@ fun PrivacyPart(curiosa: Curiosa, settings: Settings, onChange: (Settings) -> Un
             else if (on) problem = labels.lockNeedsScreenLock
             else onChange(settings.copy(lock = false))
         }
-        problem?.let { Warning(it) }
+        problem?.let {
+            // The switch can be at the very bottom, and then this would be out of sight.
+            val place = remember { BringIntoViewRequester() }
+            LaunchedEffect(it) {
+                // It has no place before it was drawn.
+                withFrameNanos {}
+                place.bringIntoView()
+            }
+            Box(Modifier.bringIntoViewRequester(place)) { Warning(it) }
+        }
     }
     SwitchLine(labels.settingRemember, labels.settingRememberDetails, !settings.historyPaused) {
         onChange(settings.copy(historyPaused = !it))
