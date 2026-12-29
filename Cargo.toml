@@ -4,7 +4,7 @@ members = ["crates/*", "crates/curiosa-core/tests/plugin", "plugins/*"]
 
 # Of both apps. A new one on `master` is released by itself: see docs/releasing.md. 0.0.0 never is.
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 
 [workspace.lints.rust]
 missing_docs = "warn"
