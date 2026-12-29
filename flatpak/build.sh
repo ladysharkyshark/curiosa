@@ -25,4 +25,10 @@ check waylandsink render-clip
 check tsdemux ignore-continuity-counter
 check hlsdemux2 /app/lib/gstreamer-1.0
 
+version=$(../release/version.sh)
+if ! grep -q "Version: $version$" <<<"$(LC_ALL=C flatpak info --user "$id")"; then
+    echo "The Flatpak doesn't say that it is version $version." >&2
+    exit 1
+fi
+
 flatpak build-bundle --runtime-repo="$flathub" repo "$file" "$id"
