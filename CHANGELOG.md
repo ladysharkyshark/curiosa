@@ -3,7 +3,7 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
-## Next
+## 0.1.1
 
 - Creators that you follow on RedGIFs are no longer in your subscriptions, because they can be thousands. Shorts still
   has videos of them.
