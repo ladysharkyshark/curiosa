@@ -76,7 +76,7 @@
    "login": true
   },
   {
-   "url": "https://api.redgifs.com/v1/me/follows",
+   "url": "https://api.redgifs.com/v2/me/following?count=2000&page=1",
    "method": "Get",
    "file": "follows.json",
    "login": true

@@ -338,7 +338,8 @@ it worked.
 - Each use of the cookie answers with a new one, which lasts 28 days. The old one still worked 10 minutes and
   about 60 uses later. Longer wasn't tried.
 - **Followed creators end at 2,000,** also on the website. `/v1/me/follows` has only their names, and
-  `/v2/me/following?count=100&page=1` has pages with names and pictures. Its `total` says 2,000 too, but
+  `/v2/me/following` has names and pictures too. With `count=2000` all come in one request, and a second page
+  is then a 400. Its `total` says 2,000 too, but
   `following` in `/v1/me` has the real number. Nothing else says whether someone follows a creator.
 
 ### Telling it what someone does
