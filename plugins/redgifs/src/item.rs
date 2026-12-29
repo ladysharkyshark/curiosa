@@ -61,7 +61,7 @@ fn media(gif: &Value) -> Result<Media> {
         codec: Some(Codec::H264),
         headers: vec![],
     };
-    Ok(Media { streams: vec![stream], subtitles: vec![] })
+    Ok(Media { streams: vec![stream], subtitles: vec![], intro: None })
 }
 
 fn is_horizontal(gif: &Value) -> bool {

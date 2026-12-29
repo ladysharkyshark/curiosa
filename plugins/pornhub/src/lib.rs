@@ -3,6 +3,7 @@
 mod account;
 mod comment;
 mod creator;
+mod intro;
 mod list;
 mod send;
 mod shorties;
@@ -32,7 +33,7 @@ impl Plugin for PornHub {
         Info {
             id: "pornhub".into(),
             name: "PornHub".into(),
-            version: 5,
+            version: 6,
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],

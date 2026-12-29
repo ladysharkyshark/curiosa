@@ -339,7 +339,7 @@ impl Site for MadeUp {
             },
             media: match number {
                 1 if !words.starts_with("short") => Err(Error::PremiumRequired),
-                _ => Ok(Media { streams, subtitles: vec![] }),
+                _ => Ok(Media { streams, subtitles: vec![], intro: None }),
             },
             item,
         }))

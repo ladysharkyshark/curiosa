@@ -6,6 +6,7 @@ use curiosa_plugin::*;
 use scraper::Html;
 use serde_json::Value;
 
+use crate::intro::intro;
 use crate::{SITE, is_id, list, page, send, video};
 
 /// How long they may be.
@@ -140,7 +141,8 @@ fn short(entry: &Value) -> Option<Short> {
         }),
         ..VideoItem::new(id, text(&entry["videoTitle"])?)
     };
-    let media = (!streams.is_empty()).then_some(Media { streams, subtitles: vec![] });
+    let media =
+        (!streams.is_empty()).then_some(Media { streams, subtitles: vec![], intro: Some(intro()) });
     Some(Short {
         url: video::url(id),
         media,

@@ -45,6 +45,7 @@ const TESTS: &[(&str, Test)] = &[
     ("login", |videos| exits("login", videos)),
     ("joined_hls", |videos| joined_hls("joined_hls", videos)),
     ("joined_hls_agent", |videos| joined_hls("joined_hls_agent", videos)),
+    ("starts_later", starts_later),
     ("early_speed", |videos| exits("early_speed", videos)),
     ("resize", |videos| exits("resize", videos)),
     ("resize_while_loading", resize_while_loading),
@@ -322,6 +323,23 @@ fn joined_hls(name: &str, videos: &Path) {
     expect_colours(&weston, &[((400, 300), GREEN)]);
     app.wait_for("second part");
     expect_colours(&weston, &[((400, 300), BLUE)]);
+}
+
+/// A video that doesn't start at its beginning never shows a picture from there, also if the other place
+/// takes a while to load.
+fn starts_later(videos: &Path) {
+    let weston = Weston::fullscreen();
+    let _app = App::start("starts_later", &weston, videos);
+    let start = Instant::now();
+    loop {
+        let [red, green, blue] = weston.screenshot().get_pixel(400, 300).0;
+        if blue > 200 && red < 60 && green < 60 {
+            return;
+        }
+        assert!(green < 60 || red > 60, "the start is visible: {red}, {green}, {blue}");
+        assert!(start.elapsed() < Duration::from_secs(30), "there is no picture");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Without a picture, the video is black instead of transparent.

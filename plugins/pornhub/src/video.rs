@@ -3,7 +3,7 @@ use scraper::{ElementRef, Html};
 use serde_json::Value;
 
 use crate::list::{self, all, first};
-use crate::{SITE, send};
+use crate::{SITE, intro, send};
 
 /// The player's settings, which are JSON in a script.
 pub fn settings(page: &str) -> Result<Value> {
@@ -128,7 +128,11 @@ pub fn video(
         Subtitle { url, language: None, name: None }
     });
     let media = if !streams.is_empty() {
-        Ok(Media { streams, subtitles: subtitle.into_iter().collect() })
+        Ok(Media {
+            streams,
+            subtitles: subtitle.into_iter().collect(),
+            intro: intro::of_page(page),
+        })
     } else if settings["video_unavailable_country"] == "true" {
         Err(Error::Blocked(Block::Region))
     } else if settings["video_unavailable"] == "true" {
@@ -212,6 +216,7 @@ mod tests {
         assert_eq!(video.related.len(), 1);
 
         let media = video.media.unwrap();
+        assert!(media.intro.is_some());
         let subtitle =
             "https://www.pornhub.com/video/caption/867512562?language_id=1&caption_type=0";
         assert_eq!(media.subtitles[0].url, subtitle);

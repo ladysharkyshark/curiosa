@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::types::Stream;
+use crate::types::{Media, Stream};
 use crate::{Core, Library, LibraryError, SiteVideo, best_stream};
 
 /// How far a video moves before the library remembers it. Pausing and closing do that too.
@@ -35,6 +35,8 @@ pub struct Playback {
     worked: bool,
     position: Duration,
     length: Option<Duration>,
+    /// Where the video itself starts, behind what the site put in front of it.
+    beginning: Duration,
     /// What the library has.
     saved: Duration,
     watched: bool,
@@ -58,6 +60,7 @@ impl Playback {
             worked: false,
             position: Duration::ZERO,
             length: None,
+            beginning: Duration::ZERO,
             saved: Duration::ZERO,
             watched: false,
             carried: None,
@@ -73,6 +76,18 @@ impl Playback {
         let mut playback = Self::new(core, &video.site, &video.item.id);
         playback.short = Some(video.clone());
         playback
+    }
+
+    /// Call this when the details of the video are there, before the next [`play`](Self::play), so that
+    /// its intro is skipped if it has one.
+    pub fn loaded(&mut self, media: &Media) {
+        let length = media.intro.as_ref().map_or(0, |intro| intro.length);
+        self.beginning = Duration::from_millis(length.into());
+    }
+
+    /// Where the video itself starts, behind an intro. A short that starts again goes there.
+    pub fn beginning(&self) -> Duration {
+        self.beginning
     }
 
     /// What to play first: the downloaded file if there is one, or else the best stream that the
@@ -105,6 +120,7 @@ impl Playback {
     pub fn play(&mut self, source: Source) -> Duration {
         self.stop();
         self.source = Some(source);
+        self.position = self.position.max(self.beginning);
         self.position
     }
 
@@ -180,8 +196,10 @@ impl Playback {
     }
 
     /// Goes to another place in the video, but not behind its end. Returns where the player should go.
+    /// From the very start, that is behind the intro.
     pub fn seek(&mut self, position: Duration) -> Duration {
         (self.carried, self.last) = (None, None);
+        let position = if position.is_zero() { self.beginning } else { position };
         self.position = position.min(self.length.unwrap_or(Duration::MAX));
         self.position
     }
@@ -239,7 +257,7 @@ mod tests {
     use super::*;
     use crate::Library;
     use crate::testing::item;
-    use crate::types::{Protocol, Quality};
+    use crate::types::{self, Protocol, Quality};
 
     const fn seconds(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
@@ -384,5 +402,25 @@ mod tests {
         assert_eq!(shorts(), 1);
         drop(playback);
         assert!(core.library().history("", None).unwrap().rows.is_empty());
+    }
+
+    #[test]
+    fn skips_an_intro_but_nothing_else() {
+        let core = core();
+        let intro = |length| types::Intro { length, sound: vec![] };
+        let media = |intro| Media { streams: streams(), subtitles: vec![], intro };
+        let mut playback = Playback::short(&core, &video());
+        playback.loaded(&media(None));
+        assert_eq!(playback.play(Source::Stream(0)), Duration::ZERO);
+
+        playback.loaded(&media(Some(intro(3100))));
+        let beginning = Duration::from_millis(3100);
+        assert_eq!(playback.play(Source::Stream(0)), beginning);
+        assert_eq!(playback.beginning(), beginning);
+        // The very start is behind it, but someone can still look at it.
+        assert_eq!(playback.seek(Duration::ZERO), beginning);
+        assert_eq!(playback.seek(seconds(1)), seconds(1));
+        assert_eq!(playback.seek(seconds(50)), seconds(50));
+        assert_eq!(playback.play(Source::Stream(1)), seconds(50));
     }
 }

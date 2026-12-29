@@ -230,7 +230,7 @@ impl MadeUp {
             codec: None,
             headers: vec![],
         };
-        Media { streams: vec![stream], subtitles: vec![] }
+        Media { streams: vec![stream], subtitles: vec![], intro: None }
     }
 }
 

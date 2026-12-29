@@ -10,6 +10,7 @@ use wasmtime::{Config, Engine, ResourceLimiter, Store, UpdateDeadline};
 use crate::adaptive;
 use crate::hosts::Hosts;
 use crate::http::{self, Cookies, Fetch, Response};
+use crate::intro::{Intros, MAX_WAIT, MAX_WAIT_AHEAD};
 use crate::plugin_log::{self, Call};
 use crate::plugin_settings::{self, SettingValues};
 use crate::stream;
@@ -184,6 +185,7 @@ impl Runtime {
             clock,
             login_values: vec![],
             target: plugin_log::target("new"),
+            intros: Intros::default(),
         };
 
         // Without any hosts, it has no network yet.
@@ -238,6 +240,7 @@ struct Code {
     login_values: Vec<String>,
     /// For the log.
     target: Arc<str>,
+    intros: Intros,
 }
 
 /// Runs one of the plugin's async functions, in a new instance.
@@ -420,7 +423,13 @@ impl Plugin {
         self.check_niches(&mut video.niches);
         if let Ok(media) = &mut video.media {
             self.check_media(media);
-            adaptive::add(&*self.code.fetch, &self.media, &mut media.streams).await;
+            // At the same time, because someone waits for the video.
+            let mut intro = Media { intro: media.intro.take(), ..media.clone() };
+            tokio::join!(
+                adaptive::add(&*self.code.fetch, &self.media, &mut media.streams),
+                self.code.intros.check(self, &video.item.id, &mut intro, MAX_WAIT),
+            );
+            media.intro = intro.intro;
             stream::sort(&mut media.streams);
             if media.streams.is_empty() {
                 video.media = Err(Error::SiteChanged("no streams on the plugin's hosts".into()));
@@ -606,6 +615,12 @@ impl Plugin {
     ) -> Result<(), CallError> {
         self.needs(Features::SET_SUBSCRIBED)?;
         call!(self, call_set_subscribed, target, subscribed)
+    }
+
+    /// Forgets the intro of a video if it isn't really there. Only needed for streams that came with a
+    /// list, because [`video`](Self::video) does it too.
+    pub async fn check_intro(&self, id: &str, media: &mut Media) {
+        self.code.intros.check(self, id, media, MAX_WAIT_AHEAD).await;
     }
 
     /// Downloads a thumbnail or avatar.

@@ -113,7 +113,7 @@ impl Site for Fake {
                 performers: vec![performer("Ann"), performer("Bo")],
                 tags: vec!["one".into(), "two".into()],
                 related: vec![],
-                media: Ok(Media { streams, subtitles: vec![] }),
+                media: Ok(Media { streams, subtitles: vec![], intro: None }),
             })
         })
     }

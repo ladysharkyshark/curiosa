@@ -5,8 +5,8 @@ use crate::plugin::site_address;
 use crate::plugin_settings::SettingValues;
 use crate::types::{
     Account, CommentPage, Creator, CreatorItem, CreatorPage, Error, Features, FollowTarget, Header,
-    HomeSection, Info, Link, Niche, NichePage, Query, RequestError, ShortPage, ShortsSource, Video,
-    VideoItem, VideoPage,
+    HomeSection, Info, Link, Media, Niche, NichePage, Query, RequestError, ShortPage, ShortsSource,
+    Video, VideoItem, VideoPage,
 };
 use crate::{CallError, Cookies, Plugin, Response};
 
@@ -82,6 +82,18 @@ pub trait Site: Send + Sync {
     /// Details and streams of a video, the stream to try first at the front.
     fn video(&self, id: String) -> Answer<'_, Video> {
         unsupported(id)
+    }
+
+    /// Forgets the intro of a video if it isn't really there. Only needed for streams that came with a
+    /// list, because [`video`](Self::video) does it too.
+    fn check_intro<'a>(
+        &'a self,
+        id: &'a str,
+        media: &'a mut Media,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        let _ = id;
+        media.intro = None;
+        Box::pin(async {})
     }
 
     /// Details of a creator.
@@ -248,6 +260,14 @@ impl Site for Plugin {
 
     fn video(&self, id: String) -> Answer<'_, Video> {
         Box::pin(self.video(id))
+    }
+
+    fn check_intro<'a>(
+        &'a self,
+        id: &'a str,
+        media: &'a mut Media,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(self.check_intro(id, media))
     }
 
     fn creator(&self, id: String) -> Answer<'_, Creator> {

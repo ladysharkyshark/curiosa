@@ -192,6 +192,12 @@ between two loads.
 - The menus of videos in lists subscribe with a `GET`. So never open those addresses for something else.
 - **Views:** `vcServerUrl` in the player's settings, `/svvt/add?…`, is signed. The page loads it once
   after 10 seconds of playing. Shorties have one each in their list.
+- **Intro:** most videos start with the site's animated logo, on black, with its sound. Looked at on 2026-12-29:
+  95 of 100 Shorties, and 40 of 50 ordinary videos. It is the same everywhere, also for tall videos. The video starts
+  3.10 to 3.18 seconds after the start of an MP4 or HLS stream, once 3.23, so the plugin says 3.25.
+  `phIntroLength` in the script variable `VIDEO_SHOW` of a video's page is 3 or 0. It was right for 59 of 60, and
+  once said 3 without an intro. So the core always compares the sound too. The list of the Shorties only
+  has `intro`, which is true for nearly all, also without one.
 - When the page closes, it also sends `POST /utils/reportTimeWatched` with the parts that were watched. That has
   the number of the account in it. The plugin doesn't do that.
 - `etahub.com` gets statistics while a video plays, without the account.

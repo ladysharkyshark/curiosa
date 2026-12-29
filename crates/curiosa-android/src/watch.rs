@@ -113,6 +113,8 @@ pub struct Play {
     pub login: Option<String>,
     /// Where to start, in milliseconds.
     pub position: u64,
+    /// Where the video itself starts, behind an intro of the site. It goes there if it starts again.
+    pub beginning: u64,
     /// They come from the same hosts.
     pub subtitles: Vec<Subtitle>,
 }
@@ -626,6 +628,7 @@ impl Inner {
             Ok(details) => {
                 match &details.media {
                     Ok(media) => {
+                        state.playback.loaded(media);
                         for (index, stream) in media.streams.iter().enumerate() {
                             let Stream { protocol, quality, codec, .. } = stream;
                             log::info!(
@@ -746,6 +749,7 @@ impl Inner {
                     headers: HashMap::new(),
                     login: None,
                     position: state.playback.play(source).as_millis() as u64,
+                    beginning: state.playback.beginning().as_millis() as u64,
                     subtitles: vec![],
                 });
             }
@@ -787,6 +791,7 @@ impl Inner {
             headers,
             login: self.core.media_authorization(&self.site, &stream.url),
             position: position.as_millis() as u64,
+            beginning: state.playback.beginning().as_millis() as u64,
             subtitles: subtitles.collect(),
         })
     }

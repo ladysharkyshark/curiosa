@@ -11,7 +11,7 @@ use url::Url;
 use crate::{Fetch, LoadError, Plugin, Runtime};
 
 /// The version of the plugin interface that this app has: the major and minor one of `plugin.wit`.
-pub const API: &str = "0.7";
+pub const API: &str = "0.8";
 
 /// The repo with our own plugins.
 pub const OWN_REPO: &str = "https://github.com/ladysharkyshark/curiosa-plugins";

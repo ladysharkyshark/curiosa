@@ -348,6 +348,7 @@ impl Site for Fake {
                         headers: vec![],
                     }],
                     subtitles: vec![],
+                    intro: None,
                 }),
                 niches: NICHES[..2].iter().map(|name| niche(name)).collect(),
                 item,
@@ -487,7 +488,7 @@ impl Site for Fake {
             },
             media: match number {
                 1 => Err(Error::PremiumRequired),
-                _ => Ok(Media { streams, subtitles: vec![] }),
+                _ => Ok(Media { streams, subtitles: vec![], intro: None }),
             },
         };
         after(site, Ok(video))

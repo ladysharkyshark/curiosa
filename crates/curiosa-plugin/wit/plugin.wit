@@ -3,7 +3,7 @@
 ///
 /// Every change here needs a new minor version, because plugins that are already compiled can stop
 /// working. See "Format" in `docs/plugin-repos.md`. There is no promise of stability yet.
-package curiosa:plugin@0.7.0;
+package curiosa:plugin@0.8.0;
 
 /// Everything that both sides talk about.
 interface types {
@@ -234,7 +234,21 @@ interface types {
         /// Separate, so that a premium video still has a page.
         media: result<media, error>,
     }
-    record media { streams: list<%stream>, subtitles: list<subtitle> }
+    record media {
+        streams: list<%stream>,
+        subtitles: list<subtitle>,
+        /// What the site may have put in front of the video. Players skip it if it is there.
+        intro: option<intro>,
+    }
+    /// Something that many videos of a site start with, such as its logo.
+    record intro {
+        /// How long it is, in milliseconds.
+        length: u32,
+        /// How it sounds, so that the app can find out whether a video starts with it. Nothing is skipped
+        /// if it doesn't, or if the video has no HLS stream. The example `intro` of `curiosa-core` makes
+        /// this out of videos: for every 50 milliseconds, how loud each of 16 bands is in decibels.
+        sound: list<u8>,
+    }
     record %stream {
         url: string,
         protocol: protocol,

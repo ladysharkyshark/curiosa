@@ -55,7 +55,7 @@ pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
     let title = text(&entity["title"]).or_else(|| text(&model["title"])).or_changed("no title")?;
     let (streams, unreadable) = streams(&page["xplayerSettings"]["sources"]);
     let media = if !streams.is_empty() {
-        Ok(Media { streams, subtitles: vec![] })
+        Ok(Media { streams, subtitles: vec![], intro: None })
     } else if entity["isGeoBlocked"] == true {
         Err(Error::Blocked(Block::Region))
     } else if unreadable > 0 {

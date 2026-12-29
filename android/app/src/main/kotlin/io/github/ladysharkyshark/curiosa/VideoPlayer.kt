@@ -214,6 +214,8 @@ class OpenVideo(
     val player: ExoPlayer = handedOver?.player ?: buildPlayer(context, requests)
     private val events = Events()
     private var isStarted = false
+    /** Where the video itself starts, behind an intro of the site. */
+    private var beginning = 0L
     /** Whether it still plays what it had when it was handed over. */
     private var isHandedOver = handedOver != null
 
@@ -267,6 +269,9 @@ class OpenVideo(
     }
 
     private suspend fun start(play: Play?) {
+        beginning = play?.beginning?.toLong() ?: 0
+        // By itself, the player only starts again with the intro.
+        if (shorts != null && beginning > 0) player.repeatMode = Player.REPEAT_MODE_OFF
         val goesOn = isHandedOver
         isHandedOver = false
         if (!goesOn || play == null) return play(play)
@@ -347,7 +352,8 @@ class OpenVideo(
     fun pause() = player.pause()
 
     fun seek(position: Long) {
-        val place = position.coerceIn(0, player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE)
+        val end = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        val place = if (position <= 0) beginning else position.coerceAtMost(end)
         _position.value = place
         player.seekTo(place)
         scope.launch(thread) { watch.seek(place.toULong()) }
@@ -490,8 +496,14 @@ class OpenVideo(
                     else -> return
                 }
             logLine(Level.INFO, "$site: the player $words at ${player.currentPosition / 1000} s")
-            // Not here, because that closes the player.
-            if (state == Player.STATE_ENDED) scope.launch { curiosa.player.next() }
+            if (state != Player.STATE_ENDED) return
+            if (shorts != null) {
+                act { if (ended()) curiosa.changed() }
+                player.seekTo(beginning)
+            } else {
+                // Not here, because that closes the player.
+                scope.launch { curiosa.player.next() }
+            }
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {
