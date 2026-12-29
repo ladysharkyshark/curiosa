@@ -175,6 +175,10 @@ pub fn run(name: &str) {
         }),
         "hidden" => app(|app| if app.step == 1 { space().into() } else { app.video() }),
         "controls" | "retry" | "early_speed" => app(App::video),
+        "slow_start" | "replay" => {
+            slow::down(name);
+            app(App::video)
+        }
         "headers"
         | "login"
         | "missing_file"
@@ -274,7 +278,7 @@ fn load() -> Video {
         "subtitles" => Video::new(&uri("subtitles.mkv")),
         // Dropping it while it loads must not hang.
         "create_and_drop" => with_subtitles("en.srt"),
-        "subtitle_file" => with_subtitles("en.srt"),
+        "subtitle_file" | "slow_start" => with_subtitles("en.srt"),
         "missing_subtitle_file" => with_subtitles("no.srt"),
         _ => Video::new(&uri("green.webm")),
     }
@@ -350,6 +354,8 @@ struct App {
     paused_at: Option<u32>,
     /// Whether the subtitles could not be loaded.
     failed: bool,
+    /// How often the video ended.
+    rounds: u32,
 }
 
 struct Dropped;
@@ -381,6 +387,7 @@ fn app(view: fn(&App) -> Element<'_, Message>) -> iced::Result {
             step: 0,
             paused_at: None,
             failed: false,
+            rounds: 0,
         },
         App::update,
         view,
@@ -428,7 +435,8 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Video(Event::State(State::Playing))
-                if self.name != "controls" && !self.name.contains("subtitle") =>
+                if !["controls", "slow_start", "replay"].contains(&&*self.name)
+                    && !self.name.contains("subtitle") =>
             {
                 println!("playing");
                 if self.name == "retry" {
@@ -463,6 +471,15 @@ impl App {
                 panic!("{error}");
             }
             Message::Video(Event::SubtitlesFailed(_)) if self.name == "login" => self.failed = true,
+            Message::Video(_) if self.name == "slow_start" => {
+                let video = self.video.as_ref().unwrap();
+                if video.state() == State::Playing && !video.subtitle_tracks().is_empty() {
+                    return iced::exit();
+                }
+            }
+            Message::Video(Event::State(State::Ended)) if self.name == "replay" => {
+                panic!("an end from before the seek");
+            }
             Message::Video(event) if self.name.contains("subtitle") => {
                 return self.subtitles(event);
             }
@@ -475,6 +492,9 @@ impl App {
                     assert!(video.position() < Duration::from_millis(1500));
                     assert_eq!(video.subtitle().as_deref(), Some("Hello & you"));
                     video.play();
+                }
+                if self.name == "replay" {
+                    return self.replay();
                 }
                 // The video plays without them.
                 if self.failed && self.video.as_ref().unwrap().position() > Duration::from_secs(1) {
@@ -613,6 +633,22 @@ impl App {
         Task::none()
     }
 
+    /// Goes back to the start in the moment when the video ends. That end must not count any more.
+    fn replay(&mut self) -> Task<Message> {
+        let video = self.video.as_ref().unwrap();
+        // By the second time, a wrong end would have arrived.
+        if slow::at_end() {
+            self.rounds += 1;
+            if self.rounds == 3 {
+                return iced::exit();
+            }
+            video.seek(Duration::ZERO);
+        } else if (0.5..5.0).contains(&video.position().as_secs_f64()) {
+            video.seek(Duration::from_millis(9800));
+        }
+        Task::none()
+    }
+
     /// Does the next thing after each change of the state.
     fn controls(&mut self, event: Event) -> Task<Message> {
         let video = self.video.as_ref().unwrap();
@@ -719,6 +755,107 @@ fn close_window() -> iced::Result {
     .subscription(|_| iced::time::every(Duration::from_millis(200)).map(|_| Message::Step))
     .style(style)
     .run()
+}
+
+/// Holds up threads of GStreamer at places where that rarely happens by itself.
+mod slow {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    use gstreamer as gst;
+    use gstreamer::glib;
+    use gstreamer::prelude::*;
+    use gstreamer::subclass::prelude::*;
+
+    static AT_END: AtomicBool = AtomicBool::new(false);
+    static PICTURE_ENDED: AtomicBool = AtomicBool::new(false);
+    static SEEKS: AtomicBool = AtomicBool::new(false);
+
+    /// Whether all sinks are at the end since the last time, but the pipeline doesn't know it yet.
+    pub fn at_end() -> bool {
+        AT_END.swap(false, Ordering::SeqCst)
+    }
+
+    /// Starts this for one of the tests, until the app ends.
+    pub fn down(test: &str) {
+        gst::init().unwrap();
+        let tracer: Slow = glib::Object::new();
+        tracer.imp().register_hook(match test {
+            "slow_start" => TracerHook::ElementChangeStatePost,
+            "replay" => TracerHook::ElementPostMessagePre,
+            _ => panic!("nothing is slow in {test}"),
+        });
+        std::mem::forget(tracer);
+    }
+
+    glib::wrapper! {
+        pub struct Slow(ObjectSubclass<Tracer>) @extends gst::Tracer, gst::Object;
+    }
+
+    #[derive(Default)]
+    pub struct Tracer;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Tracer {
+        const NAME: &'static str = "CuriosaTestSlow";
+        type Type = Slow;
+        type ParentType = gst::Tracer;
+    }
+
+    impl ObjectImpl for Tracer {}
+    impl GstObjectImpl for Tracer {}
+
+    impl TracerImpl for Tracer {
+        /// The source already reads the file, but what follows it isn't ready yet.
+        fn element_change_state_post(
+            &self,
+            _: u64,
+            element: &gst::Element,
+            change: gst::StateChange,
+            _: Result<gst::StateChangeSuccess, gst::StateChangeError>,
+        ) {
+            if change == gst::StateChange::ReadyToPaused && is(element, "urisourcebin") {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        }
+
+        /// The message that everything has ended is on its way to the pipeline.
+        fn element_post_message_pre(&self, _: u64, element: &gst::Element, message: &gst::Message) {
+            use gst::MessageType::{AsyncStart, Eos};
+            let what = message.type_();
+            // Other messages can come from elements that don't have a name yet.
+            if what != Eos && what != AsyncStart {
+                return;
+            }
+            match (element.name().as_str(), what) {
+                // A seek stops the picture before the sound. So the picture has to be at its end first,
+                // and the sound tells that everything is.
+                ("vbin", Eos) => PICTURE_ENDED.store(true, Ordering::SeqCst),
+                ("abin", Eos) => wait_for(&PICTURE_ENDED),
+                // Until the seek has stopped the picture.
+                ("playsink", Eos) => {
+                    SEEKS.store(false, Ordering::SeqCst);
+                    AT_END.store(true, Ordering::SeqCst);
+                    wait_for(&SEEKS);
+                }
+                ("playsink", AsyncStart) => SEEKS.store(true, Ordering::SeqCst),
+                _ => {}
+            }
+        }
+    }
+
+    /// Waits until another thread has set this, and a little longer, so that it could go on.
+    fn wait_for(flag: &AtomicBool) {
+        let start = Instant::now();
+        while !flag.swap(false, Ordering::SeqCst) && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    fn is(element: &gst::Element, factory: &str) -> bool {
+        element.factory().is_some_and(|found| found.name() == factory)
+    }
 }
 
 /// A source that never stops, like GStreamer when it deadlocks.

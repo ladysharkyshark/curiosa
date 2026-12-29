@@ -7,7 +7,7 @@ use std::time::Duration;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
-use crate::player::{Error, Headers};
+use crate::player::{Error, Headers, set_state};
 
 /// Subtitles that a video offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,7 +207,7 @@ impl File {
             gst::BusSyncReply::Drop
         });
         // An error also arrives as a message, with an explanation.
-        let _ = pipeline.set_state(gst::State::Playing);
+        let _ = set_state(&pipeline, gst::State::Playing);
         Ok(Self(pipeline))
     }
 }

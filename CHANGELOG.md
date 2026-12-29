@@ -3,6 +3,11 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## Next
+
+- Linux: a downloaded video no longer stays at "Loading…" now and then, which happened when the computer was busy.
+- Linux: a video no longer stops at once if you start it again just when it ends.
+
 ## 0.3.2
 
 - Linux: export, import and choosing a download folder open their dialogs if you start Curiosa with Nix. Before,

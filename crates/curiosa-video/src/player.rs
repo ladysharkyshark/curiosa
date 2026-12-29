@@ -785,7 +785,7 @@ impl Player {
             gst::State::Paused
         };
         // An error also arrives on the bus, with an explanation.
-        if let Ok(gst::StateChangeSuccess::NoPreroll) = self.pipeline.set_state(state) {
+        if let Ok(gst::StateChangeSuccess::NoPreroll) = set_state(&self.pipeline, state) {
             control.live = true;
             // It can't go anywhere else, and only plays.
             if control.jumping {
@@ -947,8 +947,11 @@ impl Player {
                     self.emit(Event::Buffering(percent.clamp(0, 100) as u8));
                 }
                 MessageView::Eos(_) => {
-                    // If a seek is waiting, this end does not matter any more.
-                    control.ended = control.next_seek.is_none() && control.seeking.is_none();
+                    // If a seek is waiting, or was faster than this message, this end does not matter
+                    // any more.
+                    control.ended = control.next_seek.is_none()
+                        && control.seeking.is_none()
+                        && is_at_end(&control);
                 }
                 MessageView::ClockLost(_) => {
                     // GStreamer chooses a new clock when it starts again.
@@ -1134,6 +1137,41 @@ impl Control {
         self.seeking = None;
         self.applied_speed = 1.0;
     }
+}
+
+/// Changes the state of a pipeline with a `playbin3` or `uridecodebin3`.
+///
+/// When it starts, `uridecodebin3` starts its source before its `decodebin3`. If the source is faster,
+/// such as a file while the computer is busy, `decodebin3` refuses the data, and the video loads forever
+/// (GStreamer's issue 5450, seen in 1.28.9). So this starts `decodebin3` first.
+pub(crate) fn set_state(
+    pipeline: &impl IsA<gst::Element>,
+    state: gst::State,
+) -> Result<gst::StateChangeSuccess, gst::StateChangeError> {
+    let pipeline = pipeline.upcast_ref();
+    if state >= gst::State::Paused
+        && pipeline.current_state() == gst::State::Null
+        && let Some(bin) = pipeline.dynamic_cast_ref::<gst::Bin>()
+    {
+        // Otherwise the pipeline would take it back to this state on its own way up.
+        pipeline.set_state(gst::State::Ready)?;
+        let is_decoder = |element: &gst::Element| {
+            element.factory().is_some_and(|factory| factory.name() == "decodebin3")
+        };
+        for decoder in bin.iterate_recurse().into_iter().flatten().filter(is_decoder) {
+            decoder.set_state(gst::State::Paused)?;
+        }
+    }
+    pipeline.set_state(state)
+}
+
+/// Whether the picture is at its end. After a seek it isn't, but GStreamer can still say so: if the
+/// pipeline is on its way back to playing, it keeps the message about the end until it is there.
+fn is_at_end(control: &Control) -> bool {
+    let pad = control.screen.as_ref().and_then(|screen| screen.sink.static_pad("sink"));
+    // The sink's own pad only knows it after the message. Without a picture, nothing is linked.
+    let source = pad.and_then(|pad| pad.peer());
+    source.is_none_or(|source| source.pad_flags().contains(gst::PadFlags::EOS))
 }
 
 /// Changes the volume, and if possible keeps the pitch of voices at other speeds.

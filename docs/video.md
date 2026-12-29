@@ -17,6 +17,19 @@ GStreamer 1.28.9, Weston 16.0.0 and niri 26.04.
   Weston close the connection, which the whole app shares, in 7 of 7 runs.
 - Test moving videos in niri and in Weston. niri only moves a subsurface when that surface commits too.
 - Weston's kiosk shell crashes with more than one window. Tests with several windows use the desktop shell.
+- Start a pipeline with `playbin3` or `uridecodebin3` with `set_state` in `player.rs`, not with GStreamer's
+  own. `uridecodebin3` starts its source before its `decodebin3` accepts data. If the file is read faster
+  than that, the data is lost, and the video loads forever without an error. It is GStreamer's
+  [issue 5450](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/issues/5450), and
+  [merge request 13156](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13156) has the
+  same fix. It isn't in a release yet.
+- An "end of stream" message can be from before the last seek. If the sound ends after the picture, and someone
+  seeks in that moment, the pipeline keeps the message until it plays again. So `player.rs` also asks the
+  sink's pad whether the picture is at its end.
+- Much logging (`GST_DEBUG=5`) can hide races in GStreamer. What helped was the same thing hundreds of times
+  in a row, thread dumps with `gdb`, and GStreamer's ring buffer logger with few categories. The tests
+  `slow_start` and `replay` use a tracer that holds up a thread at the right place, so a race happens every
+  time.
 - A joined playlist is a `data:` address, so there is no HTTP source that tells the HLS element which
   headers to send. `announce_from` in `player.rs` does. Some of PornHub's servers refuse requests
   without a `User-Agent`.
