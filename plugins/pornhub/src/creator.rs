@@ -8,7 +8,8 @@ use crate::{SITE, page};
 pub fn videos_page(id: &str, page: u32) -> Result<(String, &'static str)> {
     let id = creator_id(&format!("/{id}")).filter(|valid| valid == id).ok_or(Error::NotFound)?;
     let (path, list) = match id.split_once('/') {
-        Some(("model", _)) => ("videos?o=mr", "#mostRecentVideosSection"),
+        // The newest come first by themselves. Asking for that costs a redirect to this address.
+        Some(("model", _)) => ("videos", "#mostRecentVideosSection"),
         Some(("pornstar", _)) => ("videos/upload?o=mr", "#moreData"),
         Some(("channels", _)) => ("videos", "#showAllChanelVideos"),
         // The site has no single list of an ordinary user's videos.
@@ -108,9 +109,9 @@ mod tests {
     #[test]
     fn finds_their_videos() {
         let (url, _) = videos_page("model/a", 2).unwrap();
-        assert_eq!(url, "https://www.pornhub.com/model/a/videos?o=mr&page=2");
+        assert_eq!(url, "https://www.pornhub.com/model/a/videos?page=2");
         let (url, _) = videos_page("model/a", 1).unwrap();
-        assert_eq!(url, "https://www.pornhub.com/model/a/videos?o=mr");
+        assert_eq!(url, "https://www.pornhub.com/model/a/videos");
         let (url, _) = videos_page("channels/a", 2).unwrap();
         assert_eq!(url, "https://www.pornhub.com/channels/a/videos?page=2");
         assert_eq!(videos_page("users/a", 1), Err(Error::Unsupported));
