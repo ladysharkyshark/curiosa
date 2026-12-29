@@ -19,8 +19,9 @@
 
 ## CI
 
-- [ci.yml](../.github/workflows/ci.yml) runs on every push to `master`. It has five jobs because the
-  results of all don't fit on one runner's disk. Don't merge `lint` and `test`.
+- [ci.yml](../.github/workflows/ci.yml) runs on every push to `master`. It has six jobs because the
+  results of all don't fit on one runner's disk, and because they run side by side. Don't merge `lint` and
+  `test`, or `android` and `emulator`.
 - A new push cancels the run before it. So look at the newest run: a cancelled one is not a failure.
 
 ## Tests

@@ -69,15 +69,14 @@ jobs:
           restore-keys: test-
       - run: cargo test --workspace --locked
 
-  # Builds the app for a phone, then uses it in the emulator, which needs it for another processor.
+  # Builds the app for a phone, as a release does.
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
-      # The emulator needs more space than the runner has left.
+      # The build needs more space than the runner has left.
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
       - uses: actions/checkout@v7
-      # Also makes KVM usable for the emulator.
       - uses: cachix/install-nix-action@v32
       - uses: actions/cache@v6
         with:
@@ -89,6 +88,28 @@ jobs:
           restore-keys: android-
       - run: ./android/licenses.sh --check
       - run: ./android/build.sh :app:assembleRelease :app:lintRelease :app:testSampleUnitTest
+
+  # Uses the app in the emulator, which needs it for another processor. Apart from the job above, because
+  # both compile most of the core, and one after the other took more than half an hour.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # The emulator needs more space than the runner has left.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - uses: actions/checkout@v7
+      # Also makes KVM usable for the emulator.
+      - uses: cachix/install-nix-action@v32
+      - uses: actions/cache@v6
+        with:
+          # Without `target`, as above.
+          path: |
+            ~/.cargo/registry
+            ~/.gradle/caches
+          key: emulator-${{ hashFiles('Cargo.lock', 'flake.lock', 'android/gradle/libs.versions.toml') }}
+          restore-keys: |
+            emulator-
+            android-
       - run: ./android/test.sh
       # The pictures also when all went well, because a test can't tell whether it looks right.
       - if: ${{ !cancelled() }}
