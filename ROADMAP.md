@@ -8,15 +8,15 @@ This is the plan and what was found out on the way. What is left to do is in the
 [milestone](https://github.com/ladysharkyshark/curiosa/milestones). [AGENTS.md](AGENTS.md) says how to
 work on them.
 
-| Step | State on 2026-12-27 |
+| Step | State on 2026-12-29 |
 |---|---|
 | 1. Zero-copy video | Done. HDR to SDR conversion is an issue for later |
 | 2. Reach both sites | Done |
 | 3. Plugins | Done |
-| 4. The Linux app | Built. Not all of it was tried with the real sites |
+| 4. The Linux app | Built and [released](docs/releasing.md). Trying [all of it](https://github.com/ladysharkyshark/curiosa/issues/6) on a real desktop is left |
 | 5. Downloads | Done |
-| 6. Plugin repos and accounts | Accounts are built, and partly tried. **Plugin repos are next**, and [planned](docs/plugin-repos.md) |
-| 7. Android | [Started](docs/android.md). It can do what the Linux app can, and is [released](docs/releasing.md) |
+| 6. Plugin repos and accounts | Done. [Plugin repos](docs/plugin-repos.md) have one of our own. A login for XVideos is [missing](https://github.com/ladysharkyshark/curiosa/issues/48) |
+| 7. Android | [Done](docs/android.md). It can do what the Linux app can, and is [released](docs/releasing.md) |
 
 ## Decisions
 
@@ -24,7 +24,7 @@ work on them.
 |---|---|
 | Linux UI | Iced (Wayland first) |
 | Video on Linux | GStreamer, zero-copy, in its own crate |
-| Look | The same on Linux and Android: Alegreya Sans and Material Symbols Sharp, colours in `look.rs`, square corners |
+| Look | The same on Linux and Android: Alegreya Sans and Material Symbols Sharp, colors in `look.rs`, square corners |
 | Text of the apps | Fluent files in the core, made into Rust functions by `fluent-typed`. American English only, for now. See [docs/text.md](docs/text.md) |
 | Android | Kotlin, Compose and Media3 over the Rust core, made like Obelus. See [docs/android.md](docs/android.md) |
 | Plugins | WebAssembly components with a WIT interface, run by wasmtime |
@@ -34,7 +34,7 @@ work on them.
 | Accounts | Optional, by importing cookies from a browser or with a token. They can let a site know what they watch and like, and whom they follow |
 | Checks such as Cloudflare's | You pass them in your own browser, and the core reuses its clearance cookie. No web view in the Linux app, no automatic solving |
 | Telemetry | None of ours. Reporting views to a site is off by default |
-| Licence | Apache-2.0 |
+| License | Apache-2.0 |
 
 ## Crates
 
@@ -57,7 +57,7 @@ Below, `video`, `plugin-api`, `core` and `app` are short for these.
 Android will call the same core, so it is shaped for that from the start:
 
 - Lists come in pages of small rows, never whole libraries.
-- Only networking is async, and every long call can be cancelled by an explicit call of ours.
+- Only networking is async, and every long call can be canceled by an explicit call of ours.
 - Errors are typed. One bad video, page or plugin gives an error for that item, never a crash. Panics
   are caught per item as a last resort, so release builds must unwind.
 - Players stay separate per platform. Shared decisions, such as which quality to pick, are in the core.
@@ -70,7 +70,7 @@ Android will call the same core, so it is shaped for that from the start:
 - The library keeps the pictures of its videos, because the addresses of PornHub's expire.
 - It also keeps what plugins return for lists, creators and comments, so that the sites get fewer
   requests (`answers.rs`):
-  - A search and a creator's videos are good for an hour, the start page for 30 minutes, favourites and
+  - A search and a creator's videos are good for an hour, the start page for 30 minutes, favorites and
     comments for 10 minutes, and what a site says about a creator for a day. All pages of a list get old
     together. `Core::ask_again` ends that earlier.
   - Streams are never kept, because their addresses expire and contain the visitor's IP address. Playing
@@ -110,7 +110,7 @@ released while it fails.
 |---|---|
 | The public API of `video` and `plugin-api` | `cargo-semver-checks`, against the last release |
 | The plugin interface | Already-compiled plugins from every supported version are kept, and must still load and run |
-| The core's behaviour | One contract test suite that every plugin has to pass |
+| The core's behavior | One contract test suite that every plugin has to pass |
 | Our parsing of a site | Tests on saved pages, with personal data removed |
 | The site itself | Live tests: search, open a video, resolve a stream. They have to pass before a release |
 | Android support in the core | CI builds `core` for Android from its first week |
@@ -199,7 +199,7 @@ plugins have replaced since:
 - xHamster changes how it scrambles addresses now and then. The constants come from yt-dlp, and the
   plugin will need updates like yt-dlp does.
 - From some places, PornHub only shows a safe-for-work catalogue, and xHamster wants to verify the
-  visitor's age. The app has to recognise both and say so, instead of showing no results.
+  visitor's age. The app has to recognize both and say so, instead of showing no results.
 - GStreamer 1.28.9 loses key frames of xHamster's H.264 in HLS, with every decoder. The site ends
   segments with empty packets, which `tsdemux` doesn't count, so it believes that data is missing.
   GStreamer's main branch ignores that in HLS (`ignore-continuity-counter`, for 1.30), and until then
@@ -251,11 +251,9 @@ How it is built:
 Done when: it can replace the two websites for everyday watching, without an account.
 
 Since 2026-12-26 the app has its design, and pages for everything above. What the sites' searches
-can't filter is said above the results. The app lock only hides the app: it encrypts nothing. Still
-missing, or not tried:
-
-- Trying all of it with the real sites, and the dialogs for export and import on a real desktop.
-- Plugin repos in the settings, which come with step 6.
+can't filter is said above the results. The app lock only hides the app: it encrypts nothing. Nobody has gone
+through all of it on a real desktop with the real sites yet
+([#6](https://github.com/ladysharkyshark/curiosa/issues/6)).
 
 ## 5. Downloads
 
@@ -285,9 +283,9 @@ Done when: an interrupted download finishes after a restart, and the file plays 
 
 - Add and remove repos, with a default one. Install, update and roll back plugins.
 - Signatures: the author's key is pinned on first install.
-- The plan for both is in [docs/plugin-repos.md](docs/plugin-repos.md). The core does all of it, and
+- How both work is in [docs/plugin-repos.md](docs/plugin-repos.md). The core does all of it, and
   the settings show it, under "Sites".
-- Cookie import, then subscriptions, favourites and premium videos from the account.
+- Cookie import, then subscriptions, favorites and premium videos from the account.
 
 How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
 
@@ -316,7 +314,7 @@ How accounts work (`accounts.rs`, `browsers.rs`), since 2026-12-26:
 - With `needs-account`, a site is left out until someone logs in. This is for sites like OnlyFans.
   Such a plugin will need more: a token from the browser's local storage, exactly the browser's user
   agent, and rules for signing requests that change often. Videos with DRM won't play.
-- Both plugins have the account, favourites and who someone follows. A plugin can send a request
+- Both plugins have the account, favorites and who someone follows. A plugin can send a request
   without the login. xHamster needs this: with a login, it redirects to the section that the account
   uses, and the others would be missing. So only its recommendations use the account, and the plugin
   switches through the sections for them.
@@ -340,7 +338,7 @@ Done when: a third-party plugin installs from a git URL, and a bad signature is 
 
 ## 7. Android
 
-Made like Obelus, with our look. The plan is in [docs/android.md](docs/android.md): what we take from
+Made like Obelus, with our look. [docs/android.md](docs/android.md) has what we took from
 Obelus, what is different, and the order. The owner's phone runs the plugins compiled, as Linux does. Browsing and watching came first.
 
 Done when: it can replace the Linux app on the phone, and updates keep the library.
@@ -353,7 +351,7 @@ needs it.
 
 Without a site that has checks, and tested with a made-up one:
 
-- The core recognises the header `cf-mitigated: challenge`, so plugins need no code for Cloudflare. The
+- The core recognizes the header `cf-mitigated: challenge`, so plugins need no code for Cloudflare. The
   error has the address to open. Plugins can return the same error for other companies' checks.
 - The app shows one message per site, with a button that opens the browser. It never opens it by itself.
 - Downloads pause until the check is passed. Now a check makes them fail. Background work never asks.

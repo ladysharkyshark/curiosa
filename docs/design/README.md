@@ -14,11 +14,5 @@ The same on Linux and Android. The code in `crates/curiosa/src/look.rs` is the r
 | Icons | Material Symbols Sharp |
 | Corners | Square, everywhere |
 
-## Pages that aren't built yet
-
-The sketches show what a page has and where. The names in them are made up. Everything else that was
-sketched is in the app, so look there.
-
-**Android**: the start page, a video, and what the list of recent apps shows.
-
-![Three pages of the Android app](android.png)
+Everything that was sketched is in the apps, so look there. How to take pictures of them is in
+[building.md](../building.md#screenshots).

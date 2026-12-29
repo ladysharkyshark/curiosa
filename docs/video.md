@@ -53,7 +53,7 @@ GStreamer 1.28.9, Weston 16.0.0 and niri 26.04.
 
 ## HDR
 
-It works in Weston with colour management, and a test checks that. niri 26.04 has no
+It works in Weston with color management, and a test checks that. niri 26.04 has no
 `wp_color_manager_v1`, so HDR looks dark and pale there. gamescope doesn't offer the protocol to apps
 either, according to its source.
 

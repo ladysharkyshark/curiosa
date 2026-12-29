@@ -19,9 +19,9 @@ the others. So whatever the next one has to know belongs here, in `docs`, or in 
 | [docs/video.md](docs/video.md) | Traps in GStreamer, Wayland and the compositors |
 | [docs/sites.md](docs/sites.md) | How the sites behave, and how to test with them without being blocked |
 | [docs/text.md](docs/text.md) | How to add or change a text of the apps, or a language |
-| [docs/plugin-repos.md](docs/plugin-repos.md) | The plan for installing and updating plugins from repos |
-| [docs/android.md](docs/android.md) | The plan for the Android app |
-| [docs/design](docs/design/README.md) | The look, and sketches of pages that aren't built yet |
+| [docs/plugin-repos.md](docs/plugin-repos.md) | How plugins are installed and updated from repos |
+| [docs/android.md](docs/android.md) | How the Android app is made, and why |
+| [docs/design](docs/design/README.md) | The look: colors, fonts and icons |
 
 Read the document for the part that you change. The crates and what each must not know about are in the
 roadmap, under "Crates".
@@ -101,7 +101,7 @@ takes, and it can't be taken back.
   it is in the Fluent files of `crates/curiosa-core/i18n`, never in the code. See [docs/text.md](docs/text.md).
 - A commit message says what changes for the user or developer, such as "Read who someone follows on
   PornHub if they are channels". The reason goes below it.
-- When behaviour or a plan changes, change the README, the roadmap or `docs` in the same commit.
+- When behavior or a plan changes, change the README, the roadmap or `docs` in the same commit.
 
 ## For Codex
 

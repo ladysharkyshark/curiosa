@@ -34,7 +34,7 @@ video, so nothing about video could be taken from there.
 
 | Obelus | Curiosa | Why |
 |---|---|---|
-| Material 3, with colours from the wallpaper or cover, and springy motion | Our green and pink, Alegreya Sans, Material Symbols Sharp and square corners. Material's parts get our colours and shapes in one file, `Theme.kt` | The owner wants one look on both. The numbers come from `look.rs` |
+| Material 3, with colors from the wallpaper or cover, and springy motion | Our green and pink, Alegreya Sans, Material Symbols Sharp and square corners. Material's parts get our colors and shapes in one file, `Theme.kt` | The owner wants one look on both. The numbers come from `look.rs` |
 | Database, search, network and settings are in Kotlin | All of it stays in `curiosa-core`. No Room, no DataStore, no HTTP in Kotlin, except in Media3 | It exists, it is tested, and Linux uses it |
 | Rust is called with short blocking functions | Also `async` functions, because most of our calls wait for a site | See "Between Kotlin and Rust" |
 | One error with a text | Typed errors, with the words from the core's [Fluent files](text.md) | One was too little, says Obelus |
@@ -51,8 +51,8 @@ video, so nothing about video could be taken from there.
   `unsafe` gets an exception in one module.
 - Lists cross in pages of small rows. Changes arrive as a callback that says "read again", which Kotlin turns
   into a flow. Video never crosses.
-- In UniFFI 0.33, cancelling a coroutine drops the Rust future, and our calls stop when they are dropped. Its
-  manual promises no cancelling, though, so a test has to check it.
+- In UniFFI 0.33, canceling a coroutine drops the Rust future, and our calls stop when they are dropped. Its
+  manual promises no canceling, though, so a test has to check it.
 - A panic becomes an exception in Kotlin. It fails that call or that item, and never the app.
 - A list is only shown once its first rows are there, or it forgets where someone was.
 
@@ -65,7 +65,7 @@ How it is built:
   the page is open, not only while it is visible.
 - All text comes from the core's [Fluent files](text.md).
 - Tests of the bindings run on any computer: `CoreTest` uses the real library through JNA. It showed that
-  cancelling, typed errors and panics behave as above.
+  canceling, typed errors and panics behave as above.
 
 What only Linux has so far, and Android will need, moves into the core first, so that nobody writes it twice.
 

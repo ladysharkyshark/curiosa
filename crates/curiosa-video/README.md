@@ -119,7 +119,7 @@ gst-inspect-1.0 tsdemux | grep ignore-continuity-counter
 - A video can only be in one place at a time.
 - Subtitles have one plain style. An app can draw them itself, with `VideoView::draw_subtitles` and
   `Video::subtitle`. Subtitles that are pictures, as on DVDs, are not shown.
-- HDR videos only have the right colours if the compositor supports `wp_color_manager_v1`, as Weston
+- HDR videos only have the right colors if the compositor supports `wp_color_manager_v1`, as Weston
   does. Without it, as in niri 26.04, they look dark and pale.
 - With HLS and DASH, only some HTTP headers reach every request. See `VideoBuilder::header`.
 

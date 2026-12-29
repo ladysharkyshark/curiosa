@@ -132,7 +132,7 @@ Nobody objected to these, but the owner didn't pick them either. They can change
   from the same place. That doesn't bring it into the ordinary history.
 - A site's share in lists is the logarithm of its number of videos: 5,000 videos beside 4 and 6 million get
   a bit more than half as many places as each of the others. "Less" halves the share, and "More" doubles
-  it. Searches use the same shares, not the number of results. Favourites ignore the size, because it says
+  it. Searches use the same shares, not the number of results. Favorites ignore the size, because it says
   nothing about how much someone saved there. A site that doesn't say its size counts as one million.
 - Incognito refuses to add anything, but allows deleting. It is off at every start. Downloads are
   refused while it is on.
@@ -148,6 +148,6 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - The app lock only hides the app. It encrypts nothing.
 - Android: links to videos open in Curiosa if someone allows it, and all other links stay in the browser. The share
   menu takes links to creators and niches too (2026-12-29).
-- Android: only version 17 and newer, like Obelus. Downloads stay in the app's own folder, and the app lock
+- Android: version 14 and newer (2026-12-29). Downloads stay in the app's own folder, and the app lock
   uses the phone's fingerprint or PIN. Its bar at the bottom has Home, Shorts, Search, Subscriptions and Library. More
   is in the [plan](android.md).

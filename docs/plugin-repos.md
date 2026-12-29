@@ -1,7 +1,7 @@
 # Plugin repos
 
-The plan for the rest of step 6 of the [roadmap](../ROADMAP.md), from 2026-12-27. The owner agreed to it.
-When something turns out differently while it is built, change this document.
+How plugins from repos work. It was planned on 2026-12-27, the owner agreed to it, and it is built. When something
+changes, change this document.
 
 | Built | Where |
 |---|---|
@@ -10,8 +10,10 @@ When something turns out differently while it is built, change this document.
 | Reading repos, and the daily check | `crates/curiosa-core/src/plugins/check.rs` |
 | What is installed, in the library | `crates/curiosa-core/src/library/plugins.rs` |
 | The page in the settings of the Linux app | `crates/curiosa/src/plugins.rs` |
+| The same on Android | `PluginsPage.kt` in `android` |
 
-`crates/curiosa-core/tests/plugins.rs` tests the rules below with made-up repos. No real repo exists yet.
+`crates/curiosa-core/tests/plugins.rs` tests the rules below with made-up repos. The real one is
+[curiosa-plugins](https://github.com/ladysharkyshark/curiosa-plugins).
 
 A plugin repo is a Git repository with one `index.json` and signed `.wasm` files. The core reads it over
 HTTPS, checks each signature against the author's pinned key, and changes to a new plugin while the app
@@ -131,7 +133,7 @@ shows. A repo can also hide updates. It can't fake them.
 ## Our own repo
 
 The published files go into a public repository of their own, `curiosa-plugins`, so that old binaries
-don't fill up this one. The source stays in `plugins/`. Both plugins still come with the app too, so that
+don't fill up this one. The source stays in `plugins/`. All of them still come with the app too, so that
 a first start works without network.
 
 The owner signs on their own computer, with a key behind a password. An agent may prepare a release, but

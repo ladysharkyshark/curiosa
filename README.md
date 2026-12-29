@@ -13,12 +13,12 @@ in them is a flower.</sup>
 - **Every site at once.** One search asks all of them. The start page has what they recommend, what is popular,
   and what is new.
 - **Your library stays with you.** History, subscriptions, playlists, and downloads are kept on your device, and
-  work the same for every site. Everything but the downloaded files can be exported.
+  work the same for every site. History, subscriptions, and playlists can be exported to another device.
 - **A real player.** No browser and no web page. On Linux, video stays on the graphics card all the way to the
   screen. It goes on in the corner while you look for the next one.
 - **Shorts**, from several sites in one feed, and from the niches that you follow.
-- **Your accounts, if you want.** Log in to see your favorites and who you follow. Telling a site what you watch,
-  like, or follow is off until you turn it on.
+- **Your accounts, if you want.** Browsing and watching work without one. Log in to see your favorites and who you
+  follow. Telling a site what you watch, like, or follow is off until you turn it on.
 - **Private.** It can lock itself, go incognito, and hide videos that were made with AI.
 - **More sites through plugins.** They run in a sandbox, and can only reach the addresses that Curiosa shows
   you before you install them.
@@ -47,16 +47,18 @@ Someone else's plugin can add another one. [How that works](docs/using.md#more-s
 
 ## Install
 
-Curiosa is young, and some things haven't been tried much.
+For adults only. Curiosa is young, and some things haven't been tried much. If something doesn't work, please
+[open an issue](https://github.com/ladysharkyshark/curiosa/issues/new), and add
+[the log](docs/using.md#when-something-doesnt-work) if you can.
 
 **Android:** you need Android 14 or newer and a 64-bit ARM phone. Download the APK from the
 [latest release](https://github.com/ladysharkyshark/curiosa/releases/latest). To get updates by themselves, add
 `https://github.com/ladysharkyshark/curiosa` to [Obtainium](https://obtainium.imranr.dev) instead.
 
-**Linux:** you need a PC with Wayland, and [Flatpak](https://flatpak.org/setup/). Download the `.flatpak` file from the
-[latest release](https://github.com/ladysharkyshark/curiosa/releases/latest), and open it or run
-`flatpak install --user` with it. It doesn't update by itself, so install the next one the same way. It can copy logins
-from Firefox, LibreWolf, Zen, and Floorp, but not from browsers like Chromium.
+**Linux:** you need a 64-bit PC (x86-64) with Wayland, and [Flatpak](https://flatpak.org/setup/). Download the
+`.flatpak` file from the [latest release](https://github.com/ladysharkyshark/curiosa/releases/latest), and open it or
+run `flatpak install --user` with it. It doesn't update by itself, so install the next one the same way. It can copy
+logins from Firefox, LibreWolf, Zen, and Floorp, but not from browsers like Chromium.
 
 With [Nix](https://nixos.org/download/) and [flakes](https://wiki.nixos.org/wiki/Flakes), this downloads, builds,
 and starts it instead, which takes a while the first time:
@@ -65,7 +67,8 @@ and starts it instead, which takes a while the first time:
 nix run github:ladysharkyshark/curiosa
 ```
 
-[Using Curiosa](docs/using.md) has the keys, how to add sites, and what to do when something doesn't work.
+PornHub, xHamster, XVideos and RedGIFs work at once. [Using Curiosa](docs/using.md) has the first steps, the keys, how
+to log in and add sites, and what to do when something doesn't work.
 
 ## Contributing
 
