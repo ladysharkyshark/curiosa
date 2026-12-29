@@ -3,9 +3,12 @@
 <meta charset="utf-8">
 <title>Alpha</title>
 <body style="font: 28px sans-serif; padding: 40px">
+<!-- As high as the window, as on many sites. If the web view says it has no height, nothing is visible. -->
+<div style="height: 100vh; overflow: hidden">
 <h1>Alpha</h1>
 <p id="who">Nobody is logged in.</p>
 <button style="font-size: 40px" onclick="logIn()">Log in as ann</button>
+</div>
 <script>
   function logIn() {
     document.cookie = "made-up-login=yes; path=/; secure; max-age=86400";

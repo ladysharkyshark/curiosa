@@ -3,6 +3,7 @@ package io.github.ladysharkyshark.curiosa
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.ViewGroup.LayoutParams
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -37,6 +38,9 @@ class WebLogin(private val context: Context, address: String) {
     val view = WebView(context)
 
     init {
+        // Otherwise it is as high as its content, and to the page, its window has no height at all. Then
+        // everything that should fill the window is invisible.
+        view.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         deleteAll()
         setUp()
         view.loadUrl(address)
