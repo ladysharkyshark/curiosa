@@ -47,7 +47,11 @@ Someone else's plugin can add another one. [How that works](docs/using.md#more-s
 
 ## Install
 
-Curiosa is young. There is no release yet, and some things haven't been tried much.
+Curiosa is young, and some things haven't been tried much.
+
+**Android:** you need Android 17 and a 64-bit ARM phone. Download the APK from the
+[latest release](https://github.com/ladysharkyshark/curiosa/releases/latest). To get updates by themselves, add
+`https://github.com/ladysharkyshark/curiosa` to [Obtainium](https://obtainium.imranr.dev) instead.
 
 **Linux:** you need a PC with Wayland, and [Nix](https://nixos.org/download/) with
 [flakes](https://wiki.nixos.org/wiki/Flakes). This downloads, builds, and starts it, which takes a while
@@ -56,8 +60,6 @@ the first time:
 ```sh
 nix run github:ladysharkyshark/curiosa
 ```
-
-**Android:** you need Android 17, and have to [build it yourself](docs/building.md#android) for now.
 
 [Using Curiosa](docs/using.md) has the keys, how to add sites, and what to do when something doesn't work.
 

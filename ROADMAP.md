@@ -16,7 +16,7 @@ work on them.
 | 4. The Linux app | Built. Not all of it was tried with the real sites |
 | 5. Downloads | Built. Long and interrupted ones weren't tried with the real sites |
 | 6. Plugin repos and accounts | Accounts are built, and partly tried. **Plugin repos are next**, and [planned](docs/plugin-repos.md) |
-| 7. Android | [Started](docs/android.md). It can do what the Linux app can. The release is missing |
+| 7. Android | [Started](docs/android.md). It can do what the Linux app can, and is [released](docs/releasing.md) |
 
 ## Decisions
 

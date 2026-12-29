@@ -28,8 +28,6 @@ Raise the last number for fixes, the middle one for something new, and the first
 **Nothing can be taken back.** Phones that have a version keep it, and Android refuses to go back to a lower one.
 The way to undo a bad release is another release.
 
-`0.0.0` means that nothing is released yet. The workflow does nothing then.
-
 ### Before every release
 
 CI can't test these:
@@ -69,11 +67,14 @@ nobody can update any more. If someone else gets it, they can make updates that 
 - **Anyone who can push to `master` could misuse the key**, by changing the workflow. That includes every
   coding agent with the owner's access to GitHub. Obelus asks a person each time to prevent that. The owner
   decided against it for Curiosa.
+- The SHA-256 fingerprint of its certificate is public, and `apksigner verify --print-certs` shows it for any APK:
+  `19c841d8a14e82028f6ef3ace40bbedd4aa5e527ae9dd6612b3b005a78bd2613`
 - So never change `release.yml` or `release/sign.sh` so that anything else gets the key, and never print it.
 
 ### Making it
 
-Only the owner does this, and only once, before the first release:
+The owner did this on 2026-12-29, before the first release. It is only needed again if the key is lost, and then
+everyone has to install the app anew:
 
 ```sh
 nix run github:ladysharkyshark/curiosa#make-release-key
