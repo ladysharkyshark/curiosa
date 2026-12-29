@@ -57,8 +57,8 @@ import io.github.ladysharkyshark.curiosa.core.SettingRow
 import io.github.ladysharkyshark.curiosa.core.Share
 import io.github.ladysharkyshark.curiosa.core.SiteSwitch
 import io.github.ladysharkyshark.curiosa.core.SiteView
-import io.github.ladysharkyshark.curiosa.isAtHome
 import io.github.ladysharkyshark.curiosa.labels
+import io.github.ladysharkyshark.curiosa.needsLocalNetwork
 import kotlinx.coroutines.launch
 
 fun nameOf(share: Share) =
@@ -169,7 +169,7 @@ private fun SettingView(site: OpenSite, setting: SettingRow) {
                     if (!control.server) change(SettingEntry.Words(words))
                     else
                         scope.launch {
-                            if (isAtHome(words)) {
+                            if (needsLocalNetwork(words)) {
                                 waiting = words
                                 ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
                             } else change(SettingEntry.Words(words))

@@ -66,7 +66,8 @@ Studio. The first time downloads several GB.
 | `android/build.sh :app:testSampleUnitTest` | Tests the core behind its Kotlin side, without Android |
 | `android/licenses.sh` | Lists the licenses of the Rust crates for the app, after changing dependencies |
 | `android/test.sh` | Uses the app in an emulator without a window. It needs `/dev/kvm` |
-| `android/test.sh --update` | The same, and whether an update from the last release keeps what someone has |
+| `android/test.sh --oldest` | The same on Android 14, the oldest one that the app runs on. CI does both |
+| `android/test.sh --update` | Like `android/test.sh`, and whether an update from the last release keeps what someone has |
 | `./android.sh build -p curiosa-android --release` | Only the Rust side, inside `nix develop .#android` |
 
 - `trial` is as small and fast as `release`, but signed with a key that isn't secret. It is a separate app
@@ -77,6 +78,8 @@ Studio. The first time downloads several GB.
   the same.
 - Phones only get `arm64-v8a`. The emulator on a PC needs `-Pabi=x86_64`, which `test.sh` sets.
   To build that without the tests, use `nix develop .#emulator --command ./android/build.sh`.
+- The oldest version of Android is in `android/app/build.gradle.kts` and `android/test/build.gradle.kts` (`minSdk`),
+  in `android.sh` (`api`), and in `flake.nix` and `android/test.sh` for the emulator.
 - After changing the NDK, delete `target/aarch64-linux-android` and `target/x86_64-linux-android`.
   Otherwise BoringSSL's old build stays.
 - Code of the core that is only used on Linux needs a `cfg`, or this build fails with a warning about dead

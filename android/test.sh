@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Tests the app in Android's emulator, without a window or sound. It needs /dev/kvm. The arguments go to
 # Gradle. The pictures of the app are in `android/app/build/screenshots` after that.
+# With --oldest as the first argument, it does that on the oldest Android that the app runs on.
 # With --update as the first argument, also tests that an update from the last release keeps what someone has.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 # Enter the flake's shell first, unless we are already in it.
 if [[ -z ${CURIOSA_SYSTEM_IMAGE:-} ]]; then
-    exec nix develop ..#emulator --command ./test.sh "$@"
+    shell=emulator
+    if [[ ${1:-} == --oldest ]]; then
+        shell=emulator-oldest
+        shift
+    fi
+    exec nix develop "..#$shell" --command ./test.sh "$@"
 fi
 
 if [[ ! -w /dev/kvm ]]; then
@@ -25,7 +31,9 @@ if [[ ${1:-} == --update ]]; then
     fi
 fi
 
+# Each version of Android has an emulator of its own. The newest one keeps the name that it always had.
 name=curiosa
+if [[ $CURIOSA_SYSTEM_IMAGE == *";android-34;"* ]]; then name=curiosa-oldest; fi
 port=5584
 # Outside the repository, so that all worktrees share one emulator.
 data=${XDG_DATA_HOME:-$HOME/.local/share}/curiosa-emulator

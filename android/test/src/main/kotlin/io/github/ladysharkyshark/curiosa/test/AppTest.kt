@@ -1,6 +1,7 @@
 package io.github.ladysharkyshark.curiosa.test
 
 import android.graphics.Region
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
@@ -534,8 +535,8 @@ class AppTest : UsesApp() {
         press("Gamma")
         find(By.desc("Server")).click()
         type("192.168.7.7")
-        // Android's question about the home network.
-        allow()
+        // Android's question about the home network, which older versions don't have.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) allow()
         press("Loud")
         find(By.desc("Token")).click()
         type("wrong")

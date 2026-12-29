@@ -5,8 +5,8 @@
 # on a PC, set ANDROID_TARGET=x86_64-linux-android.
 set -euo pipefail
 target=${ANDROID_TARGET:-aarch64-linux-android}
-# Android 15, which is enough for the app, because that needs 17 anyway.
-api=35
+# Android 14, the oldest one that the app runs on: minSdk in android/app/build.gradle.kts.
+api=34
 name=${target//-/_}
 bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
 

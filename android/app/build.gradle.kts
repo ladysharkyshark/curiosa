@@ -40,7 +40,8 @@ android {
     defaultConfig {
         // Android's identity for the app: changing it makes a new app with empty data.
         applicationId = "io.github.ladysharkyshark.curiosa"
-        minSdk = 37
+        // Downloads outside of the app need it. The same as in android.sh and `oldestPlatform` in flake.nix.
+        minSdk = 34
         targetSdk = 37
         versionName = appVersion
         // Android only updates to a higher number: 1.2.3 becomes 1002003.

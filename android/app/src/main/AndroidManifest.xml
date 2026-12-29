@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- For the lock of the app. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!-- Only asked for when someone enters the address of a server at home. -->
+    <!-- Only asked for when someone enters the address of a server at home. New in Android 17. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- Nothing goes into someone's backup at Google: the library will have their history and logins. -->
@@ -16,6 +16,7 @@
         android:name=".CuriosaApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_cloud"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network"

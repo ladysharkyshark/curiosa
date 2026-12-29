@@ -3,6 +3,10 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## Next
+
+- Android: Curiosa now runs on Android 14 and newer. Before, it needed Android 17.
+
 ## 0.3.3
 
 - Linux: a downloaded video no longer stays at "Loading…" now and then, which happened when the computer was busy.

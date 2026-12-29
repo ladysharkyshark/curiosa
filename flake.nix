@@ -41,6 +41,8 @@
             "android-sdk-emulator" "emulator"
             "android-sdk-system-image-${emulatorPlatform}-default-x86_64"
             "system-image-${emulatorPlatform}-default-x86_64"
+            "android-sdk-system-image-${oldestPlatform}-default-x86_64"
+            "system-image-${oldestPlatform}-default-x86_64"
           ];
         };
       };
@@ -51,6 +53,8 @@
       ndk = "30.0.16248370";
       # The Android version in the emulator: the newest one with an image without Google's apps.
       emulatorPlatform = "37.0";
+      # The oldest one that the app runs on: minSdk in android/app/build.gradle.kts.
+      oldestPlatform = "34";
 
       sdkParts = {
         platformVersions = [ platform ];
@@ -59,6 +63,19 @@
         ndkVersions = [ ndk ];
         includeCmake = false;
         includeEmulator = false;
+      };
+
+      # For `android/test.sh`. Several GB more than the shell for building.
+      mkEmulatorShell = version: mkAndroidShell {
+        sdkParts = sdkParts // {
+          platformVersions = [ platform version ];
+          includeEmulator = true;
+          includeSystemImages = true;
+          systemImageTypes = [ "default" ];
+          abiVersions = [ "x86_64" ];
+        };
+        targets = [ "aarch64-linux-android" "x86_64-linux-android" ];
+        env.CURIOSA_SYSTEM_IMAGE = "system-images;android-${version};default;x86_64";
       };
 
       # Like the shells of Obelus. `android/build.sh` uses them.
@@ -321,18 +338,8 @@
           inherit sdkParts;
           targets = [ "aarch64-linux-android" ];
         };
-        # Several GB more.
-        emulator = mkAndroidShell {
-          sdkParts = sdkParts // {
-            platformVersions = [ platform emulatorPlatform ];
-            includeEmulator = true;
-            includeSystemImages = true;
-            systemImageTypes = [ "default" ];
-            abiVersions = [ "x86_64" ];
-          };
-          targets = [ "aarch64-linux-android" "x86_64-linux-android" ];
-          env.CURIOSA_SYSTEM_IMAGE = "system-images;android-${emulatorPlatform};default;x86_64";
-        };
+        emulator = mkEmulatorShell emulatorPlatform;
+        emulator-oldest = mkEmulatorShell oldestPlatform;
       };
     };
 }

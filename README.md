@@ -49,7 +49,7 @@ Someone else's plugin can add another one. [How that works](docs/using.md#more-s
 
 Curiosa is young, and some things haven't been tried much.
 
-**Android:** you need Android 17 and a 64-bit ARM phone. Download the APK from the
+**Android:** you need Android 14 or newer and a 64-bit ARM phone. Download the APK from the
 [latest release](https://github.com/ladysharkyshark/curiosa/releases/latest). To get updates by themselves, add
 `https://github.com/ladysharkyshark/curiosa` to [Obtainium](https://obtainium.imranr.dev) instead.
 

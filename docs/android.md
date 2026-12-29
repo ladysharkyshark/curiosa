@@ -19,7 +19,7 @@ video, so nothing about video could be taken from there.
 |---|---|---|
 | Tools | Kotlin, Compose, Navigation 3 and Media3, over a Rust core through UniFFI | The same |
 | Build | Gradle runs `cargo-ndk` and generates the bindings. The flake has the SDK, the NDK and Gradle | The same, in a shell of its own, `nix develop .#android`, so that the Linux shell stays small |
-| Android versions | Only 17 and newer, and only 64-bit ARM | The same. It saves all code for older versions |
+| Android versions | Only 17 and newer, and only 64-bit ARM | 14 and newer, so that more people can use it, and only 64-bit ARM. See "Older versions of Android" |
 | Structure | One module. One object holds what lives as long as the app. No view models, no framework that connects parts | The same, but that object is mostly our `Core` |
 | Pages | One list of open pages, which Android can save. Tabs and a small player at the bottom, and the full player slides over them | The same. It is also what our sketches show |
 | Within reach | Buttons near the thumb, few in the player, menus open at the bottom. Swiping down closes the player | The same, also where the Linux app has them at the top |
@@ -123,6 +123,18 @@ Outside the app, it goes on in Android's small window above other apps. The owne
 - Closing the window or turning the screen off pauses the video and saves the position. So nothing plays
   unseen, and no service in the background is needed.
 - The app lock doesn't close the window, but asks before the app opens again.
+
+## Older versions of Android
+
+The app runs on Android 14 and newer. At first it needed 17, only to keep things simple. The owner changed that on
+2026-12-29, so that nobody is left out for no reason.
+
+- **Why not older than 14:** downloads outside of the app are a kind of job that Android has since 14. Older
+  versions would need a service instead, which is a second way to do the same.
+- **What differs:** the permission for the local network only exists since 17, so the app doesn't ask for it
+  before. Android 14 and 15 only use the newer way of going back because the manifest says so.
+- **Tests:** CI uses the whole app on Android 14 and on the newest version. Android's lint finds calls that 14 doesn't
+  have. So a feature of a newer version needs a check of the version, and something else to do without it.
 
 ## Privacy
 

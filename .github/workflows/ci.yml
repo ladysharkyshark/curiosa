@@ -94,7 +94,15 @@ jobs:
 
   # Uses the app in the emulator, which needs it for another processor. Apart from the job above, because
   # both compile most of the core, and one after the other took more than half an hour.
+  # On the newest Android and on the oldest one that the app runs on.
   emulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first one also updates the last release.
+        include:
+          - { android: newest, arguments: --update }
+          - { android: oldest, arguments: --oldest }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -111,18 +119,18 @@ jobs:
             ~/.gradle/caches
           key: emulator-${{ hashFiles('Cargo.lock', 'flake.lock', 'android/gradle/libs.versions.toml') }}
           restore-keys: emulator-
-      - run: ./android/test.sh --update
+      - run: ./android/test.sh ${{ matrix.arguments }}
       # The pictures also when all went well, because a test can't tell whether it looks right.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: android-reports
+          name: android-reports-${{ matrix.android }}
           path: |
             android/app/build/screenshots/
             android/app/build/reports/
             android/test/build/reports/
             android/test/build/outputs/androidTest-results/
-            ~/.local/share/curiosa-emulator/curiosa.log
+            ~/.local/share/curiosa-emulator/curiosa*.log
 
   # Finds memory that is used after it was freed, also by the C libraries: they get garbage and crash.
   address-sanitizer:
