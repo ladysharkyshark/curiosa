@@ -8,6 +8,8 @@
 //!
 //! With `--video SITE ID`, it only opens this video, its comments and its streams.
 //!
+//! With `--creator SITE ID`, it only opens this creator and two pages of their videos.
+//!
 //! With one of them, there are also 5 seconds between the requests of a plugin, and it is over for a site that
 //! refuses one.
 //!
@@ -22,7 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use curiosa_core::types::{
-    CommentPage, Features, HomeSection, Niche, NichePage, Query, RequestError, ShortPage,
+    CommentPage, Creator, Features, HomeSection, Niche, NichePage, Query, RequestError, ShortPage,
     ShortsSource, Sort, VideoPage,
 };
 use curiosa_core::{Browser, Core, Fetch, Library, Request, Response, Setup, Site};
@@ -128,6 +130,24 @@ async fn check_video(site: &dyn Site, id: &str) {
     }
     let describe = |page: &CommentPage| format!("{}", page.items.len());
     step("comments", site.comments(id.into(), None), describe).await;
+}
+
+fn creator(creator: &Creator) -> String {
+    let (videos, fans) = (creator.videos, creator.subscribers);
+    let picture = creator.item.avatar.is_some();
+    format!("{videos:?} videos, {fans:?} subscribers, picture: {picture}")
+}
+
+/// One creator, for a kind that a search doesn't find.
+async fn check_creator(site: &dyn Site, id: &str) {
+    step("creator", site.creator(id.into()), creator).await;
+    let first = step("creator, videos", site.creator_videos(id.into(), None), page).await;
+    let Some((first, next)) = first.and_then(|page| Some((page.items, page.next?))) else { return };
+    let describe = |found: &VideoPage| {
+        let old = found.items.iter().filter(|new| first.iter().any(|old| old.id == new.id));
+        format!("{}, {} of them again", page(found), old.count())
+    };
+    step("creator, videos, page 2", site.creator_videos(id.into(), Some(next)), describe).await;
 }
 
 /// Two pages of shorts, a stream, one of them as an ordinary video, and its creator.
@@ -304,11 +324,7 @@ async fn check(site: Arc<dyn Site>, text: &str) {
         }
         kinds.push(kind);
         let id = || creator.id.clone();
-        step(kind, site.creator(id()), |creator| {
-            let (videos, fans) = (creator.videos, creator.subscribers);
-            format!("{videos:?} videos, {fans:?} subscribers")
-        })
-        .await;
+        step(kind, site.creator(id()), self::creator).await;
         step(&format!("{kind}, videos"), site.creator_videos(id(), None), page).await;
     }
 }
@@ -320,7 +336,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = args.collect::<Vec<_>>().join(" ");
     let text = if text.is_empty() { "massage" } else { &text };
     let video = text.strip_prefix("--video ").and_then(|video| video.split_once(' '));
-    let slow = (text == "--shorts" || video.is_some()).then_some(Slow {
+    let creator = text.strip_prefix("--creator ").and_then(|creator| creator.split_once(' '));
+    let one = video.or(creator);
+    let slow = (text == "--shorts" || one.is_some()).then_some(Slow {
         browser: Browser::new()?,
         last: Mutex::default(),
         refused: AtomicBool::new(false),
@@ -336,8 +354,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(slow) = &slow {
             slow.refused.store(false, Ordering::SeqCst);
         }
-        match video {
-            Some((id, video)) if id == site.info().id => check_video(&*site, video).await,
+        match one {
+            Some((id, video)) if id == site.info().id && creator.is_none() => {
+                check_video(&*site, video).await;
+            }
+            Some((id, creator)) if id == site.info().id => check_creator(&*site, creator).await,
             Some(_) => {}
             None => check(site, text).await,
         }

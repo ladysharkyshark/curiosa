@@ -33,7 +33,7 @@ impl Plugin for PornHub {
         Info {
             id: "pornhub".into(),
             name: "PornHub".into(),
-            version: 7,
+            version: 8,
             site_hosts: vec!["www.pornhub.com".into()],
             media_hosts: vec!["*.phncdn.com".into()],
             login_values: vec![],
@@ -162,14 +162,7 @@ impl Plugin for PornHub {
         let Some(html) = list_page(url).await? else {
             return Ok(VideoPage { items: vec![], next: None });
         };
-        let html = Html::parse_document(&html);
-        let (mut items, more) = list::videos(&html, selector, now())?;
-        // The cards of a channel don't say whose they are, and so not that they are AI either.
-        let whose = creator::marked_as_ai(&html, id);
-        for item in items.iter_mut().filter(|item| item.creator.is_none()) {
-            item.creator.clone_from(&whose);
-        }
-        Ok(VideoPage { items, next: more.then(|| (page + 1).to_string()) })
+        creator::videos(id, page, &html, selector, now())
     }
 
     async fn account() -> Result<Account> {

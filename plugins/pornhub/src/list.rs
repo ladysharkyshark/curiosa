@@ -88,6 +88,14 @@ pub fn videos(page: &Html, list: &str, now: Timestamp) -> Result<(Vec<VideoItem>
     Ok((items, first(page, "li.page_next a[href]").is_some()))
 }
 
+/// How many pages a list has, from the call `loadMoreData('…', '12', '1')` of its button for more. `path` is a
+/// part of the address in it.
+pub fn button_pages(page: &Html, path: &str) -> u32 {
+    let button = first(page.root_element(), &format!("#moreDataBtn[onclick*='{path}']"));
+    let call = button.and_then(|button| button.attr("onclick")).unwrap_or_default();
+    call.split('\'').nth(3).and_then(|number| number.parse().ok()).unwrap_or(1)
+}
+
 fn is_paid(card: ElementRef) -> bool {
     first(card, "i.premiumIcon, a.linkVideoThumb[href^='javascript:']").is_some()
 }

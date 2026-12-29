@@ -9,6 +9,7 @@ How to write here and when to release is in [docs/releasing.md](docs/releasing.m
 - Linux: a video no longer stops at once if you start it again just when it ends.
 - xHamster: favorites that are shorts aren't missing anymore, and links to shorts open.
 - PornHub: looking for new videos of models takes half as many requests.
+- PornHub: the pages of ordinary users show their videos.
 
 ## 0.3.2
 
