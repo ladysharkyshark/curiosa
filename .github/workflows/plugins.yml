@@ -32,16 +32,16 @@ jobs:
       base: ${{ steps.build.outputs.base }}
       branch: ${{ steps.build.outputs.branch }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.COMMIT }}
           persist-credentials: false
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ladysharkyshark/curiosa-plugins
           path: published
           persist-credentials: false
-      - uses: cachix/install-nix-action@v32
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - id: build
         shell: bash # With pipefail, unlike the default.
         run: |
@@ -65,7 +65,7 @@ jobs:
             echo "branch=$(git -C published branch --show-current)" >>"$GITHUB_OUTPUT"
           fi
       - if: steps.build.outputs.base
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-plugins
           path: ${{ runner.temp }}/unsigned
@@ -81,21 +81,20 @@ jobs:
     # Has the keys. Only jobs on master get them.
     environment: plugins
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.COMMIT }}
           persist-credentials: false
-      # Exactly this commit (v32.1.1), because a tag can be moved to another one.
-      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       # Ubuntu's is too old for our kind of key.
       - run: nix build --inputs-from . nixpkgs#minisign --out-link "$RUNNER_TEMP/minisign"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-plugins
           path: ${{ runner.temp }}/unsigned
       # The commit that the new index is based on. If something else was published since then, the
       # push fails instead of removing it from the index.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ladysharkyshark/curiosa-plugins
           ref: ${{ needs.build.outputs.base }}

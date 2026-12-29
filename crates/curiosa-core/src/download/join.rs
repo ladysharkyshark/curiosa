@@ -180,7 +180,12 @@ fn renumber(event: &mut DemuxEvent, offset: u32) {
         DemuxEvent::Discontinuity { track: Some(track), .. } => track,
         _ => return,
     };
-    *id = TrackId::new(id.value() + offset);
+    *id = moved(*id, offset);
+}
+
+/// Damaged files can have any number, also the highest one.
+fn moved(id: TrackId, offset: u32) -> TrackId {
+    TrackId::new(id.value().wrapping_add(offset))
 }
 
 fn read_mp4(
@@ -211,5 +216,15 @@ fn read_ts(
         if length == 0 {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn survives_the_highest_number_of_a_track() {
+        assert_eq!(moved(TrackId::new(u32::MAX), 2).value(), 1);
     }
 }

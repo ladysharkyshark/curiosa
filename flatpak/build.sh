@@ -23,7 +23,17 @@ check() {
 }
 check waylandsink render-clip
 check tsdemux ignore-continuity-counter
-check hlsdemux2 /app/lib/gstreamer-1.0
+for element in hlsdemux2 qtdemux h264parse; do
+    check "$element" /app/lib/gstreamer-1.0
+done
+
+# Our plugins are newer than the rest of the runtime's GStreamer, so this looks whether they work together.
+samples=$(realpath ../crates/curiosa-core/src/download/testdata)
+for sample in "file.mp4 ! qtdemux" "ts0.ts ! tsdemux"; do
+    # shellcheck disable=SC2086 # These are several words.
+    flatpak run --user --devel --unshare=network --filesystem="$samples:ro" --command=gst-launch-1.0 "$id" -q \
+        filesrc location="$samples"/$sample ! h264parse ! fakesink
+done
 
 version=$(../release/version.sh)
 if ! grep -q "Version: $version$" <<<"$(LC_ALL=C flatpak info --user "$id")"; then

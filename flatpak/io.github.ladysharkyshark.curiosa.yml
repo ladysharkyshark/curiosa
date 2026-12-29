@@ -37,8 +37,10 @@ cleanup:
   - '*.la'
 
 modules:
-  # Only the plugins that we patch, as in `flake.nix`. The runtime looks for plugins in /app first. Keep the
-  # version equal to the runtime's: `flatpak run --command=gst-inspect-1.0 org.freedesktop.Sdk//26.08 --version`.
+  # The plugins that we patch, as in `flake.nix`, and those that read the files of the sites. GStreamer fixes
+  # mistakes in reading damaged files with every version, and the runtime can be months behind. Everything here is
+  # found before the runtime's own. The first two numbers of the version have to be the runtime's:
+  # `flatpak run --command=gst-inspect-1.0 org.freedesktop.Sdk//26.08 --version`.
   - name: gst-curiosa
     buildsystem: meson
     subdir: subprojects/gst-plugins-bad
@@ -46,15 +48,18 @@ modules:
       - -Dauto_features=disabled
       - -Dwayland=enabled
       - -Dmpegtsdemux=enabled
-    # The runtime has the same libraries. Only this one is patched.
+      - -Dvideoparsers=enabled
+    # The other libraries are the runtime's.
     post-install:
-      - find /app/lib -maxdepth 1 -name 'libgst*' ! -name 'libgstwayland-*' -delete
+      - >-
+        find /app/lib -maxdepth 1 -name 'libgst*' ! -name 'libgstwayland-*' ! -name 'libgstmpegts-*'
+        ! -name 'libgstcodecparsers-*' -delete
     sources:
       - &gstreamer
         type: git
         url: https://gitlab.freedesktop.org/gstreamer/gstreamer.git
-        tag: 1.28.6
-        commit: 2d3e05cbdad68e47d645f548899b432dc9fb4473
+        tag: 1.28.10
+        commit: fea5694389465beb0db27ded66e40c9be4e705bf
         # Only media for tests, and its server refuses to send the commit.
         disable-submodules: true
       - type: patch
@@ -70,6 +75,7 @@ modules:
     config-opts:
       - -Dauto_features=disabled
       - -Dadaptivedemux2=enabled
+      - -Disomp4=enabled
       - -Dhls-crypto=nettle
     sources:
       - *gstreamer

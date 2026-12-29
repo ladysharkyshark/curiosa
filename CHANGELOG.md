@@ -8,6 +8,8 @@ How to write here and when to release is in [docs/releasing.md](docs/releasing.m
 - The settings say which version of Curiosa you have: at their end on Android, and below "Privacy and backup" on Linux.
 - The settings no longer say that RedGIFs is searched. Its videos are only in Shorts.
 - Android: "Open links to videos" says what to do on the page that it opens.
+- Linux: the Flatpak reads video files with GStreamer 1.28.10, which has many security fixes.
+- Plugins can't get around the limit for their memory any more.
 
 ## 0.5.0
 

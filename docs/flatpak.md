@@ -21,9 +21,13 @@ CI builds it on every push, and keeps the file at the bottom of the page of the 
 
 ## How it is made
 
-- The runtime has GStreamer, the graphics drivers, and H.264 and AAC through its extension `codecs-extra`. We only
-  add our patched plugins and `libgstwayland`. They are found first, because the runtime looks in `/app/lib` first.
-- The version of GStreamer in the build file has to be the runtime's.
+- The runtime has GStreamer, the graphics drivers, and H.264 and AAC through its extension `codecs-extra`. We add
+  our patched plugins, those that read MP4, HLS and H.264, and their libraries. They are found first, because the
+  runtime looks in `/app/lib` first.
+- These read what comes from the sites, and most of GStreamer's security fixes are in them. So the build file has the
+  newest version of GStreamer with the same first two numbers as the runtime's. Update it when there is
+  [a new one](https://gstreamer.freedesktop.org/releases/). The decoders are the runtime's, which people update with
+  `flatpak update`.
 - Rust comes from rust-lang.org, because the app often needs a newer one than Flathub has. It isn't installed in
   `/app`: flatpak-builder strips the files there, and that breaks the compiler.
 - Logins can only be copied from browsers like Firefox. Those like Chromium need the desktop's keyring, which has every

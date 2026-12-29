@@ -70,8 +70,10 @@ const MAX_TICKS: u32 = 500;
 /// With all of its requests.
 const MAX_CALL: Duration = Duration::from_secs(30);
 const MAX_REQUESTS: u32 = 50;
+/// In bytes, of all memories of a call together.
 const MAX_MEMORY: usize = 128 << 20;
-const MAX_TABLE: usize = 100_000;
+/// In elements, of all tables of a call together.
+const MAX_TABLES: usize = 100_000;
 
 /// Why a plugin could not be loaded.
 #[derive(Debug, thiserror::Error)]
@@ -300,9 +302,10 @@ impl Code {
             log,
             requests: 0,
             ticks: 0,
+            size: Size::default(),
         };
         let mut store = Store::new(self.component.engine(), state);
-        store.limiter(|state| state);
+        store.limiter(|state| &mut state.size);
         store.set_epoch_deadline(1);
         // Only called when the plugin itself runs during a tick, not while it waits for the site.
         store.epoch_deadline_callback(|mut store| {
@@ -774,29 +777,48 @@ struct State {
     log: Call,
     requests: u32,
     ticks: u32,
+    size: Size,
 }
 
 impl HasData for State {
     type Data<'a> = &'a mut Self;
 }
 
-impl ResourceLimiter for State {
+/// How much one call uses. A plugin can have many memories and tables, so this counts all of them.
+#[derive(Default)]
+struct Size {
+    memory: usize,
+    tables: usize,
+}
+
+impl Size {
+    fn grow(all: &mut usize, current: usize, desired: usize, max: usize) -> wasmtime::Result<bool> {
+        let new = all.saturating_add(desired.saturating_sub(current));
+        if new > max {
+            return Err(Limit::Memory.into());
+        }
+        *all = new;
+        Ok(true)
+    }
+}
+
+impl ResourceLimiter for Size {
     fn memory_growing(
         &mut self,
-        _: usize,
+        current: usize,
         desired: usize,
         _: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        if desired > MAX_MEMORY { Err(Limit::Memory.into()) } else { Ok(true) }
+        Self::grow(&mut self.memory, current, desired, MAX_MEMORY)
     }
 
     fn table_growing(
         &mut self,
-        _: usize,
+        current: usize,
         desired: usize,
         _: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        if desired > MAX_TABLE { Err(Limit::Memory.into()) } else { Ok(true) }
+        Self::grow(&mut self.tables, current, desired, MAX_TABLES)
     }
 }
 
@@ -961,5 +983,44 @@ struct Running<'a>(&'a Ticks);
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.0.lock().running -= 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wasmtime::{Memory, MemoryType, RefType, Table, TableType};
+
+    use super::*;
+
+    fn store() -> Store<Size> {
+        let mut store = Store::new(&Engine::default(), Size::default());
+        store.limiter(|size| size);
+        store
+    }
+
+    #[test]
+    fn counts_all_memories_together() {
+        let mut store = store();
+        // 64 KiB per page.
+        let half = u32::try_from((MAX_MEMORY / 2) >> 16).unwrap();
+        let kind = |pages| MemoryType::new(pages, None).unwrap();
+        let first = Memory::new(&mut store, kind(half)).unwrap();
+        Memory::new(&mut store, kind(half - 1)).unwrap();
+        first.grow(&mut store, 1).unwrap();
+        assert!(first.grow(&mut store, 1).is_err());
+        assert!(Memory::new(&mut store, kind(1)).is_err());
+    }
+
+    #[test]
+    fn counts_all_tables_together() {
+        let mut store = store();
+        let half = u32::try_from(MAX_TABLES / 2).unwrap();
+        let mut table = |size| {
+            let kind = TableType::new(RefType::FUNCREF, size, None).unwrap();
+            Table::new(&mut store, kind, wasmtime::Ref::Func(None))
+        };
+        table(half).unwrap();
+        table(half).unwrap();
+        assert!(table(1).is_err());
     }
 }

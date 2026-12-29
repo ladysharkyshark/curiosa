@@ -1,0 +1,32 @@
+After a download was canceled or failed, its error could be used after it was freed.
+
+This is a fix of GStreamer 1.28.10, for as long as Nixpkgs has 1.28.9. Remove it with the update.
+
+--- a/ext/adaptivedemux2/downloadhelper.c
++++ b/ext/adaptivedemux2/downloadhelper.c
+@@ -580,11 +580,9 @@ on_file_ready (GObject * source, GAsyncResult * result, gpointer user_data)
+ 
+       if (request->state != DOWNLOAD_REQUEST_STATE_CANCELLED)
+         request->state = DOWNLOAD_REQUEST_STATE_ERROR;
+-      finish_transfer_task (dh, transfer_task, error);
+     } else {
+       /* Ignore error from cancelled operation */
+-      g_error_free (error);
+-      finish_transfer_task (dh, transfer_task, NULL);
++      g_clear_error (&error);
+     }
+     download_request_unlock (request);
+ 
+@@ -685,11 +683,9 @@ on_request_sent (GObject * source, GAsyncResult * result, gpointer user_data)
+ 
+       if (request->state != DOWNLOAD_REQUEST_STATE_CANCELLED)
+         request->state = DOWNLOAD_REQUEST_STATE_ERROR;
+-      finish_transfer_task (dh, transfer_task, error);
+     } else {
+       /* Ignore error from cancelled operation */
+-      g_error_free (error);
+-      finish_transfer_task (dh, transfer_task, NULL);
++      g_clear_error (&error);
+     }
+     download_request_unlock (request);
+ 

@@ -127,6 +127,7 @@
           ./nix/waylandsink-race.patch
           ./nix/waylandsink-clip.patch
           ./nix/tsdemux-continuity.patch
+          ./nix/tsdemux-section.patch
         ];
         nativeBuildInputs = [
           pkgs.meson
@@ -151,7 +152,10 @@
       patchedHls = pkgs.stdenv.mkDerivation {
         pname = "gst-curiosa-hls";
         inherit (pkgs.gst_all_1.gst-plugins-good) version src;
-        patches = pkgs.gst_all_1.gst-plugins-good.patches ++ [ ./nix/hls-start-race.patch ];
+        patches = pkgs.gst_all_1.gst-plugins-good.patches ++ [
+          ./nix/hls-start-race.patch
+          ./nix/hls-transfer-error.patch
+        ];
         nativeBuildInputs = [ pkgs.meson pkgs.ninja pkgs.pkg-config pkgs.python3 ];
         buildInputs = [
           pkgs.gst_all_1.gstreamer
@@ -172,6 +176,7 @@
       mkDevShell = extraPackages: pkgs.mkShell {
         packages = [
           rust
+          pkgs.cargo-deny # Looks for problems of the dependencies.
           pkgs.pkg-config
           pkgs.weston # The compositor that the tests run in, without a screen.
           pkgs.niri # Another one, which treats subsurfaces differently.

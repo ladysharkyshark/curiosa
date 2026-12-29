@@ -22,6 +22,11 @@
 - [ci.yml](../.github/workflows/ci.yml) runs on every push to `master`. It has seven jobs because the
   results of all don't fit on one runner's disk, and because they run side by side. Don't merge `lint` and
   `test`, or `android` and `emulator`.
+- [dependencies.yml](../.github/workflows/dependencies.yml) runs `cargo deny check` every day and after each change to
+  `Cargo.lock`. It looks for known security problems, licenses that aren't in `deny.toml`, and crates that were
+  taken back. GitHub sends an email if it fails.
+- Workflows name the exact commit of each action, because a tag can be moved to another one. To update one, change
+  the commit and the version behind it everywhere.
 - A new push cancels the run before it. So look at the newest run: a canceled one is not a failure.
 
 ## Tests

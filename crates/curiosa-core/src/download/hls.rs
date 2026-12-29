@@ -114,12 +114,13 @@ fn parts(url: &Url, lines: &[&str]) -> Result<Parts, HlsError> {
     let parse_range = |text: &str, end: u64| {
         let (length, start) = text.split_once('@').unwrap_or((text, ""));
         let start = start.parse().unwrap_or(end);
-        Some(start..start + length.parse::<u64>().ok()?)
+        Some(start..start.checked_add(length.parse().ok()?)?)
     };
     for line in lines {
         if let Some(info) = line.strip_prefix("#EXTINF:") {
             let seconds = info.split(',').next().and_then(|time| time.trim().parse::<f64>().ok());
-            parts.milliseconds += (seconds.unwrap_or(0.0).max(0.0) * 1000.0).round() as u64;
+            let time = (seconds.unwrap_or(0.0).max(0.0) * 1000.0).round() as u64;
+            parts.milliseconds = parts.milliseconds.saturating_add(time);
         } else if let Some(text) = line.strip_prefix("#EXT-X-BYTERANGE:") {
             range = parse_range(text, end);
         } else if let Some(key) = line.strip_prefix("#EXT-X-KEY:") {
@@ -212,6 +213,17 @@ mod tests {
             milliseconds: 8004,
         };
         assert_eq!(parse(text), Ok(Playlist::Parts(expected)));
+    }
+
+    #[test]
+    fn survives_huge_numbers() {
+        let max = u64::MAX;
+        let text = format!(
+            "#EXTM3U\n#EXTINF:1e300,\n#EXT-X-BYTERANGE:{max}@{max}\n1.ts\n#EXTINF:1e300,\n2.ts\n"
+        );
+        let Ok(Playlist::Parts(parts)) = parse(&text) else { panic!("it has parts") };
+        assert_eq!(parts.milliseconds, max);
+        assert!(parts.parts.iter().all(|part| part.range.is_none()));
     }
 
     #[test]

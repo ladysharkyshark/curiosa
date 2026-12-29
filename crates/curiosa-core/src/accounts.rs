@@ -315,10 +315,15 @@ impl Core {
         let secret = self.library().login(site).unwrap_or_else(|error| {
             log::warn!("could not read the login: {error}");
             None
-        })?;
+        });
+        let mut kept = self.0.cookies.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(secret) = secret else {
+            // After logging out, nothing of the login stays in memory either.
+            kept.remove(site);
+            return None;
+        };
         let (login, cookies) = match secret {
             Secret::Cookies(login, engine) => {
-                let mut kept = self.0.cookies.lock().unwrap_or_else(PoisonError::into_inner);
                 let cookies = kept.entry(site.into()).or_default();
                 if !cookies.go_on_with(&login, engine) {
                     *cookies = Cookies::of(&login, engine);
@@ -327,6 +332,7 @@ impl Core {
             }
             Secret::Token(token) => (vec![], Cookies::of_token(token)),
         };
+        drop(kept);
         let site = self.site(site)?.logged_in(cookies.clone())?;
         Some(LoggedIn { site, login, cookies, library: self.library().clone() })
     }

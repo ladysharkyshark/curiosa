@@ -210,6 +210,17 @@ async fn logged_in(feature: Features) -> (Core, Arc<LoggedIn>) {
     (core, site)
 }
 
+#[tokio::test]
+async fn forgets_the_cookies_after_logging_out() {
+    let (core, _) = logged_in(Features::SUBSCRIPTIONS).await;
+    let kept = || core.0.cookies.lock().unwrap().len();
+    assert!(core.login("fake").is_some());
+    assert_eq!(kept(), 1);
+    core.library().log_out("fake").unwrap();
+    assert!(core.login("fake").is_none());
+    assert_eq!(kept(), 0);
+}
+
 /// Everything that a check finds. Tokio's clock skips the waiting, and the library's has to move too.
 async fn check(core: &Core, age: Duration) -> Vec<Checked> {
     core.library().wait(Duration::from_secs(2));

@@ -42,6 +42,7 @@ GStreamer 1.28.9, Weston 16.0.0 and niri 26.04.
 | `waylandsink-clip.patch` | Adds `render-clip`, which cuts off a video at the edge of the window | Nothing in GStreamer replaces it yet |
 | `tsdemux-continuity.patch` | Adds `ignore-continuity-counter`. Without it, HLS of both sites loses key frames | GStreamer 1.30 |
 | `hls-start-race.patch` | The app aborted rarely when an HLS video started. It is GStreamer's [merge request 13604](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13604), for [issue 5551](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/issues/5551) | A release has it |
+| `tsdemux-section.patch`, `hls-transfer-error.patch` | Used memory after it was freed. The Flatpak doesn't need them | Nixpkgs has GStreamer 1.28.10 |
 
 - `waylandsink-clip.patch` takes the same lock as GStreamer's main branch. For 1.30 it has to be
   adjusted, not dropped with the race patch.
