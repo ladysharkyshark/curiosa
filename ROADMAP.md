@@ -14,7 +14,7 @@ work on them.
 | 2. Reach both sites | Done |
 | 3. Plugins | Done |
 | 4. The Linux app | Built. Not all of it was tried with the real sites |
-| 5. Downloads | Built. Long and interrupted ones weren't tried with the real sites |
+| 5. Downloads | Done |
 | 6. Plugin repos and accounts | Accounts are built, and partly tried. **Plugin repos are next**, and [planned](docs/plugin-repos.md) |
 | 7. Android | [Started](docs/android.md). It can do what the Linux app can, and is [released](docs/releasing.md) |
 
@@ -263,8 +263,9 @@ missing, or not tried:
 - Title, performers, tags and source URL written into the file.
 
 - Done in the core and the app since 2026-12-26. One short video of each real site worked up to 1080p
-  (PornHub) and 2160p (xHamster, AV1 over HLS). Long and interrupted downloads have only been tested with
-  a made-up site.
+  (PornHub) and 2160p (xHamster, AV1 over HLS). On 2026-12-29, videos of 30 minutes
+  finished on both sites, as a file and over HLS: after a restart at 40 %, and after losing the network for 1 and 6
+  minutes. Over HLS, they also finished after their address had expired. All of them played and seeked in mpv.
 - The app plays the finished file instead of the site's streams, also without network.
 - `transmux` makes one ordinary MP4 file out of the parts of HLS, with separate sound if there is some,
   and `mp4ameta` writes the tags. Every picture stays the same. Encrypted HLS doesn't work.
