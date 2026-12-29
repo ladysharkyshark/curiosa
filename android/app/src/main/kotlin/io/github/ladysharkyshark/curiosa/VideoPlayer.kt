@@ -86,11 +86,15 @@ class VideoPlayer(private val app: CuriosaApp, private val curiosa: Curiosa) {
         _isLarge.value = true
     }
 
-    /** The ordinary page of a short, which stays out of the history of other videos. */
-    fun openShort(site: String, id: String) {
+    /**
+     * The ordinary page of a short, which stays out of the history of other videos. One that plays already goes
+     * on there.
+     */
+    fun openShort(site: String, id: String, playing: HandedOver? = null) {
         close()
         logLine(Level.INFO, "$site: opens the page of a short")
-        _open.value = OpenVideo(app, curiosa, site, id) { curiosa.core.watchShort(site, id, it) }
+        _open.value =
+            OpenVideo(app, curiosa, site, id, handedOver = playing) { curiosa.core.watchShort(site, id, it) }
         _isLarge.value = true
     }
 
@@ -167,6 +171,13 @@ data class Playing(
     val words: String = "",
 )
 
+/** A player that goes on in another place, with the video and all that it has loaded. */
+class HandedOver internal constructor(
+    internal val player: ExoPlayer,
+    internal val requests: Requests,
+    internal val playing: Playing,
+)
+
 class SubtitleChoice(val name: String, val isOn: Boolean, val group: Tracks.Group)
 
 /** A video, its page and its player. */
@@ -177,6 +188,8 @@ class OpenVideo(
     val id: String,
     /** The page for shorts, if it plays there again and again. */
     private val shorts: OpenShorts? = null,
+    /** What plays already. */
+    handedOver: HandedOver? = null,
     open: (Signal) -> Watch = { curiosa.core.watch(site, id, it) },
 ) {
     private val scope = CoroutineScope(context.app.scope.coroutineContext + Job())
@@ -189,17 +202,20 @@ class OpenVideo(
     val page: StateFlow<WatchView> = _page
     private val _comments = MutableStateFlow(watch.comments())
     val comments: StateFlow<CommentsView> = _comments
-    private val _playing = MutableStateFlow(Playing())
+    private val _playing = MutableStateFlow(handedOver?.playing ?: Playing())
     val playing: StateFlow<Playing> = _playing
-    private val _position = MutableStateFlow(0L)
+    private val _position = MutableStateFlow(handedOver?.player?.currentPosition ?: 0)
     val position: StateFlow<Long> = _position
     /** Says for a moment that the video went on from where it was. */
     private val _carried = MutableStateFlow<String?>(null)
     val carried: StateFlow<String?> = _carried
 
-    private val requests = Requests()
-    val player: ExoPlayer = buildPlayer(context, requests)
+    private val requests = handedOver?.requests ?: Requests()
+    val player: ExoPlayer = handedOver?.player ?: buildPlayer(context, requests)
+    private val events = Events()
     private var isStarted = false
+    /** Whether it still plays what it had when it was handed over. */
+    private var isHandedOver = handedOver != null
 
     /** Whether another one follows. */
     val hasNext: StateFlow<Boolean>
@@ -212,10 +228,13 @@ class OpenVideo(
         get() = _page.value.state is State.Problem && !_playing.value.hasPicture
 
     init {
-        player.addListener(Events())
+        player.addListener(events)
         if (shorts != null) {
             player.repeatMode = Player.REPEAT_MODE_ONE
             setMuted(shorts.isMuted.value)
+        } else if (handedOver != null) {
+            player.repeatMode = Player.REPEAT_MODE_OFF
+            setMuted(false)
         }
         scope.launch {
             signal.follow {
@@ -223,10 +242,12 @@ class OpenVideo(
                 _page.value = page
                 _comments.value = comments
                 // A file that doesn't play can be followed by what the site has.
-                if (page.state != State.Ready) isStarted = false
-                else if (!isStarted) {
+                if (page.state != State.Ready) {
+                    isStarted = false
+                    if (page.state != State.Loading) stopHandedOver()
+                } else if (!isStarted) {
                     isStarted = true
-                    play(withContext(thread) { watch.start() })
+                    start(withContext(thread) { watch.start() })
                     curiosa.changed()
                 }
             }
@@ -239,7 +260,38 @@ class OpenVideo(
         }
     }
 
+    /** Its page says why it can't be watched. */
+    private fun stopHandedOver() {
+        if (isHandedOver) player.stop()
+        isHandedOver = false
+    }
+
+    private suspend fun start(play: Play?) {
+        val goesOn = isHandedOver
+        isHandedOver = false
+        if (!goesOn || play == null) return play(play)
+        val position = player.currentPosition
+        withContext(thread) { watch.seek(position.toULong()) }
+        // The site can give out another address for the same video each time, which would only load it again. A
+        // file is better than the site.
+        val isSame = player.currentMediaItem?.localConfiguration?.uri == play.url.toUri()
+        if ((isSame || play.stream != null) && player.playbackState != Player.STATE_IDLE) {
+            _playing.update { it.copy(stream = play.stream?.toInt()) }
+            // Otherwise that comes with the first picture.
+            withContext(thread) { watch.works() }
+        } else {
+            val plays = player.playWhenReady
+            play(play, position)
+            player.playWhenReady = plays
+        }
+    }
+
     private suspend fun tick() {
+        // The core doesn't know yet what plays.
+        if (isHandedOver) {
+            _position.value = player.currentPosition
+            return
+        }
         if (player.playbackState != Player.STATE_READY && player.playbackState != Player.STATE_ENDED) return
         val position = player.currentPosition
         val length = player.duration.takeIf { it != C.TIME_UNSET }
@@ -253,7 +305,7 @@ class OpenVideo(
         if (isNew) curiosa.changed()
     }
 
-    private fun play(play: Play?) {
+    private fun play(play: Play?, position: Long = play?.position?.toLong() ?: 0) {
         if (play == null) {
             player.stop()
             return
@@ -273,7 +325,7 @@ class OpenVideo(
                     }
                 )
                 .build()
-        player.setMediaItem(item, play.position.toLong())
+        player.setMediaItem(item, position)
         player.prepare()
         player.play()
         _playing.update { it.copy(stream = play.stream?.toInt()) }
@@ -313,7 +365,7 @@ class OpenVideo(
 
     fun choose(stream: UInt?) {
         logLine(Level.INFO, "$site: chooses another quality")
-        scope.launch { withContext(thread) { watch.choose(stream) }?.let(::play) }
+        scope.launch { withContext(thread) { watch.choose(stream) }?.let { play(it) } }
     }
 
     /** Turns subtitles on, or all off. */
@@ -383,6 +435,19 @@ class OpenVideo(
     fun close(): Job {
         scope.cancel()
         player.release()
+        return closeWatch()
+    }
+
+    /** Closes this without its player, which goes on. Nothing if there is no picture yet. */
+    fun handOver(): HandedOver? {
+        if (!_playing.value.hasPicture || player.playerError != null) return null
+        scope.cancel()
+        player.removeListener(events)
+        closeWatch()
+        return HandedOver(player, requests, _playing.value)
+    }
+
+    private fun closeWatch(): Job {
         // After whatever still runs there.
         return CoroutineScope(thread).launch {
             watch.stop()

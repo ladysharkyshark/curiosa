@@ -3,6 +3,11 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## Next
+
+- Android: you can go to another place in a short with the line at its bottom. Before, that opened its page.
+- The page of a short goes on from where the short was. On Android it doesn't load the video again.
+
 ## 0.2.1
 
 - Android: the browser for logging in no longer pretends to be on a computer when a site checks whether you are

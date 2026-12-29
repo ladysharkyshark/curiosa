@@ -167,11 +167,13 @@ impl Watch {
         id: u64,
         site_name: String,
         video: &SiteVideo,
+        position: Duration,
         core: &Core,
     ) -> (Self, Task<crate::Message>) {
         let (site, item) = ((video.site.clone(), site_name), Some(video.item.clone()));
         let (details, task) = load(id, &video.site, &video.item.id, core);
-        let playback = Playback::short(core, video);
+        let mut playback = Playback::short(core, video);
+        playback.seek(position);
         (Self::with(id, site, &video.item.id, item, details, playback, core), task)
     }
 
@@ -316,6 +318,11 @@ impl Watch {
         if let Some(video) = self.as_item() {
             self.playback.open(&video);
         }
+    }
+
+    /// Where the video is.
+    pub fn position(&self) -> Duration {
+        self.playback.position()
     }
 
     pub fn is_playing(&self) -> bool {

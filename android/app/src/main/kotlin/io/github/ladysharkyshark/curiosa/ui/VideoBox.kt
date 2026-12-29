@@ -104,7 +104,10 @@ fun BoxScope.VideoBox(
             is State.Problem -> Message(state.words, labels.tryAgain, video::reload)
             is State.Hidden -> Message(state.words, labels.watchAnyway, video::watchAnyway)
             State.Loading ->
-                CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp))
+                // A short that goes on here plays already.
+                if (!playing.wanted || !playing.hasPicture) {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp))
+                }
             State.Ready -> Controls(video, page, playing, isFull, onSmaller, onFull)
         }
         if (page.state != State.Ready) {
@@ -254,42 +257,53 @@ private fun BoxScope.Controls(
 @Composable
 private fun Seeker(video: OpenVideo, length: Long, modifier: Modifier, onSlide: (Boolean) -> Unit) {
     val position by video.position.collectAsStateWithLifecycle()
-    var chosen by remember { mutableFloatStateOf(-1f) }
-    val shown = if (chosen >= 0) (chosen * length).toLong() else position
-    val state = remember { SliderState() }
-    val part = if (length > 0) (shown.toFloat() / length).coerceIn(0f, 1f) else 0f
-    SideEffect { state.value = part }
+    var chosen by remember { mutableStateOf<Long?>(null) }
     Row(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Text(clock(shown), style = MaterialTheme.typography.labelLarge)
-        Slider(
-            state,
-            onValueChange = {
-                chosen = it
-                onSlide(true)
-            },
-            modifier =
-                Modifier.weight(1f).semantics {
-                    contentDescription = labels.position
-                    stateDescription = clock(shown)
-                },
-            enabled = length > 0,
-            onValueChangeFinished = {
-                video.seek((chosen * length).toLong())
-                chosen = -1f
-                onSlide(false)
-            },
-            // Thin, as on Linux.
-            thumb = {
-                Box(Modifier.size(14.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-            },
-            track = { ProgressLine(it.value, height = 4.dp) },
-        )
+        Text(clock(chosen ?: position), style = MaterialTheme.typography.labelLarge)
+        PositionSlider(video, length, Modifier.weight(1f)) {
+            chosen = it
+            onSlide(it != null)
+        }
         Text(clock(length), style = MaterialTheme.typography.labelLarge)
     }
 }
 
+/** Where the video is, to go to another place. While someone slides, it says where they are. */
+@Composable
+fun PositionSlider(video: OpenVideo, length: Long, modifier: Modifier, onSlide: (Long?) -> Unit) {
+    val position by video.position.collectAsStateWithLifecycle()
+    var chosen by remember(video) { mutableFloatStateOf(-1f) }
+    val shown = if (chosen >= 0) (chosen * length).toLong() else position
+    val state = remember { SliderState() }
+    val part = if (length > 0) (shown.toFloat() / length).coerceIn(0f, 1f) else 0f
+    SideEffect { state.value = part }
+    Slider(
+        state,
+        onValueChange = {
+            chosen = it
+            onSlide((it * length).toLong())
+        },
+        modifier =
+            modifier.semantics {
+                contentDescription = labels.position
+                stateDescription = clock(shown)
+            },
+        enabled = length > 0,
+        onValueChangeFinished = {
+            video.seek((chosen * length).toLong())
+            chosen = -1f
+            onSlide(null)
+        },
+        // Thin, as on Linux.
+        thumb = {
+            Box(Modifier.size(14.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        },
+        track = { ProgressLine(it.value, height = 4.dp) },
+    )
+}
+
 /** Such as 4:07 or 1:04:07. */
-private fun clock(milliseconds: Long): String {
+fun clock(milliseconds: Long): String {
     val seconds = milliseconds / 1000
     val (hours, minutes) = seconds / 3600 to seconds / 60 % 60
     return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds % 60)

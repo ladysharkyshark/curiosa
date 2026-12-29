@@ -77,6 +77,14 @@ class OpenShorts(
         play()
     }
 
+    /** Gives the player of the visible one to another page, and stops. Call [start] when someone comes back. */
+    fun handOver(): HandedOver? {
+        val playing = _video.value?.handOver()
+        if (playing != null) _video.value = null
+        stop()
+        return playing
+    }
+
     /** Another page is above it, or the app isn't visible. */
     fun stop() {
         if (!isVisible) return

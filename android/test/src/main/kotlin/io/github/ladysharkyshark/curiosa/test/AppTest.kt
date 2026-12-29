@@ -128,7 +128,15 @@ class AppTest : UsesApp() {
         find(By.res("playing short"), 30)
         screenshot("next-short")
 
+        // It stays there while someone looks for a place, and its page goes on from that. They are 5 seconds long.
+        find(By.res("playing short")).click()
+        val line = find(By.desc("Position")).visibleBounds
+        device.click(line.left + line.width() * 9 / 10, line.centerY())
+        screenshot("place-in-a-short")
+        assertTrue("still in Shorts", device.hasObject(By.res("playing short")))
         press("Comments and more")
+        find(By.text("0:04"))
+        find(By.desc("Play"))
         // The tall video leaves little room for its page.
         scrollTo("Related")
         find(By.res("playing"), 30)

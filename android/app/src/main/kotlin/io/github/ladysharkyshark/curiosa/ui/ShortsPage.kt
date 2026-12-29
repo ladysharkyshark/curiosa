@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -206,7 +207,7 @@ private fun BoxScope.About(
 ) {
     val page by video.page.collectAsStateWithLifecycle()
     val playing by video.playing.collectAsStateWithLifecycle()
-    val position by video.position.collectAsStateWithLifecycle()
+    var sought by remember(video) { mutableStateOf<Long?>(null) }
     val isMuted by shorts.isMuted.collectAsStateWithLifecycle()
     var choosesNiches by rememberSaveable(video.id) { mutableStateOf(false) }
     if (choosesNiches) {
@@ -224,7 +225,7 @@ private fun BoxScope.About(
             Modifier.fillMaxWidth()
                 .background(shade)
                 .clickable(onClickLabel = labels.shortMore) {
-                    curiosa.player.openShort(video.site, video.id)
+                    curiosa.player.openShort(video.site, video.id, shorts.handOver())
                 }
                 .padding(EDGE, 12.dp),
             Arrangement.spacedBy(4.dp),
@@ -260,8 +261,21 @@ private fun BoxScope.About(
                 style = MaterialTheme.typography.titleSmall,
             )
         }
-        val part = if (playing.length > 0) position.toFloat() / playing.length else 0f
-        ProgressLine(part, height = 3.dp)
+        // Not at the sides, where a swipe goes back.
+        PositionSlider(
+            video,
+            playing.length,
+            Modifier.background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = EDGE).height(32.dp),
+        ) {
+            sought = it
+        }
+    }
+    sought?.let {
+        Text(
+            "${clock(it)} / ${clock(playing.length)}",
+            Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.6f)).padding(12.dp, 6.dp),
+            style = MaterialTheme.typography.headlineSmall,
+        )
     }
 }
 

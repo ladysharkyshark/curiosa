@@ -540,9 +540,10 @@ impl App {
     }
 
     /// The ordinary page of a short, with everything that the site says about it.
-    fn open_short(&mut self, card: &SiteVideo) -> Task<Message> {
+    /// Opens the ordinary page of a short, which goes on from `position`.
+    fn open_short(&mut self, card: &SiteVideo, position: Duration) -> Task<Message> {
         let (id, name) = (self.id(), self.core.site_name(&card.site));
-        let (mut watch, load) = Watch::page_of_short(id, name, card, &self.core);
+        let (mut watch, load) = Watch::page_of_short(id, name, card, position, &self.core);
         self.queue.clear();
         self.stop_playing();
         watch.play_file(self.sound);
@@ -577,7 +578,8 @@ impl App {
         let Some(page) = pages.next_back() else { return Task::none() };
         if open {
             let current = page.current().cloned();
-            return current.map_or_else(Task::none, |current| self.open_short(&current));
+            let position = page.position();
+            return current.map_or_else(Task::none, |current| self.open_short(&current, position));
         }
         let task = page.update(message, &core);
         Task::batch([task, self.go_on_with_shorts()])
@@ -851,7 +853,7 @@ impl App {
                 self.queue.clear();
                 return self.open_card(&card);
             }
-            Message::OpenShort(card) => return self.open_short(&card),
+            Message::OpenShort(card) => return self.open_short(&card, Duration::ZERO),
             Message::PlayAll { shuffled } => {
                 if let Some(Page::Playlists(page)) = self.pages.last_mut() {
                     let mut videos = page.videos(self.core.library());

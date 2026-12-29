@@ -82,6 +82,11 @@ impl Page {
         !self.shorts.feed().sites().any(|(_, state)| matches!(state, FeedState::Loading))
     }
 
+    /// Where the visible one is.
+    pub fn position(&self) -> Duration {
+        self.watch.as_ref().map_or(Duration::ZERO, |watch| watch.position())
+    }
+
     /// The one that is visible.
     pub fn current(&self) -> Option<&Arc<SiteVideo>> {
         self.shorts.current()

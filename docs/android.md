@@ -145,7 +145,8 @@ Outside the app, it goes on in Android's small window above other apps. The owne
   The owner chose that on 2026-12-28, first without Shorts, over tabs with search at the top.
 - Shorts plays the visible one again and again, and the next one is a swipe away. There is only one player, so
   the small one closes when someone opens Shorts, and Shorts stops while a video covers it. Without sound, it
-  leaves the music of other apps alone.
+  leaves the music of other apps alone. "Comments and more" gives its player to the page of the short
+  (`OpenVideo.handOver`), so nothing loads again there.
 - Home has the tabs Recommended, Popular and New, as on Linux. Back always leads to Home, and from there out of
   the app.
 - Below a video, tabs switch between related videos and comments. Comments are only loaded when someone opens
