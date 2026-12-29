@@ -193,7 +193,7 @@ impl Inner {
 
     fn refresh(&self) {
         let mut state = self.state();
-        state.creators = log_problem(self.core.library().subscriptions()).unwrap_or_default();
+        state.creators = log_problem(self.core.followed_creators()).unwrap_or_default();
         let count = state.rows.len();
         state.rows.clear();
         state.next = None;

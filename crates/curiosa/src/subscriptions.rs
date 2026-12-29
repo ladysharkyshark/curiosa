@@ -40,7 +40,7 @@ impl Subscriptions {
         let library = core.library();
         self.niches = watch::log_problem(library.followed_niches()).unwrap_or_default();
         self.has_niches = !core.sites_with_niches().is_empty();
-        self.creators = watch::log_problem(library.subscriptions()).unwrap_or_default();
+        self.creators = watch::log_problem(core.followed_creators()).unwrap_or_default();
         let count = self.count();
         self.new.clear();
         self.seen.clear();

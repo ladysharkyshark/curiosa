@@ -175,6 +175,16 @@ impl Library {
         })
     }
 
+    /// Forgets all videos that were found for the subscriptions of a site.
+    pub(crate) fn forget_new_videos(&self, site: &str) -> Result<()> {
+        self.write(|change, _| {
+            let sql = "DELETE FROM subscription_videos
+                       WHERE creator IN (SELECT key FROM creators WHERE site = ?1)";
+            change.execute(sql, [site])?;
+            Ok(())
+        })
+    }
+
     /// When we last tried to read a site's list of new videos, and whether that worked.
     pub(crate) fn feed_tried(&self, site: &str) -> Result<Option<(Timestamp, bool)>> {
         let sql = "SELECT tried, checked IS tried FROM feeds WHERE site = ?1 AND tried <= ?2";

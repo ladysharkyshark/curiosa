@@ -289,10 +289,10 @@ async fn most_are_of_what_someone_follows() {
 
 #[tokio::test]
 async fn what_someone_follows_takes_turns() {
-    let names = ["1", "2", "3", "4", "5", "6"];
+    let names = ["1", "2", "3", "4", "5", "6", "7", "8"];
     let (site, core) = with_niches(&names);
     let (_, next) = page(&core, None).await;
-    assert_eq!(site.asked.lock().unwrap().len(), 4, "not all at once");
+    assert_eq!(site.asked.lock().unwrap().len(), 5, "not all at once");
     page(&core, next).await;
     let mut asked: Vec<_> = site.asked.lock().unwrap().iter().filter_map(niche_of).collect();
     asked.sort();
@@ -301,6 +301,24 @@ async fn what_someone_follows_takes_turns() {
 
 fn niche_of(source: &ShortsSource) -> Option<String> {
     if let ShortsSource::Niche(id) = source { Some(id.clone()) } else { None }
+}
+
+#[tokio::test]
+async fn niches_get_turns_beside_thousands_of_creators() {
+    let (site, core) = with_niches(&["one", "two"]);
+    for number in 0..2_000 {
+        let id = format!("creator {number}");
+        let item = CreatorItem { name: id.clone(), id, avatar: None, ai: false };
+        core.library().subscribe(&SiteCreator { site: "niches".into(), item }).unwrap();
+    }
+    let mut cursor = None;
+    for _ in 0..3 {
+        cursor = page(&core, cursor).await.1;
+        let asked = std::mem::take(&mut *site.asked.lock().unwrap());
+        assert_eq!(asked.iter().filter_map(niche_of).count(), 2, "{asked:?}");
+        assert_eq!(asked.len(), 5);
+    }
+    assert!(cursor.unwrap().len() < 10_000, "not all of them are in the cursor");
 }
 
 #[tokio::test]
