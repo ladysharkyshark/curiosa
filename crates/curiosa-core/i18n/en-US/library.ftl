@@ -98,6 +98,7 @@ delete-file = Delete the file
 
 download-state-waiting = Waiting
 download-state-starting = Starting
+download-state-interrupted = No connection. It continues by itself
 download-state-finishing = Joining its parts into one file
 download-state-paused = Paused
 download-state-finished = Finished

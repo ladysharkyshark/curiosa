@@ -483,6 +483,7 @@ pub fn download(download: &Download) -> String {
     let size = download.size.map(bytes);
     match &download.state {
         DownloadState::Waiting => l10n().download_state_waiting(),
+        DownloadState::Running { interrupted: true, .. } => l10n().download_state_interrupted(),
         DownloadState::Running { received: 0, .. } => l10n().download_state_starting(),
         DownloadState::Running { received, remaining, .. } => {
             let received = bytes(*received);
@@ -663,6 +664,7 @@ mod tests {
             progress: Some(0.3),
             speed: 0,
             remaining: Some(125),
+            interrupted: false,
         };
         assert_eq!(super::download(&download), "640 MB of 1.9 GB in 1080p, 3 min left");
         assert_eq!(bytes(5_300), "5 KB");

@@ -6,6 +6,7 @@ use tempfile::TempDir;
 use transmux::DemuxEvent;
 
 use super::*;
+use crate::download::job::TRIES_FOR_SAME;
 use crate::testing::item;
 use crate::types::*;
 use crate::{Answer, Library, Response, Site};
@@ -45,6 +46,11 @@ struct Fake {
     most: usize,
     ranges: bool,
     requests: AtomicU32,
+    /// What the next calls for the video fail with.
+    down: Mutex<Vec<RequestError>>,
+    /// The playlists that the calls lead to, if not always the same. An empty one stands for no
+    /// streams at all.
+    kinds: Vec<&'static str>,
 }
 
 impl Fake {
@@ -72,6 +78,8 @@ impl Fake {
             most: usize::MAX,
             ranges: true,
             requests: AtomicU32::new(0),
+            down: Mutex::default(),
+            kinds: vec![],
         }
     }
 }
@@ -91,10 +99,19 @@ impl Site for Fake {
             if id == "gone" {
                 return Err(Error::NotFound.into());
             }
+            if let Some(error) = self.down.lock().unwrap().pop() {
+                return Err(Error::Request(error).into());
+            }
             let link = self.link.fetch_add(1, Relaxed) + 1;
             self.used.store(0, Relaxed);
             let mut streams = self.streams.clone();
+            if !self.kinds.is_empty() && self.kinds[(link - 1) % self.kinds.len()].is_empty() {
+                streams.clear();
+            }
             for stream in &mut streams {
+                if !self.kinds.is_empty() {
+                    stream.url = self.kinds[(link - 1) % self.kinds.len()].into();
+                }
                 stream.url = format!("https://cdn.fake.test/{link}/{}", stream.url);
             }
             let performer = |name: &str| CreatorItem {
@@ -451,4 +468,96 @@ async fn says_why_it_failed() {
     assert!(matches!(result, Err(LibraryError::Incognito)));
     test.core.remove_download(id, false).unwrap();
     assert_eq!(test.files(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn waits_for_the_connection() {
+    let offline = RequestError::Network(format!("{}: x", crate::http::OFFLINE));
+    // Many more than it tries when a server fails.
+    for error in [offline, RequestError::TimedOut, RequestError::Network("x".into())] {
+        let streams = vec![stream("file.mp4", Protocol::File, HEIGHT)];
+        let test = Test::new(Fake { most: 3000, ..Fake::new(streams) });
+        let id = test.add("1");
+        test.until(|test| test.site.requests.load(Relaxed) > 0).await;
+        *test.site.down.lock().unwrap() = vec![error; 40];
+        let words = "No connection. It continues by itself";
+        test.until(|test| crate::words::download(&test.get(id)) == words).await;
+        let done = test.until_done(id).await;
+        assert_eq!(contents(&done.file).0, 30);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn gives_up_if_the_site_stays_away() {
+    let test = Test::new(Fake::new(vec![stream("file.mp4", Protocol::File, HEIGHT)]));
+    *test.site.down.lock().unwrap() = vec![RequestError::TimedOut; 1000];
+    let id = test.add("1");
+    let start = Instant::now();
+    let mut changes = test.core.download_changes();
+    let wait = async {
+        while !matches!(test.get(id).state, DownloadState::Failed(_)) {
+            changes.next().await;
+        }
+    };
+    tokio::select! {
+        () = test.core.run_downloads() => {}
+        () = wait => {}
+    }
+    let hours = start.elapsed().as_secs_f32() / 3600.0;
+    assert!((1.0..1.1).contains(&hours), "{hours}");
+}
+
+/// PornHub has two kinds of servers, and names one of them by chance.
+#[tokio::test(start_paused = true)]
+async fn keeps_what_is_there_if_the_parts_differ() {
+    let fake = |kinds| Fake {
+        // The playlist and one part.
+        uses: 2,
+        kinds,
+        ..Fake::new(vec![stream("", Protocol::Hls, HEIGHT)])
+    };
+    let test = Test::new(fake(vec!["ts.m3u8", "av1.m3u8", "av1.m3u8"]));
+    let done = test.until_done(test.add("1")).await;
+    assert_eq!(contents(&done.file).0, 30);
+    // Three parts, and two of the other kind in between each time.
+    assert_eq!(test.site.link.load(Relaxed), 7);
+}
+
+#[tokio::test(start_paused = true)]
+async fn starts_again_if_the_same_parts_never_come_back() {
+    let test =
+        Test::new(Fake { uses: 2, ..Fake::new(vec![stream("ts.m3u8", Protocol::Hls, HEIGHT)]) });
+    let id = test.add("1");
+    test.until(|test| test.site.requests.load(Relaxed) > 2).await;
+    let streams = vec![stream("av1.m3u8", Protocol::Hls, HEIGHT)];
+    let site = Arc::new(Fake::new(streams));
+    let core = Core::with_sites(vec![site.clone()], test.core.library().clone());
+    let test = Test { core, site, folder: test.folder };
+    let done = test.until_done(id).await;
+    assert_eq!(contents(&done.file), (30, 0, 3.0));
+    assert_eq!(test.site.link.load(Relaxed), TRIES_FOR_SAME as usize + 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn keeps_a_file_if_the_site_leaves_it_out() {
+    let streams = vec![stream("file.mp4", Protocol::File, HEIGHT)];
+    let test = Test::new(Fake { most: 3000, ..Fake::new(streams.clone()) });
+    let id = test.add("1");
+    // During the first request, so the library doesn't know how much is there.
+    test.until(|test| matches!(test.get(id).state, DownloadState::Running { received: 1.., .. }))
+        .await;
+    let part = test.folder.path().join(".Video 1 [1].part");
+    let before = part.metadata().unwrap().len();
+    assert!(before >= 3000);
+
+    // Another run of the app.
+    let site = Arc::new(Fake { kinds: vec!["", "", "file.mp4"], most: 3000, ..Fake::new(streams) });
+    let core = Core::with_sites(vec![site.clone()], test.core.library().clone());
+    let test = Test { core, site, folder: test.folder };
+    test.until(|test| test.site.requests.load(Relaxed) > 0).await;
+    assert!(part.metadata().unwrap().len() >= before);
+    let done = test.until_done(id).await;
+    assert_eq!(contents(&done.file).0, 30);
+    let requests = test.site.requests.load(Relaxed) as usize;
+    assert!(requests <= (FILE.len() - before as usize).div_ceil(3000), "{requests}");
 }

@@ -477,7 +477,7 @@ impl Fetch for Browser {
 
 /// Whether the device has no way to reach other networks, such as in airplane mode. Doesn't notice if it
 /// only has a connection that leads nowhere.
-fn is_offline() -> bool {
+pub(crate) fn is_offline() -> bool {
     // This sends nothing. The system only looks for a route.
     let v4 = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
         .and_then(|socket| socket.connect((Ipv4Addr::new(1, 1, 1, 1), 443)));

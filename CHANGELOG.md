@@ -10,6 +10,10 @@ How to write here and when to release is in [docs/releasing.md](docs/releasing.m
 - xHamster: favorites that are shorts aren't missing anymore, and links to shorts open.
 - PornHub: looking for new videos of models takes half as many requests.
 - PornHub: the pages of ordinary users show their videos.
+- A download waits when there is no connection, says so, and continues by itself. Before, it gave up after some
+  minutes.
+- A download that was interrupted doesn't start from zero just because the site offers other parts of the video
+  the next time.
 
 ## 0.3.2
 

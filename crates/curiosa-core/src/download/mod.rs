@@ -42,10 +42,12 @@ struct Live {
     /// From 0 to 1.
     progress: Option<f32>,
     finishing: bool,
+    /// Whether it waits until the site can be reached again.
+    interrupted: bool,
     /// In bytes per second.
     speed: f64,
-    /// When the speed was measured, and what was there.
-    measured: (Instant, u64),
+    /// When the speed was measured, and what was there. Nothing before the first data, and after a break.
+    measured: Option<(Instant, u64)>,
     abort: AbortHandle,
 }
 
@@ -74,13 +76,15 @@ impl Downloads {
     fn progress(&self, id: DownloadId, received: u64, total: Option<u64>, progress: Option<f32>) {
         let mut live = self.live();
         let Some(live) = live.get_mut(&id) else { return };
-        // After a restart, what was there before says nothing about the speed.
-        if live.received == 0 || received < live.received {
-            live.measured = (Instant::now(), received);
-            self.changed.send_replace(());
-        }
+        live.interrupted = false;
+        // After a break, what was there before says nothing about the speed.
+        let measured = live.measured.filter(|_| received >= live.received);
         (live.received, live.total, live.progress) = (received, total, progress);
-        let (time, before) = live.measured;
+        let Some((time, before)) = measured else {
+            live.measured = Some((Instant::now(), received));
+            self.changed.send_replace(());
+            return;
+        };
         let elapsed = time.elapsed();
         if elapsed < TICK {
             return;
@@ -89,7 +93,16 @@ impl Downloads {
         // Smooth, because parts arrive in bursts.
         let weight = if live.speed == 0.0 { 1.0 } else { (elapsed.as_secs_f64() / 5.0).min(1.0) };
         live.speed += (speed - live.speed) * weight;
-        live.measured = (Instant::now(), received);
+        live.measured = Some((Instant::now(), received));
+        self.changed.send_replace(());
+    }
+
+    /// Notes that nothing comes for a while. `unreachable` is for people, and says that it is because of the
+    /// connection.
+    fn interrupted(&self, id: DownloadId, unreachable: bool) {
+        if let Some(live) = self.live().get_mut(&id) {
+            (live.interrupted, live.speed, live.measured) = (unreachable, 0.0, None);
+        }
         self.changed.send_replace(());
     }
 
@@ -159,6 +172,7 @@ impl Core {
                     received: live.received,
                     progress: live.progress,
                     speed: live.speed as u64,
+                    interrupted: live.interrupted,
                     remaining: remaining.map(|left| (left as f64 / live.speed).ceil() as u64),
                 }
             };
@@ -264,8 +278,9 @@ impl Live {
             total: None,
             progress: None,
             finishing: false,
+            interrupted: false,
             speed: 0.0,
-            measured: (Instant::now(), 0),
+            measured: None,
             abort,
         }
     }

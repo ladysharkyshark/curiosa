@@ -26,7 +26,7 @@ These tools keep to that, and print nothing private:
 | `--example login` | Everything that needs a login. The pause and the number of loads can be set. With `send`, it likes a video and follows someone, and takes that back |
 | `--example ai` | The daily look at the lists of AI videos, and what a search hides then |
 | `--example outline` | How a page is built, for writing plugins. Only tags, classes and keys |
-| `--example download` | One download from each site |
+| `--example download` | One download from each site, also a long one, and with an interruption |
 | `crates/curiosa/live-test.sh` | The whole app |
 
 They are in `crates/curiosa-core/examples`, except for the last. Each explains itself at the top of its file.

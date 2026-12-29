@@ -52,6 +52,8 @@ pub enum DownloadState {
         speed: u64,
         /// The seconds that are left, once that can be said.
         remaining: Option<u64>,
+        /// It can't reach the site, or there is no network. It carries on by itself.
+        interrupted: bool,
     },
     /// Everything is there, and becomes one file. This can take some seconds.
     Finishing,
