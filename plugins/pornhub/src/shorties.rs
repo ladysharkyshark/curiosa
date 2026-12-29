@@ -140,7 +140,7 @@ fn short(entry: &Value) -> Option<Short> {
         }),
         ..VideoItem::new(id, text(&entry["videoTitle"])?)
     };
-    let media = (!streams.is_empty()).then_some(Media { streams, subtitles: vec![] });
+    let media = (!streams.is_empty()).then_some(Media { streams, subtitles: vec![], intro: None });
     Some(Short {
         url: video::url(id),
         media,

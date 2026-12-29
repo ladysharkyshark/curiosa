@@ -264,6 +264,7 @@ impl Watch {
         };
         match &details.media {
             Ok(media) => {
+                self.playback.loaded(media);
                 for (index, stream) in media.streams.iter().enumerate() {
                     let Stream { protocol, quality, codec, .. } = stream;
                     log::info!(
@@ -564,6 +565,7 @@ impl Watch {
                 if state == State::Ended {
                     self.playback.ended();
                     if self.is_short {
+                        video.seek(self.playback.beginning());
                         video.play();
                     }
                 }
@@ -605,6 +607,10 @@ impl Watch {
                 self.moved = Instant::now();
                 match video.state() {
                     State::Playing | State::Buffering => video.pause(),
+                    State::Ended => {
+                        video.seek(self.playback.beginning());
+                        video.play();
+                    }
                     _ => video.play(),
                 }
             }

@@ -116,7 +116,7 @@ pub fn video(id: String, html: &str, now: Timestamp) -> Result<Video> {
         log::debug!("no streams on a page with {}", json_shape(data));
         Err(Error::SiteChanged("no streams".into()))
     } else {
-        Ok(Media { streams, subtitles: subtitles(html) })
+        Ok(Media { streams, subtitles: subtitles(html), intro: None })
     };
 
     let page = Html::parse_document(html);

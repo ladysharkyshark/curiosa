@@ -148,9 +148,7 @@ pub fn read(
 ) -> Result<(), JoinError> {
     for (index, input) in inputs.files.iter().enumerate() {
         let mut file = File::open(input)?;
-        let mut first = [0];
-        file.read_exact(&mut first)?;
-        file.rewind()?;
+        let length = file.metadata()?.len();
         let mut event = |mut one| {
             if inputs.stop.load(Relaxed) {
                 return Err(JoinError::Stopped);
@@ -158,13 +156,21 @@ pub fn read(
             renumber(&mut one, index as u32 * NEXT_FILE);
             event(one)
         };
-        if first[0] == SYNC {
-            read_ts(file, &mut event)?;
-        } else {
-            read_mp4(file, &mut event)?;
-        }
+        read_one(&mut file, length, &mut event)?;
     }
     Ok(())
+}
+
+/// Takes one file apart, from its start.
+pub fn read_one(
+    file: &mut (impl Read + Seek),
+    length: u64,
+    event: &mut dyn FnMut(DemuxEvent) -> Result<(), JoinError>,
+) -> Result<(), JoinError> {
+    let mut first = [0];
+    file.read_exact(&mut first)?;
+    file.rewind()?;
+    if first[0] == SYNC { read_ts(file, event) } else { read_mp4(file, length, event) }
 }
 
 fn renumber(event: &mut DemuxEvent, offset: u32) {
@@ -178,17 +184,17 @@ fn renumber(event: &mut DemuxEvent, offset: u32) {
 }
 
 fn read_mp4(
-    mut file: File,
+    file: &mut (impl Read + Seek),
+    length: u64,
     event: &mut dyn FnMut(DemuxEvent) -> Result<(), JoinError>,
 ) -> Result<(), JoinError> {
-    let config = Mp4DemuxConfig::new(Limits::for_profile(PROFILE))
-        .with_total_len(Some(file.metadata()?.len()));
+    let config = Mp4DemuxConfig::new(Limits::for_profile(PROFILE)).with_total_len(Some(length));
     let mut demux = Mp4Demux::seekable(config);
-    Ok(transmux::mp4_demux::drive_read_seek(&mut demux, &mut file, |_, one| event(one))??)
+    Ok(transmux::mp4_demux::drive_read_seek(&mut demux, file, |_, one| event(one))??)
 }
 
 fn read_ts(
-    mut file: File,
+    file: &mut impl Read,
     event: &mut dyn FnMut(DemuxEvent) -> Result<(), JoinError>,
 ) -> Result<(), JoinError> {
     let mut demux = StreamingTsDemux::new(TsDemuxLimits::for_profile(PROFILE));

@@ -38,6 +38,7 @@ mod feed;
 mod firefox;
 mod hosts;
 mod http;
+mod intro;
 mod l10n;
 mod library;
 mod masked;
@@ -69,6 +70,7 @@ pub use download::DownloadChanges;
 pub use feed::{Feed, FeedState, PageRequest, What};
 pub use firefox::USER_AGENT;
 pub use http::{Body, Browser, Cookie, Cookies, Engine, Fetch, Request, Response};
+pub use intro::Sound as IntroSound;
 pub use l10n::{L10n, L10nLanguage, NewOfSubscriptions, l10n};
 pub use library::{
     Cursor, Download, DownloadId, DownloadState, HidingList, Imported, Library, LibraryError,

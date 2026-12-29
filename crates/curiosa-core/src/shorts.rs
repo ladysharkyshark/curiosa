@@ -125,7 +125,17 @@ impl Core {
             stream::avoid(&mut media.streams, &self.0.slow_codecs);
         }
         self.0.sends.opened(&video.site, &mut found);
-        Box::pin(async { Ok(found) })
+        let (core, site) = (self.clone(), self.media_site(&video.site));
+        Box::pin(async move {
+            // Someone who only swipes past is gone before this needs the network.
+            if let Ok(Media { intro: Some(_), .. }) = &found.media {
+                tokio::time::sleep(SETTLE).await;
+            }
+            if let (Some(site), Ok(media)) = (site, &mut found.media) {
+                core.check_intro(&*site, &found.item.id, media).await;
+            }
+            Ok(found)
+        })
     }
 }
 

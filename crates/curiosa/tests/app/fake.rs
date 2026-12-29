@@ -487,7 +487,7 @@ impl Site for Fake {
             },
             media: match number {
                 1 => Err(Error::PremiumRequired),
-                _ => Ok(Media { streams, subtitles: vec![] }),
+                _ => Ok(Media { streams, subtitles: vec![], intro: None }),
             },
         };
         after(site, Ok(video))

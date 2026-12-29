@@ -113,7 +113,7 @@ pub fn video(id: String, server: &str, page: &Value) -> Result<Video> {
         niches: vec![],
         // Not worth losing the video for.
         related: rows(server, &page["related"]).unwrap_or_default(),
-        media: Ok(Media { streams: vec![stream], subtitles: vec![] }),
+        media: Ok(Media { streams: vec![stream], subtitles: vec![], intro: None }),
         item,
     })
 }

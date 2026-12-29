@@ -24,7 +24,7 @@ fn media(url: &str) -> Media {
         codec: None,
         headers: vec![],
     };
-    Media { streams: vec![stream], subtitles: vec![] }
+    Media { streams: vec![stream], subtitles: vec![], intro: None }
 }
 
 impl Site for Arc<Fake> {

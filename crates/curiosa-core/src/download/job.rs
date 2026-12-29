@@ -73,7 +73,7 @@ impl JobError {
 
     /// An address can say what someone watches, and have their IP address. So it must not get into
     /// the log or the library.
-    fn without_address(self) -> Self {
+    pub fn without_address(self) -> Self {
         match self {
             Self::Request(RequestError::NotAllowed(what))
             | Self::Call(CallError::Site(Error::Request(RequestError::NotAllowed(what)))) => {
@@ -560,21 +560,29 @@ fn sort(choices: &mut [Choice], max_height: Option<u32>) {
     });
 }
 
-async fn playlist(site: &dyn Site, url: &str, headers: &[Header]) -> Result<Playlist, JobError> {
+pub async fn playlist(
+    site: &dyn Site,
+    url: &str,
+    headers: &[Header],
+) -> Result<Playlist, JobError> {
     let (url, response) = site.open(url, headers).await?;
     let text = body(response, MAX_BODY).await?;
     let url = Url::parse(&url).map_err(|_| RequestError::NotAllowed(url))?;
     Ok(hls::parse(&url, &String::from_utf8_lossy(&text))?)
 }
 
-async fn parts(site: &dyn Site, url: &str, headers: &[Header]) -> Result<Parts, JobError> {
+pub async fn parts(site: &dyn Site, url: &str, headers: &[Header]) -> Result<Parts, JobError> {
     match playlist(site, url, headers).await? {
         Playlist::Parts(parts) => Ok(parts),
         Playlist::Main(_) => Err(HlsError::NoPlaylist.into()),
     }
 }
 
-async fn get_part(site: &dyn Site, part: &Part, headers: &[Header]) -> Result<Vec<u8>, JobError> {
+pub async fn get_part(
+    site: &dyn Site,
+    part: &Part,
+    headers: &[Header],
+) -> Result<Vec<u8>, JobError> {
     let mut headers = headers.to_vec();
     if let Some(range) = &part.range {
         let value = format!("bytes={}-{}", range.start, range.end.saturating_sub(1));

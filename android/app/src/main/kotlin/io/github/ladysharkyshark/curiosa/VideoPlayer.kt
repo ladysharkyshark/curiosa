@@ -214,6 +214,8 @@ class OpenVideo(
     val player: ExoPlayer = handedOver?.player ?: buildPlayer(context, requests)
     private val events = Events()
     private var isStarted = false
+    /** Where the video itself starts, behind an intro of the site. */
+    private var beginning = 0L
     /** Whether it still plays what it had when it was handed over. */
     private var isHandedOver = handedOver != null
 
@@ -267,6 +269,7 @@ class OpenVideo(
     }
 
     private suspend fun start(play: Play?) {
+        beginning = play?.beginning?.toLong() ?: 0
         val goesOn = isHandedOver
         isHandedOver = false
         if (!goesOn || play == null) return play(play)
@@ -347,7 +350,8 @@ class OpenVideo(
     fun pause() = player.pause()
 
     fun seek(position: Long) {
-        val place = position.coerceIn(0, player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE)
+        val end = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        val place = if (position <= 0) beginning else position.coerceAtMost(end)
         _position.value = place
         player.seekTo(place)
         scope.launch(thread) { watch.seek(place.toULong()) }
@@ -472,6 +476,7 @@ class OpenVideo(
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
             act { if (ended()) curiosa.changed() }
+            if (beginning > 0) player.seekTo(beginning)
         }
 
         override fun onRenderedFirstFrame() {

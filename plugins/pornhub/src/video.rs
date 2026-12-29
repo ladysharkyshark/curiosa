@@ -128,7 +128,7 @@ pub fn video(
         Subtitle { url, language: None, name: None }
     });
     let media = if !streams.is_empty() {
-        Ok(Media { streams, subtitles: subtitle.into_iter().collect() })
+        Ok(Media { streams, subtitles: subtitle.into_iter().collect(), intro: None })
     } else if settings["video_unavailable_country"] == "true" {
         Err(Error::Blocked(Block::Region))
     } else if settings["video_unavailable"] == "true" {

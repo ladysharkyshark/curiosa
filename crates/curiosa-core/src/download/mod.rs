@@ -1,10 +1,12 @@
 //! Downloads: the queue, and what each one does.
 
-mod hls;
-mod job;
-mod join;
+pub(crate) mod hls;
+pub(crate) mod job;
+pub(crate) mod join;
 mod kind;
 mod tags;
+
+pub(crate) use job::JobError;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

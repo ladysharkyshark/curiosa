@@ -28,7 +28,7 @@ impl Plugin for RedGifs {
         Info {
             id: "redgifs".into(),
             name: "RedGIFs".into(),
-            version: 3,
+            version: 4,
             site_hosts: vec![
                 "www.redgifs.com".into(),
                 "api.redgifs.com".into(),
