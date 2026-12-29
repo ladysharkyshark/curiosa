@@ -10,7 +10,7 @@ use wasmtime::{Config, Engine, ResourceLimiter, Store, UpdateDeadline};
 use crate::adaptive;
 use crate::hosts::Hosts;
 use crate::http::{self, Cookies, Fetch, Response};
-use crate::intro::Intros;
+use crate::intro::{Intros, MAX_WAIT, MAX_WAIT_AHEAD};
 use crate::plugin_log::{self, Call};
 use crate::plugin_settings::{self, SettingValues};
 use crate::stream;
@@ -427,7 +427,7 @@ impl Plugin {
             let mut intro = Media { intro: media.intro.take(), ..media.clone() };
             tokio::join!(
                 adaptive::add(&*self.code.fetch, &self.media, &mut media.streams),
-                self.check_intro(&video.item.id, &mut intro),
+                self.code.intros.check(self, &video.item.id, &mut intro, MAX_WAIT),
             );
             media.intro = intro.intro;
             stream::sort(&mut media.streams);
@@ -620,7 +620,7 @@ impl Plugin {
     /// Forgets the intro of a video if it isn't really there. Only needed for streams that came with a
     /// list, because [`video`](Self::video) does it too.
     pub async fn check_intro(&self, id: &str, media: &mut Media) {
-        self.code.intros.check(self, id, media).await;
+        self.code.intros.check(self, id, media, MAX_WAIT_AHEAD).await;
     }
 
     /// Downloads a thumbnail or avatar.

@@ -74,7 +74,7 @@ class Previews(private val app: CuriosaApp, private val curiosa: Curiosa) {
 
     private fun play(preview: Preview.Video, site: String): ExoPlayer {
         val requests = Requests()
-        requests.use(Play(null, preview.url, false, preview.headers, preview.login, 0u, emptyList()))
+        requests.use(Play(null, preview.url, false, preview.headers, preview.login, 0u, 0u, emptyList()))
         val player = buildPlayer(app, requests, withSound = false)
         player.repeatMode = Player.REPEAT_MODE_ALL
         player.addListener(

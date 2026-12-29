@@ -94,7 +94,7 @@ Android will call the same core, so it is shaped for that from the start:
   (`remember` and `recall`).
 - A plugin can say what intro its site puts in front of videos, with how it sounds. `intro.rs` decodes the start of
   the smallest HLS stream and compares, before `Core` returns the streams. `Playback` then starts behind it. If
-  that takes longer than 2 seconds or anything is unclear, nothing is skipped.
+  that takes longer than 2 seconds, or 5 for a short, or anything is unclear, nothing is skipped.
 - For a site with the features `niches` or `creator-shorts`, `shorts/mix.rs` puts together what someone follows there
   and what the site picks. It asks for at most two niches and two creators per page, in turns. `NicheList` in `niches.rs`
   is for finding niches, and `library/niches.rs` keeps the followed ones.

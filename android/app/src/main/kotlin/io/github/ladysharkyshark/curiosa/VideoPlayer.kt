@@ -270,6 +270,8 @@ class OpenVideo(
 
     private suspend fun start(play: Play?) {
         beginning = play?.beginning?.toLong() ?: 0
+        // By itself, the player only starts again with the intro.
+        if (shorts != null && beginning > 0) player.repeatMode = Player.REPEAT_MODE_OFF
         val goesOn = isHandedOver
         isHandedOver = false
         if (!goesOn || play == null) return play(play)
@@ -476,7 +478,6 @@ class OpenVideo(
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
             act { if (ended()) curiosa.changed() }
-            if (beginning > 0) player.seekTo(beginning)
         }
 
         override fun onRenderedFirstFrame() {
@@ -495,8 +496,14 @@ class OpenVideo(
                     else -> return
                 }
             logLine(Level.INFO, "$site: the player $words at ${player.currentPosition / 1000} s")
-            // Not here, because that closes the player.
-            if (state == Player.STATE_ENDED) scope.launch { curiosa.player.next() }
+            if (state != Player.STATE_ENDED) return
+            if (shorts != null) {
+                act { if (ended()) curiosa.changed() }
+                player.seekTo(beginning)
+            } else {
+                // Not here, because that closes the player.
+                scope.launch { curiosa.player.next() }
+            }
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {

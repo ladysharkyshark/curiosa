@@ -23,8 +23,10 @@ use crate::download::{JobError, join};
 use crate::download::{hls::Playlist, job};
 use crate::types::{Intro, Media, Protocol, Quality};
 
-/// The video waits for this, and also works without it.
-const MAX_WAIT: Duration = Duration::from_secs(2);
+/// Someone waits for the video during this.
+pub const MAX_WAIT: Duration = Duration::from_secs(2);
+/// For shorts, most of which are checked while someone watches the one before.
+pub const MAX_WAIT_AHEAD: Duration = Duration::from_secs(5);
 /// Parts are at least a second long, and one can be only the start of the file.
 const MAX_PARTS: usize = 6;
 /// Of a sound.
@@ -59,13 +61,14 @@ pub struct Intros(Mutex<HashMap<String, bool>>);
 
 impl Intros {
     /// Forgets the intro of a video if it isn't really there, or if that can't be found out.
-    pub async fn check(&self, site: &dyn Site, id: &str, media: &mut Media) {
+    /// It looks no longer than `wait`.
+    pub async fn check(&self, site: &dyn Site, id: &str, media: &mut Media, wait: Duration) {
         let Some(intro) = &media.intro else { return };
         let known = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let before = known().get(id).copied();
         let is_there = match before {
             Some(is_there) => Some(is_there),
-            None => is_there(site, media, intro).await,
+            None => is_there(site, media, intro, wait).await,
         };
         if let Some(is_there) = is_there {
             known().insert(id.to_owned(), is_there);
@@ -77,8 +80,8 @@ impl Intros {
 }
 
 /// Whether a video starts with this intro. `None` if that can't be found out.
-async fn is_there(site: &dyn Site, media: &Media, intro: &Intro) -> Option<bool> {
-    let check = tokio::time::timeout(MAX_WAIT, similarity(site, media, intro)).await;
+async fn is_there(site: &dyn Site, media: &Media, intro: &Intro, wait: Duration) -> Option<bool> {
+    let check = tokio::time::timeout(wait, similarity(site, media, intro)).await;
     let id = &site.info().id;
     match check {
         Ok(Ok(Some(similar))) => {
@@ -369,7 +372,7 @@ mod tests {
                 let sound = Sound::read(TS).unwrap().print(LENGTH);
                 let intro = (id != "none").then_some(Intro { length: 3000, sound });
                 let mut media = Media { streams, subtitles: vec![], intro };
-                self.intros.check(self, &id, &mut media).await;
+                self.intros.check(self, &id, &mut media, MAX_WAIT).await;
                 Ok(Video {
                     item: item(&id),
                     url: String::new(),
