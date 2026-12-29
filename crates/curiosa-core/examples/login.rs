@@ -1,13 +1,19 @@
 //! Tries what the plugins do with someone's login, on the real sites.
 //!
 //! ```sh
-//! cargo run -p curiosa-core --example login -- FOLDER_WITH_PLUGINS SITE [seconds] [loads] [home|send]
+//! cargo run -p curiosa-core --example login -- FOLDER_WITH_PLUGINS SITE [seconds] [loads] [home|round|send]
 //! ```
 //!
 //! It waits that many seconds between two loads, 5 unless told otherwise, and stops after so many of
 //! them, 40 unless told otherwise. It also stops for good when the site refuses one.
 //!
 //! With `home`, it only tries the lists of the first page, up to two pages each, and the watch history.
+//!
+//! Without that, it also opens one video, and asks for the start of its streams. The site can put that
+//! into the history of the account.
+//!
+//! With `round`, it copies who someone follows and looks once for the new videos of all of them, like the
+//! app. That can take hours. If there aren't enough loads, it stops as after a refusal.
 //!
 //! With `send`, it changes the account: it opens a video from the first page or a short, reports a view,
 //! likes it, follows its uploader and a niche, and takes the last three back. Only do that if the owner of the account says so.
@@ -19,7 +25,7 @@
 //! It copies the login of the first browser that has one for the site, and only reads without `send`. The copy is
 //! gone when it ends. It prints no names, titles, addresses or numbers, only what works.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Debug;
 use std::path::Path;
 use std::pin::Pin;
@@ -35,7 +41,11 @@ use curiosa_core::{
     Answer, Browser, Cookies, Core, Fetch, Library, LibraryError, PageRequest, Playback, Plugin,
     Request, Response, Runtime, Search, SiteCreator, SiteNiche, Source, What, installed_browsers,
 };
+use futures_util::StreamExt;
 use tokio::sync::Mutex;
+
+mod shared;
+use shared::start;
 
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
@@ -61,6 +71,8 @@ struct Slow {
     /// The answer with a token, for sites that turn a login into one.
     token: Mutex<Option<Saved>>,
     too_soon: AtomicBool,
+    /// Whether a request that comes too soon waits instead.
+    waits: AtomicBool,
     refused: AtomicBool,
 }
 
@@ -103,7 +115,11 @@ impl Slow {
                 if self.refused.load(Relaxed) {
                     return Err(RequestError::Network("stopped".into()));
                 }
-                if last.is_some_and(|last| last.elapsed() < self.pause) {
+                let left = last.map(|last| self.pause.saturating_sub(last.elapsed()));
+                let left = left.unwrap_or_default();
+                if self.waits.load(Relaxed) {
+                    tokio::time::sleep(left).await;
+                } else if !left.is_zero() {
                     self.too_soon.store(true, Relaxed);
                     return Err(RequestError::Network("too soon".into()));
                 }
@@ -115,7 +131,8 @@ impl Slow {
                 let Response { status, headers, body, .. } = self.browser.fetch(request).await?;
                 let what = if sends { "sent something" } else { "loaded a page" };
                 println!("  ({what}: {status})");
-                if status >= 400 {
+                // Creators and videos can be gone.
+                if status >= 400 && status != 404 {
                     self.refused.store(true, Relaxed);
                 }
                 let saved = Saved { status, headers, body: body.read(16 << 20).await? };
@@ -195,38 +212,74 @@ fn videos(page: &VideoPage) -> String {
     )
 }
 
+/// Loads the first pages of a list, and says whether they have the same videos.
+async fn pages_of(
+    core: &Core,
+    id: &str,
+    slow: &Slow,
+    name: &str,
+    what: &What,
+    pages: usize,
+) -> Result<()> {
+    let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
+    // Not every site has every list.
+    let Some(mut request) = request else { return Ok(()) };
+    let mut seen = HashSet::new();
+    for page in 1..=pages {
+        // An address can do something each time, such as switching the section of the account.
+        slow.saved.lock().await.clear();
+        let name = format!("{name}, page {page}");
+        let call = || {
+            // It would keep the answer without the pages that came too soon.
+            core.ask_again(what);
+            core.page(what, request.clone())
+        };
+        let found = slow.step(&name, call, videos).await?;
+        let known = part(&found.items, |item| seen.contains(&item.id));
+        println!("  on the pages before: {known}");
+        seen.extend(found.items.into_iter().map(|item| item.id));
+        request.cursor = found.next;
+        if request.cursor.is_none() {
+            break;
+        }
+    }
+    Ok(())
+}
+
 async fn home(core: &Core, id: &str, slow: &Slow) -> Result<()> {
     use HomeSection::{Newest, Popular, Recommended};
-    for section in [Recommended, Popular, Newest] {
-        let what = What::Home(section);
-        let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
-        let Some(mut request) = request else { continue };
-        let mut seen = HashSet::new();
-        // The popular ones have pages like the newest.
-        for page in 1..=if section == Popular { 1 } else { 2 } {
-            // An address can do something each time, such as switching the section of the account.
-            slow.saved.lock().await.clear();
-            let name = format!("{section:?}, page {page}");
-            let call = || {
-                // It would keep the answer without the pages that came too soon.
-                core.ask_again(&what);
-                core.page(&what, request.clone())
-            };
-            let found = slow.step(&name, call, videos).await?;
-            let known = part(&found.items, |item| seen.contains(&item.id));
-            println!("  on the page before: {known}");
-            seen.extend(found.items.into_iter().map(|item| item.id));
-            request.cursor = found.next;
-            if request.cursor.is_none() {
-                break;
-            }
-        }
+    // The popular ones have pages like the newest.
+    for (section, pages) in [(Recommended, 2), (Popular, 1), (Newest, 2)] {
+        let name = format!("{section:?}");
+        pages_of(core, id, slow, &name, &What::Home(section), pages).await?;
     }
     let site = core.site(id).ok_or("no such plugin")?;
     if site.info().features.contains(Features::WATCH_HISTORY) {
         slow.step("watch history", || core.watch_history(id, None), videos).await?;
     }
     Ok(())
+}
+
+/// Copies who someone follows, and looks for new videos once, like the app. That takes as long as in the
+/// app: a minute for each creator, if the site has a list of the new videos of everyone.
+async fn round(core: &Core, id: &str, slow: &Slow) -> Result<()> {
+    // The app waits by itself, and doesn't repeat what came too soon.
+    slow.waits.store(true, Relaxed);
+    let copied = core.copy_subscriptions(id).await?;
+    println!("copied: some: {}, missing: {:?}", copied.new > 0, copied.missing);
+    if let Some(error) = copied.stopped {
+        return Err(format!("copying stopped: {error:?}").into());
+    }
+    let mut checks = core.check_subscriptions(Duration::ZERO)?;
+    let mut failed = false;
+    while let Some(checked) = checks.next().await {
+        let found = checked.result.as_ref().map(|new| if *new > 0 { "some" } else { "nothing" });
+        println!("{}: {found:?}", checked.what.name());
+        failed |= checked.result.is_err();
+    }
+    let refused = core.library().break_until(id)?.is_some();
+    println!("the round is over, with a failure: {failed}, with a refusal: {refused}");
+    if refused { Err("refused".into()) } else { Ok(()) }
 }
 
 /// Whether a video is in the site's own history, if the plugin can read that.
@@ -416,6 +469,7 @@ async fn main() -> Result<()> {
         saved: Mutex::default(),
         token: Mutex::default(),
         too_soon: false.into(),
+        waits: false.into(),
         refused: false.into(),
     });
     let wasm = std::fs::read(Path::new(folder).join(format!("{id}.wasm")))?;
@@ -443,21 +497,20 @@ async fn main() -> Result<()> {
     if more.get(2).is_some_and(|what| what == "home") {
         return home(&core, id, &slow).await;
     }
+    if more.get(2).is_some_and(|what| what == "round") {
+        return round(&core, id, &slow).await;
+    }
     if more.get(2).is_some_and(|what| what == "send") {
         return send(&core, id, &slow, &plugin).await;
     }
     // First, because PornHub refused creators while other pages still worked.
     if has(Features::NEW_VIDEOS) {
         let new = slow.step("new_videos", || core.new_videos(id, None), videos).await?;
-        if let Some(item) = new.items.into_iter().find(|item| item.creator.is_some()) {
-            let creator = item.creator.map(|creator| creator.id).unwrap_or_default();
-            let call = || core.creator_videos(id, creator.clone(), None);
-            slow.step("a creator in it", call, videos).await?;
-            let call = || core.video(id, item.id.clone());
-            slow.step("a video in it", call, |video| {
-                format!("streams: {}", video.media.as_ref().is_ok_and(|m| !m.streams.is_empty()))
-            })
-            .await?;
+        if let Some(CreatorItem { id: creator, name, .. }) =
+            new.items.into_iter().find_map(|item| item.creator)
+        {
+            let what = What::Creator { site: id.into(), id: creator, name };
+            pages_of(&core, id, &slow, "a creator in it", &what, 2).await?;
         }
     }
 
@@ -493,7 +546,13 @@ async fn main() -> Result<()> {
                     return format!("empty, more: {more}");
                 }
                 let avatars = part(items, |item| item.avatar.is_some());
-                format!("creators, with pictures: {avatars}, more: {more}")
+                // The first part of an ID is the kind, such as a model or a channel.
+                let kinds: BTreeSet<_> =
+                    items.iter().filter_map(|item| item.id.split('/').next()).collect();
+                format!(
+                    "{kinds:?}, with pictures: {avatars}, more: {more}, missing: {:?}",
+                    page.missing
+                )
             });
             let found = found.await?;
             let new = found.items.iter().filter(|item| seen.insert(item.id.clone())).count();
@@ -506,36 +565,26 @@ async fn main() -> Result<()> {
             }
         }
     }
+    // The only video that this opens, because it can be in the account's history then.
     if let Some(video) = favourite {
-        slow.step(
-            "a favourite",
-            || core.video(id, video.clone()),
-            |video| match &video.media {
+        let call = || core.video(id, video.clone());
+        let video = slow
+            .step("a favourite", call, |video| match &video.media {
                 Ok(media) => format!("{} streams", media.streams.len()),
                 Err(error) => format!("no streams, {error:?}"),
-            },
-        )
-        .await?;
+            })
+            .await?;
+        for (index, stream) in video.media.iter().flat_map(|media| &media.streams).enumerate() {
+            println!("  stream {index}, {:?}: {:?}", stream.protocol, start(stream).await);
+        }
     }
     let search = Search { words: "massage".into(), ..Search::default() };
-    for what in [
-        What::Home(HomeSection::Recommended),
-        What::Home(HomeSection::Popular),
-        What::Home(HomeSection::Newest),
-        What::Search(search),
+    // The other lists of the first page don't need the login. `home` has them.
+    for (name, what, pages) in [
+        ("recommended", What::Home(HomeSection::Recommended), 2),
+        ("search", What::Search(search), 1),
     ] {
-        let request = core.feed(what.clone()).more().into_iter().find(|r| r.site == *id);
-        let name = match &what {
-            What::Home(section) => format!("{section:?}"),
-            _ => "search".into(),
-        };
-        // Not every site has every list.
-        let Some(request) = request else { continue };
-        let call = || {
-            core.ask_again(&what);
-            core.page(&what, request.clone())
-        };
-        slow.step(&name, call, videos).await?;
+        pages_of(&core, id, &slow, name, &what, pages).await?;
     }
     Ok(())
 }

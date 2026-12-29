@@ -6,7 +6,9 @@
 //!
 //! With `--shorts` instead of search terms, it only tries what the page with shorts needs.
 //!
-//! With it, there are also 5 seconds between the requests of a plugin, and it is over for a site that
+//! With `--video SITE ID`, it only opens this video, its comments and its streams.
+//!
+//! With one of them, there are also 5 seconds between the requests of a plugin, and it is over for a site that
 //! refuses one.
 //!
 //! It waits a few seconds before each step, because sites refuse someone who asks for much at once.
@@ -20,12 +22,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use curiosa_core::types::{
-    CommentPage, Features, HomeSection, Niche, NichePage, Protocol, Query, RequestError, ShortPage,
-    ShortsSource, Sort, Stream, VideoPage,
+    CommentPage, Features, HomeSection, Niche, NichePage, Query, RequestError, ShortPage,
+    ShortsSource, Sort, VideoPage,
 };
 use curiosa_core::{Browser, Core, Fetch, Library, Request, Response, Setup, Site};
-use futures_util::StreamExt;
 use tokio::sync::Mutex;
+
+mod shared;
+use shared::start;
 
 const PAUSE: Duration = Duration::from_secs(5);
 
@@ -82,43 +86,6 @@ async fn step<T, E: Debug>(
     }
 }
 
-/// Asks for the start of a stream the way a player would, not like a browser. Without the address,
-/// because that can contain the visitor's.
-async fn start(stream: &Stream) -> Result<String, String> {
-    if stream.url.starts_with("data:") {
-        return Ok("joined from the others".into());
-    }
-    let error = |error: wreq::Error| error.without_uri().to_string();
-    // PornHub's servers want any user agent, and xHamster's redirect to others.
-    let client = wreq::Client::builder()
-        .user_agent("GStreamer souphttpsrc")
-        .redirect(wreq::redirect::Policy::limited(5))
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(error)?;
-    let mut request = client.get(&stream.url).header("Range", "bytes=0-4095");
-    for header in &stream.headers {
-        request = request.header(&header.name, &header.value);
-    }
-    let response = request.send().await.map_err(error)?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(status.to_string());
-    }
-    // Some servers ignore the range and send everything, so this doesn't wait for the end.
-    let start = response
-        .bytes_stream()
-        .next()
-        .await
-        .unwrap_or_else(|| Ok(Default::default()))
-        .map_err(error)?;
-    let fine = match stream.protocol {
-        Protocol::Hls => start.starts_with(b"#EXTM3U"),
-        Protocol::File => start.get(4..8) == Some(b"ftyp"),
-    };
-    if fine { Ok(status.to_string()) } else { Err(format!("{status}, but not a video")) }
-}
-
 /// How many rows have each optional part.
 fn page(page: &VideoPage) -> String {
     let items = &page.items;
@@ -136,6 +103,31 @@ fn page(page: &VideoPage) -> String {
         count(|item| item.creator.is_some()),
         page.next.is_some(),
     )
+}
+
+/// One video, for pages that are built in an unusual way.
+async fn check_video(site: &dyn Site, id: &str) {
+    let describe = |video: &curiosa_core::types::Video| {
+        let item = &video.item;
+        format!(
+            "picture: {}, length: {}, views: {}, date: {}, creator: {}, {} tags, {} related, {:?}",
+            item.thumbnail.is_some(),
+            item.duration.is_some(),
+            item.views.is_some(),
+            item.uploaded.is_some(),
+            item.creator.is_some(),
+            video.tags.len(),
+            video.related.len(),
+            video.media.as_ref().map(|media| media.streams.len()),
+        )
+    };
+    let Some(video) = step("video", site.video(id.into()), describe).await else { return };
+    for stream in video.media.iter().flat_map(|media| &media.streams) {
+        let name = format!("  {:?} {:?}", stream.protocol, stream.quality);
+        step(&name, start(stream), String::clone).await;
+    }
+    let describe = |page: &CommentPage| format!("{}", page.items.len());
+    step("comments", site.comments(id.into(), None), describe).await;
 }
 
 /// Two pages of shorts, a stream, one of them as an ordinary video, and its creator.
@@ -327,7 +319,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = args.next().ok_or("which folder has the plugins?")?;
     let text = args.collect::<Vec<_>>().join(" ");
     let text = if text.is_empty() { "massage" } else { &text };
-    let slow = (text == "--shorts").then_some(Slow {
+    let video = text.strip_prefix("--video ").and_then(|video| video.split_once(' '));
+    let slow = (text == "--shorts" || video.is_some()).then_some(Slow {
         browser: Browser::new()?,
         last: Mutex::default(),
         refused: AtomicBool::new(false),
@@ -343,7 +336,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(slow) = &slow {
             slow.refused.store(false, Ordering::SeqCst);
         }
-        check(site, text).await;
+        match video {
+            Some((id, video)) if id == site.info().id => check_video(&*site, video).await,
+            Some(_) => {}
+            None => check(site, text).await,
+        }
     }
     Ok(())
 }
