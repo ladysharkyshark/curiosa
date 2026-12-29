@@ -172,6 +172,34 @@ class AppTest : UsesApp() {
         screenshot("history-of-shorts")
     }
 
+    /**
+     * Those from Beta have an intro, which the player leaves out each time. If it stops at the end for that, it has to
+     * load the start again.
+     */
+    @Test
+    fun aShortWithAnIntroRepeats() {
+        press("Shorts")
+        for (step in 1..6) {
+            find(By.res("playing short"), 30)
+            pauseShort()
+            // Only the ones from Alpha have niches.
+            if (!device.hasObject(By.text("Slippers"))) break
+            val (width, height) = device.displayWidth to device.displayHeight
+            device.swipe(width / 3, height * 2 / 3, width / 3, height / 4, 15)
+            device.waitForIdle()
+        }
+        find(By.res("playing short")).click()
+        Thread.sleep(10_000)
+        press("Home")
+        pressIcon("Settings")
+        scrollTo("What Curiosa did")
+        press("Log")
+        find(By.textContains("beta: the short starts again"))
+        screenshot("log-of-a-short")
+        val ends = device.hasObject(By.textContains("beta: the player is at the end"))
+        assertFalse("it stops at the end", ends)
+    }
+
     /** Follows niches from a short, and from the page to find them. */
     @Test
     fun niches() {

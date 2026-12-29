@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use curiosa_core::types::{
     Account, Block, ChoiceSetting, Comment, CommentPage, Creator, CreatorItem, CreatorPage, Error,
-    Features, FollowTarget, Header, HomeSection, Info, Link, Media, Niche, NichePage,
+    Features, FollowTarget, Header, HomeSection, Info, Intro, Link, Media, Niche, NichePage,
     NumberSetting, Protocol, Quality, Query, RequestError, Setting, SettingKind, SettingOption,
     Short, ShortPage, ShortsSource, Sort, Stream, Video, VideoItem, VideoPage,
 };
@@ -339,7 +339,12 @@ impl Site for MadeUp {
             },
             media: match number {
                 1 if !words.starts_with("short") => Err(Error::PremiumRequired),
-                _ => Ok(Media { streams, subtitles: vec![], intro: None }),
+                _ => {
+                    // It isn't really one, but the app leaves it out.
+                    let has_intro = words.starts_with("short") && site == "beta";
+                    let intro = has_intro.then(|| Intro { length: 1000, sound: vec![] });
+                    Ok(Media { streams, subtitles: vec![], intro })
+                }
             },
             item,
         }))

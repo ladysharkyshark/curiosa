@@ -176,6 +176,8 @@ class HandedOver internal constructor(
     internal val player: ExoPlayer,
     internal val requests: Requests,
     internal val playing: Playing,
+    /** What the player leaves out at the start. */
+    internal val leftOut: Long,
 )
 
 class SubtitleChoice(val name: String, val isOn: Boolean, val group: Tracks.Group)
@@ -204,7 +206,7 @@ class OpenVideo(
     val comments: StateFlow<CommentsView> = _comments
     private val _playing = MutableStateFlow(handedOver?.playing ?: Playing())
     val playing: StateFlow<Playing> = _playing
-    private val _position = MutableStateFlow(handedOver?.player?.currentPosition ?: 0)
+    private val _position = MutableStateFlow(handedOver?.run { player.currentPosition + leftOut } ?: 0)
     val position: StateFlow<Long> = _position
     /** Says for a moment that the video went on from where it was. */
     private val _carried = MutableStateFlow<String?>(null)
@@ -216,6 +218,11 @@ class OpenVideo(
     private var isStarted = false
     /** Where the video itself starts, behind an intro of the site. */
     private var beginning = 0L
+    /** What the player leaves out at the start. It counts from there, and everything else from the real start. */
+    private var leftOut = handedOver?.leftOut ?: 0
+    private val place: Long
+        get() = player.currentPosition + leftOut
+
     /** Whether it still plays what it had when it was handed over. */
     private var isHandedOver = handedOver != null
 
@@ -270,12 +277,10 @@ class OpenVideo(
 
     private suspend fun start(play: Play?) {
         beginning = play?.beginning?.toLong() ?: 0
-        // By itself, the player only starts again with the intro.
-        if (shorts != null && beginning > 0) player.repeatMode = Player.REPEAT_MODE_OFF
         val goesOn = isHandedOver
         isHandedOver = false
         if (!goesOn || play == null) return play(play)
-        val position = player.currentPosition
+        val position = place
         withContext(thread) { watch.seek(position.toULong()) }
         // The site can give out another address for the same video each time, which would only load it again. A
         // file is better than the site.
@@ -291,20 +296,24 @@ class OpenVideo(
         }
     }
 
+    private val length: Long?
+        get() = player.duration.takeIf { it != C.TIME_UNSET }?.plus(leftOut)
+
     private suspend fun tick() {
         // The core doesn't know yet what plays.
         if (isHandedOver) {
-            _position.value = player.currentPosition
+            _position.value = place
             return
         }
         if (player.playbackState != Player.STATE_READY && player.playbackState != Player.STATE_ENDED) return
-        val position = player.currentPosition
-        val length = player.duration.takeIf { it != C.TIME_UNSET }
+        // The player can only be asked here, and not on the thread of the core.
+        val position = place
+        val total = length
         val stopped = !player.playWhenReady || player.playbackState == Player.STATE_ENDED
         _position.value = position
         val (isNew, carried) =
             withContext(thread) {
-                watch.at(position.toULong(), length?.toULong(), stopped) to watch.carried()
+                watch.at(position.toULong(), total?.toULong(), stopped) to watch.carried()
             }
         _carried.value = carried
         if (isNew) curiosa.changed()
@@ -316,9 +325,14 @@ class OpenVideo(
             return
         }
         requests.use(play)
+        // Only then does the player load the next round of a short ahead, and starts it without a wait.
+        leftOut = if (shorts != null) play.beginning.toLong() else 0
         val item =
             MediaItem.Builder()
                 .setUri(play.url)
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(leftOut).build()
+                )
                 .setMimeType(MimeTypes.APPLICATION_M3U8.takeIf { play.playlist })
                 .setSubtitleConfigurations(
                     play.subtitles.map {
@@ -330,14 +344,14 @@ class OpenVideo(
                     }
                 )
                 .build()
-        player.setMediaItem(item, position)
+        player.setMediaItem(item, (position - leftOut).coerceAtLeast(0))
         player.prepare()
         player.play()
         _playing.update { it.copy(stream = play.stream?.toInt()) }
     }
 
     fun togglePlay() {
-        logLine(Level.INFO, "$site: play or pause at ${player.currentPosition / 1000} s")
+        logLine(Level.INFO, "$site: play or pause at ${place / 1000} s")
         when {
             _page.value.state is State.Problem -> reload()
             player.playbackState == Player.STATE_ENDED -> {
@@ -352,14 +366,13 @@ class OpenVideo(
     fun pause() = player.pause()
 
     fun seek(position: Long) {
-        val end = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
-        val place = if (position <= 0) beginning else position.coerceAtMost(end)
+        val place = if (position <= 0) beginning else position.coerceIn(leftOut, length ?: Long.MAX_VALUE)
         _position.value = place
-        player.seekTo(place)
+        player.seekTo(place - leftOut)
         scope.launch(thread) { watch.seek(place.toULong()) }
     }
 
-    fun skip(milliseconds: Long) = seek(player.currentPosition + milliseconds)
+    fun skip(milliseconds: Long) = seek(place + milliseconds)
 
     /** Without sound, it leaves the music of another app alone. */
     fun setMuted(muted: Boolean) {
@@ -450,7 +463,7 @@ class OpenVideo(
         scope.cancel()
         player.removeListener(events)
         closeWatch()
-        return HandedOver(player, requests, _playing.value)
+        return HandedOver(player, requests, _playing.value, leftOut)
     }
 
     private fun closeWatch(): Job {
@@ -469,7 +482,7 @@ class OpenVideo(
                     wanted = player.playWhenReady && player.playbackState != Player.STATE_IDLE,
                     isWaiting = player.playbackState == Player.STATE_BUFFERING,
                     hasEnded = player.playbackState == Player.STATE_ENDED,
-                    length = player.duration.takeIf { length -> length != C.TIME_UNSET } ?: it.length,
+                    length = length ?: it.length,
                     speed = player.playbackParameters.speed,
                 )
             }
@@ -477,6 +490,7 @@ class OpenVideo(
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+            logLine(Level.INFO, "$site: the short starts again")
             act { if (ended()) curiosa.changed() }
         }
 
@@ -495,15 +509,10 @@ class OpenVideo(
                     Player.STATE_ENDED -> "is at the end"
                     else -> return
                 }
-            logLine(Level.INFO, "$site: the player $words at ${player.currentPosition / 1000} s")
+            logLine(Level.INFO, "$site: the player $words at ${place / 1000} s")
             if (state != Player.STATE_ENDED) return
-            if (shorts != null) {
-                act { if (ended()) curiosa.changed() }
-                player.seekTo(beginning)
-            } else {
-                // Not here, because that closes the player.
-                scope.launch { curiosa.player.next() }
-            }
+            // Not here, because that closes the player. Shorts start again by themselves.
+            if (shorts == null) scope.launch { curiosa.player.next() }
         }
 
         override fun onVideoSizeChanged(size: VideoSize) {
