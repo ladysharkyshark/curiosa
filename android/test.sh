@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests the app in Android's emulator, without a window or sound. It needs /dev/kvm. The arguments go to
 # Gradle. The pictures of the app are in `android/app/build/screenshots` after that.
+# With --update as the first argument, also tests that an update from the last release keeps what someone has.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -12,6 +13,16 @@ fi
 if [[ ! -w /dev/kvm ]]; then
     echo "/dev/kvm is missing or not writable, and the emulator is unusably slow without it." >&2
     exit 1
+fi
+
+update=
+if [[ ${1:-} == --update ]]; then
+    shift
+    update=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
+    if [[ -z $update ]]; then
+        echo "There is no release to update from." >&2
+        exit 1
+    fi
 fi
 
 name=curiosa
@@ -53,6 +64,44 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell rm -f '/data/local/tmp/curiosa-*'
 result=0
 gradle :test:connectedSampleAndroidTest -Pabi=x86_64 "$@" || result=$?
+
+# Runs one half of UpdateTest. `am` succeeds also when a test fails, or when none ran.
+run_half() {
+    local said
+    said=$(adb shell am instrument -w -e update "$1" \
+        -e class "io.github.ladysharkyshark.curiosa.test.UpdateTest#$1" \
+        io.github.ladysharkyshark.curiosa.test/androidx.test.runner.AndroidJUnitRunner)
+    echo "$said"
+    [[ $said == *"OK (1 test)"* && $said != *Assumption* ]]
+}
+
+test_update() {
+    local old app=io.github.ladysharkyshark.curiosa.sample apk=app/build/outputs/apk/sample/app-sample.apk
+    local test_apk=test/build/outputs/apk/sample/test-sample.apk
+    old=$PWD/build/update-from
+    echo "Testing the update from $update."
+    rm -rf "$old"
+    mkdir -p "$old"
+    git fetch --quiet --depth 1 origin "refs/tags/$update" || return
+    git -C .. archive FETCH_HEAD | tar -x -C "$old" || return
+    # So that the dependencies aren't compiled again.
+    ln -s "$PWD/../target" "$old/target"
+    # Out of the way, because the old version is built in the same places of `target`.
+    cp "$apk" "$test_apk" build/ || return
+    gradle --project-dir "$old/android" :app:assembleSample -Pabi=x86_64 || return
+    adb uninstall "$app" >/dev/null || true
+    adb install "$old/android/$apk" || return
+    adb install -r build/test-sample.apk || return
+    run_half before || return
+    adb shell am force-stop "$app"
+    adb install -r build/app-sample.apk || return
+    run_half after || return
+    echo "The update from $update keeps everything."
+}
+if [[ -n $update ]] && ((!result)); then
+    test_update || result=$?
+fi
+
 rm -rf app/build/screenshots
 mkdir -p app/build/screenshots
 for picture in $(adb shell ls /data/local/tmp | tr -d '\r' | grep '^curiosa-.*png$'); do

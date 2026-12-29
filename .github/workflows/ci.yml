@@ -110,7 +110,7 @@ jobs:
           restore-keys: |
             emulator-
             android-
-      - run: ./android/test.sh
+      - run: ./android/test.sh --update
       # The pictures also when all went well, because a test can't tell whether it looks right.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

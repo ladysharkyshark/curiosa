@@ -34,7 +34,10 @@ The way to undo a bad release is another release.
 CI can't test these:
 
 - `master` has nothing half-finished that people would see.
-- Databases of the version before still open. Every change to the library has a test for that.
+- Databases of the version before still open. Every change to the library has a test for that. For Android, CI also
+  updates the last release in an emulator, and looks whether a subscription, a playlist, the
+  history, a download and a setting are still there (`UpdateTest.kt`). If you add something else that people keep,
+  add it there.
 - After changes to plugins or networking: search, open a video and play it on the sites that changed
   (`--example check` and `crates/curiosa/live-test.sh`). Read [sites.md](sites.md) first.
 - After changes to `curiosa-video`: 1080p and 4K H.264, and AV1, stay in `DmaBuf` on a computer with a GPU, and
