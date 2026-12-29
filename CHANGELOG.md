@@ -3,7 +3,7 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
-## Next
+## 0.3.0
 
 - PornHub's intro is skipped, in Shorts and in other videos. A video that starts without it is played from its
   beginning.
