@@ -22,7 +22,7 @@ These tools keep to that, and print nothing private:
 
 | Tool | For |
 |---|---|
-| `--example check` | Every function of the plugins. With `--shorts`, only what the page with shorts and the niches need. With `--video SITE ID`, only this video |
+| `--example check` | Every function of the plugins. With `--shorts`, only what the page with shorts and the niches need. With `--video SITE ID`, only this video, and with `--creator SITE ID`, only this creator |
 | `--example login` | Everything that needs a login. The pause and the number of loads can be set. With `send`, it likes a video and follows someone, and takes that back |
 | `--example ai` | The daily look at the lists of AI videos, and what a search hides then |
 | `--example outline` | How a page is built, for writing plugins. Only tags, classes and keys |
@@ -104,7 +104,15 @@ a browser. Requests without a login start without any, and look like Firefox.
   From Android, with the name of its HTTP library as `User-Agent`, all nine streams of a video got 410.
   With Firefox's name they play.
 - Who someone follows is in three lists: models, pornstars and channels.
-- Ordinary users have no single list of their videos, so the plugin says `Unsupported` for them.
+- Ordinary users have their uploads at `/users/NAME/videos/public`, the newest first, 48 on a page, in
+  `ul#moreData`. Checked on 2026-12-29, without a login, with three users who had videos and three who had none.
+  - `/users/NAME/videos` isn't that list. It has a few videos of each kind, among them favorites and
+    watched ones.
+  - No link leads to the next page. `#moreDataBtn` has the number of pages in its `onclick`, also on later
+    pages. `?page=2` works, and past the last page there is a 404.
+  - The cards name the channel of an uploader, not the user. Every date was "56 years ago", so there is none.
+  - Without videos there is a `p.empty` instead of the list.
+  - The number of videos on the profile can be much higher than what the list has: 2,518 and 720 for one of them.
 - `/subscriptions` has the videos of everyone that the account follows, the newest first, 35 on a page, and
   says how old each is. The plugin reads it as `new-videos`. So no request for each creator or video is
   needed. Ages are rough, such as "Yesterday".

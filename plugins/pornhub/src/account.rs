@@ -3,7 +3,7 @@
 use curiosa_plugin::*;
 use scraper::{ElementRef, Html};
 
-use crate::list::{all, creator_id, first, ids, shape, text, videos};
+use crate::list::{all, button_pages, creator_id, first, ids, shape, text, videos};
 use crate::{SITE, refused, send};
 
 /// The new videos of everyone that someone follows. Every account has this page, so it is also for
@@ -121,11 +121,8 @@ fn history_url(user: &str) -> String {
     format!("{SITE}/users/{user}/videos/recent")
 }
 
-/// How many pages there are, from `loadMoreData('…', '12', '1')`.
 fn history_pages(page: &Html) -> u32 {
-    let button = first(page.root_element(), "#moreDataBtn[onclick*='/videos/recent/ajax']");
-    let call = button.and_then(|button| button.attr("onclick")).unwrap_or_default();
-    call.split('\'').nth(3).and_then(|number| number.parse().ok()).unwrap_or(1)
+    button_pages(page, "/videos/recent/ajax")
 }
 
 fn next_history(user: &str, number: u32, last: u32) -> Option<String> {

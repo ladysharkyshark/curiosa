@@ -1,7 +1,7 @@
 use curiosa_plugin::*;
 use scraper::Html;
 
-use crate::list::{all, count, creator_id, first, has_ai_icon, ids, text};
+use crate::list::{self, all, count, creator_id, first, has_ai_icon, ids, text};
 use crate::{SITE, page};
 
 /// Where someone's videos are, newest first, and the list on that page.
@@ -12,8 +12,9 @@ pub fn videos_page(id: &str, page: u32) -> Result<(String, &'static str)> {
         Some(("model", _)) => ("videos", "#mostRecentVideosSection"),
         Some(("pornstar", _)) => ("videos/upload?o=mr", "#moreData"),
         Some(("channels", _)) => ("videos", "#showAllChanelVideos"),
-        // The site has no single list of an ordinary user's videos.
-        _ => return Err(Error::Unsupported),
+        // `/videos` only has a few of them, among favorites and what they watched.
+        Some(("users", _)) => ("videos/public", "ul#moreData"),
+        _ => return Err(Error::NotFound),
     };
     // The site's own links to the first page have no number, and one seems to cost a redirect.
     let end = match (page, path.contains('?')) {
@@ -22,6 +23,32 @@ pub fn videos_page(id: &str, page: u32) -> Result<(String, &'static str)> {
         (_, false) => format!("?page={page}"),
     };
     Ok((format!("{SITE}/{id}/{path}{end}"), list))
+}
+
+/// Reads what is at the address from [`videos_page`].
+pub fn videos(
+    id: String,
+    number: u32,
+    page: &str,
+    list: &str,
+    now: Timestamp,
+) -> Result<VideoPage> {
+    let page = Html::parse_document(page);
+    // An ordinary user without videos has a sentence instead of the list.
+    if id.starts_with("users/") {
+        let root = page.root_element();
+        if first(root, list).is_none() && first(root, "p.empty").is_some() {
+            return Ok(VideoPage { items: vec![], next: None });
+        }
+    }
+    let (mut items, more) = list::videos(&page, list, now)?;
+    let more = more || number < list::button_pages(&page, "/videos/public/ajax");
+    // The cards of a channel don't say whose they are, and so not that they are AI either.
+    let whose = marked_as_ai(&page, id);
+    for item in items.iter_mut().filter(|item| item.creator.is_none()) {
+        item.creator.clone_from(&whose);
+    }
+    Ok(VideoPage { items, next: more.then(|| (number + 1).to_string()) })
 }
 
 pub async fn creator(id: String) -> Result<Creator> {
@@ -54,6 +81,14 @@ fn read(id: String, url: String, page: &str) -> Result<Creator> {
         let stats = all(page, "#stats .info").into_iter().filter_map(text);
         stats.filter_map(|stat| count(stat.strip_suffix(name)?)).next()
     };
+    // Of ordinary users. The whole word counts, because some have "videos watched".
+    let shown = |word: &str| {
+        let entries = all(page, ".subViewsInfoContainer li").into_iter();
+        let part = |entry, class| first(entry, class).and_then(text);
+        entries
+            .filter(|entry| part(*entry, ".connections").as_deref() == Some(word))
+            .find_map(|entry| count(&part(entry, ".number")?))
+    };
     let about = first(page, ".aboutMeSection > div:not(.title), .cdescriptions p, .aboutMeText");
     Ok(Creator {
         item: CreatorItem {
@@ -67,8 +102,13 @@ fn read(id: String, url: String, page: &str) -> Result<Creator> {
         description: about
             .and_then(text)
             .and_then(|text| self::text(Html::parse_fragment(&text).root_element())),
-        videos: stat("VIDEOS").and_then(|videos| videos.try_into().ok()),
-        subscribers: boxed.and_then(count).or_else(|| stat("SUBSCRIBERS")),
+        videos: stat("VIDEOS")
+            .or_else(|| shown("videos"))
+            .and_then(|videos| videos.try_into().ok()),
+        subscribers: boxed
+            .and_then(count)
+            .or_else(|| stat("SUBSCRIBERS"))
+            .or_else(|| shown("subscribers")),
     })
 }
 
@@ -96,6 +136,19 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_user() {
+        let page = include_str!("../tests/user-videos.html");
+        let creator = read("users/a".into(), "u".into(), page).unwrap();
+        assert_eq!(creator.item.name, "Sample Name 5");
+        assert!(creator.item.avatar.unwrap().ends_with("200x200.jpg"));
+        assert_eq!(creator.description.as_deref(), Some("Sample about text."));
+        assert_eq!((creator.videos, creator.subscribers), (Some(140), Some(12_345)));
+
+        let watcher = page.replace(">videos<", ">videos watched<");
+        assert_eq!(read("users/a".into(), "u".into(), &watcher).unwrap().videos, None);
+    }
+
+    #[test]
     fn knows_creators_made_with_ai() {
         let page = include_str!("../tests/channel.html");
         let icon = r#"<h1><i class="ph-icon-ai tooltipTrig"></i>"#;
@@ -107,6 +160,28 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_videos_of_a_user() {
+        let page = include_str!("../tests/user-videos.html");
+        let read = |number| videos("users/a".into(), number, page, "ul#moreData", 0).unwrap();
+        let first = read(1);
+        let ids: Vec<_> = first.items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, ["6b1d0c4e2f9a7", "ph5e0a1b2c3d4f6"], "without the menu's");
+        let uploader = first.items[0].creator.as_ref().unwrap();
+        assert_eq!(uploader.id, "channels/sample-channel-3");
+        assert_eq!(first.next.as_deref(), Some("2"));
+        // The button is on the last page too.
+        assert_eq!(read(3).next, None);
+    }
+
+    #[test]
+    fn reads_a_user_without_videos() {
+        let read = |id: &str, page| videos(id.into(), 1, page, "ul#moreData", 0);
+        let empty = r#"<p class="empty">There are no videos...</p>"#;
+        assert_eq!(read("users/a", empty), Ok(VideoPage { items: vec![], next: None }));
+        assert!(matches!(read("users/a", "<p>"), Err(Error::SiteChanged(_))));
+    }
+
+    #[test]
     fn finds_their_videos() {
         let (url, _) = videos_page("model/a", 2).unwrap();
         assert_eq!(url, "https://www.pornhub.com/model/a/videos?page=2");
@@ -114,7 +189,10 @@ mod tests {
         assert_eq!(url, "https://www.pornhub.com/model/a/videos");
         let (url, _) = videos_page("channels/a", 2).unwrap();
         assert_eq!(url, "https://www.pornhub.com/channels/a/videos?page=2");
-        assert_eq!(videos_page("users/a", 1), Err(Error::Unsupported));
+        let (url, _) = videos_page("users/a", 1).unwrap();
+        assert_eq!(url, "https://www.pornhub.com/users/a/videos/public");
+        let (url, _) = videos_page("users/a", 2).unwrap();
+        assert_eq!(url, "https://www.pornhub.com/users/a/videos/public?page=2");
         assert_eq!(videos_page("model/a/../b", 1), Err(Error::NotFound));
     }
 }
