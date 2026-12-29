@@ -115,6 +115,8 @@ Nobody objected to these, but the owner didn't pick them either. They can change
   change and says so. Subscriptions from before the switch was on are not sent.
 - One short fills the height, plays by itself and starts again at its end. Shorts are without sound at first, and
   after that as someone left it, whatever the sound of other videos is.
+- PornHub's intro is skipped in Shorts and in ordinary videos, which the owner chose on 2026-12-29. A video without
+  it must never lose its beginning, so the site's word for it isn't enough.
 - Niches can be followed like creators, with or without a login. Of four shorts from a site with niches, three are
   from niches and creators that someone follows, and one is the site's own pick: "For You" with a login, and what
   is trending without one. Someone who follows nothing there gets only the site's pick.

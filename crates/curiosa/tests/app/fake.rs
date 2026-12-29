@@ -348,6 +348,7 @@ impl Site for Fake {
                         headers: vec![],
                     }],
                     subtitles: vec![],
+                    intro: None,
                 }),
                 niches: NICHES[..2].iter().map(|name| niche(name)).collect(),
                 item,

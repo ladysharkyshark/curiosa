@@ -44,8 +44,9 @@ const MAX_SHIFT: isize = 30;
 const QUIETEST: f32 = 60.0;
 /// How many steps of an [`Intro`] have to be there, which is 2 seconds.
 const MIN_STEPS: usize = 40;
-/// How similar the sound has to be. 1 is the same, and unrelated sounds are around 0.
-const SIMILAR: f32 = 0.7;
+/// How similar the sound has to be. 1 is the same, and unrelated sounds are around 0. Of 135 real videos
+/// with an intro, all had at least 0.98, and other sounds at most 0.53.
+const SIMILAR: f32 = 0.85;
 
 /// How loud each band is, in decibels.
 type Step = [f32; BANDS];
