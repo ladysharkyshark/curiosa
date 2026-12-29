@@ -61,3 +61,10 @@ either, according to its source.
 
 On a Radeon 780M with niri: hardware decoding and zero-copy for H.264 at 1080p and 4K, and AV1 at 1080p in
 SDR and HDR.
+
+This also works without a window on someone's desktop: sway with `WLR_BACKENDS=headless` and `WLR_RENDERER=gles2`
+uses the real GPU and takes its DMABufs, and niri can run as a window in it. `wf-recorder` records there without
+PipeWire. Compare the frames with a script, because rare wrong frames are easy to miss. On 2026-12-29 this
+found no dropped frames, and slightly wrong colors
+([#59](https://github.com/ladysharkyshark/curiosa/issues/59)). It says nothing about HDR, or about a real screen
+with its refresh rate.
