@@ -166,3 +166,16 @@ jobs:
           path: ${{ runner.temp }}/curiosa.flatpak
           if-no-files-found: error
           overwrite: true
+
+  try:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: flatpak
+          path: ${{ runner.temp }}/flatpak
+          run-id: 52445447810
+          github-token: ${{ github.token }}
+      - run: ls -l "$RUNNER_TEMP/flatpak/curiosa.flatpak"
