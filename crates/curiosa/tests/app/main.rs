@@ -5,20 +5,23 @@
 #[path = "../../../curiosa-core/tests/common/mod.rs"]
 mod build;
 mod fake;
+mod portal;
 #[allow(dead_code, reason = "this test needs only a part of it")]
 #[path = "../../../curiosa-core/tests/common/repo.rs"]
 mod repo;
 #[path = "../../../curiosa-video/tests/headless/weston.rs"]
 mod weston;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use build::build;
-use curiosa_core::types::HomeSection;
+use curiosa_core::types::{CreatorItem, HomeSection, Niche, VideoItem};
 use curiosa_core::{
-    Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, Plugins, SettingValue, Share,
+    Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, PlaylistId, Plugins,
+    SettingValue, Share, SiteCreator, SiteNiche, SiteVideo,
 };
 use weston::Weston;
 
@@ -47,9 +50,13 @@ fn main() {
         curiosa::run(core, "").unwrap();
         return;
     }
+    back_up();
+    if std::env::args().any(|argument| argument == "backup") {
+        return;
+    }
     let folder = tempfile::tempdir().unwrap();
     fake::make_video(folder.path());
-    let mut test = Test::start(folder.path());
+    let mut test = Test::start(folder.path(), None);
     test.browse(folder.path());
     test.watch();
     test.go_back();
@@ -71,6 +78,92 @@ fn main() {
     test.close();
     check_library(folder.path());
     println!("test app ... ok");
+}
+
+/// Import and export, in an app that nobody has used yet. The first file is from another device.
+fn back_up() {
+    let folder = tempfile::tempdir().unwrap();
+    let export = other_library().export().unwrap();
+    let from_elsewhere = folder.path().join("from elsewhere.json");
+    std::fs::write(&from_elsewhere, &export).unwrap();
+    let portal = portal::Portal::start(folder.path());
+    let mut test = Test::start(folder.path(), Some(&portal.address));
+    test.expect("new app", |p| has(p, is_blue));
+    let now = || Library::open(&folder.path().join("library.db")).unwrap().export().unwrap();
+    let nothing = now();
+    test.open(772, "settings of a new app");
+    test.click(330, 114);
+    std::thread::sleep(Duration::from_millis(500));
+
+    // Someone who closes the dialogs changes nothing.
+    portal.choose(None);
+    test.click(1219, 198);
+    test.wait_until("dialog to export", || portal.asked().len() == 1);
+    test.click(1218, 277);
+    test.wait_until("dialog to import", || portal.asked().len() == 2);
+    let [save, open] = &portal.asked()[..] else { unreachable!() };
+    assert!(save.starts_with("save curiosa-20") && save.ends_with(".json"), "{save}");
+    assert_eq!(open, "open");
+    assert_eq!(now(), nothing);
+
+    portal.choose(Some(from_elsewhere));
+    test.click(1218, 277);
+    test.wait_until("import", || now() == export);
+    std::thread::sleep(Duration::from_millis(500));
+    test.expect("imported", |_| true);
+
+    let backup = folder.path().join("backup.json");
+    portal.choose(Some(backup.clone()));
+    test.click(1219, 198);
+    test.wait_until("export", || std::fs::read_to_string(&backup).is_ok_and(|file| file == export));
+    // Only for this user, because it says what they watch.
+    let mode = std::fs::metadata(&backup).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    std::thread::sleep(Duration::from_millis(500));
+    test.expect("exported", |_| true);
+    test.close();
+}
+
+/// A library with something of everything that an export has.
+fn other_library() -> Library {
+    let creator =
+        CreatorItem { id: "ann".into(), name: "Ann Ünal".into(), avatar: None, ai: false };
+    let video = |id: &str| {
+        let item = VideoItem {
+            id: id.into(),
+            title: format!("A “quoted” title 🌷 of {id}"),
+            thumbnail: Some(format!("https://alpha.test/{id}.png")),
+            preview: None,
+            animation: None,
+            watched: None,
+            duration: Some(20),
+            height: Some(1080),
+            views: None,
+            rating: None,
+            uploaded: Some(1_700_000_000),
+            creator: Some(creator.clone()),
+            ai: false,
+        };
+        SiteVideo { site: "alpha".into(), item }
+    };
+    let (site, length) = ("alpha", Some(Duration::from_secs(20)));
+    let library = Library::in_memory().unwrap();
+    library.open_video(&video("started")).unwrap();
+    library.watched_to(site, "started", Duration::from_secs(9), length).unwrap();
+    library.open_video(&video("watched")).unwrap();
+    library.watched_to(site, "watched", Duration::from_secs(20), length).unwrap();
+    library.watched_short(&video("short"), length).unwrap();
+    library.subscribe(&SiteCreator { site: site.into(), item: creator.clone() }).unwrap();
+    let (id, name) = ("trains".into(), "Slow trains".into());
+    let (description, picture, members, videos) = (None, None, None, None);
+    let item = Niche { id, name, description, picture, members, videos };
+    library.follow_niche(&SiteNiche { site: site.into(), item }).unwrap();
+    let evening = library.create_playlist("Evening").unwrap();
+    library.add_to_playlist(evening, &video("second")).unwrap();
+    library.add_to_playlist(evening, &video("first")).unwrap();
+    library.add_to_playlist(PlaylistId::WATCH_LATER, &video("later")).unwrap();
+    library.mark_ai(&video("started"), true).unwrap();
+    library
 }
 
 fn runtime() -> tokio::runtime::Runtime {
@@ -117,7 +210,8 @@ struct Test {
 }
 
 impl Test {
-    fn start(folder: &Path) -> Self {
+    /// Starts the app. Its dialogs come from the bus with this address.
+    fn start(folder: &Path, bus: Option<&str>) -> Self {
         let config = format!(
             "output \"winit\" {{ scale {SCALE}; }}
              layout {{ gaps 0; focus-ring {{ off; }}; default-column-width {{ proportion 1.0; }}; }}
@@ -138,6 +232,7 @@ impl Test {
             // Downloads go below it.
             .env("HOME", folder)
             .env_remove("XDG_CONFIG_HOME")
+            .env("DBUS_SESSION_BUS_ADDRESS", bus.unwrap_or("unix:path=/nowhere"))
             // No sound, also where there are speakers.
             .env(
                 "GST_PLUGIN_FEATURE_RANK",
@@ -422,8 +517,11 @@ impl Test {
     }
 
     fn follow_niches(&mut self) {
-        // The invitation beside the short, which has the button to subscribe below it.
-        let invites = |p: &image::RgbImage| is_pink(p.get_pixel(1125, 402).0);
+        // The button in the invitation beside the short. The one to subscribe is only pink if the first video,
+        // which can be from either site, wasn't from Alpha.
+        let invites = |p: &image::RgbImage| {
+            (1030..1118).any(|x| (268..288).any(|y| is_pink(p.get_pixel(x, y).0)))
+        };
         self.expect("an invitation to follow niches", invites);
         self.click(859, 222);
         let results = |p: &image::RgbImage| {
@@ -447,7 +545,10 @@ impl Test {
         std::thread::sleep(Duration::from_millis(500));
         self.click(1085, 342);
         std::thread::sleep(Duration::from_millis(500));
-        self.expect("a niche of the short is followed", |p| !invites(p));
+        // "Following" is longer to the left than "Follow".
+        self.expect("a niche of the short is followed", |p| {
+            (1300..1328).any(|x| (412..438).any(|y| is_pink(p.get_pixel(x, y).0)))
+        });
     }
 
     /// The page in the menu that is at this height.

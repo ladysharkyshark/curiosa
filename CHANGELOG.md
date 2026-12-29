@@ -3,6 +3,13 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## Next
+
+- Linux: export, import and choosing a download folder open their dialogs if you start Curiosa with Nix. Before,
+  nothing could happen when you pressed the button.
+- An import keeps the check mark of a video that you watched to the end on the other device, and doesn't change what
+  you marked as AI on this one.
+
 ## 0.3.1
 
 - Android: the words and buttons over a short are smaller, and fade out after 3 seconds. A tap brings them back, and

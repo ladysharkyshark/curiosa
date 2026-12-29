@@ -1,13 +1,13 @@
 //! Export and import.
 
-use rusqlite::{Connection, OptionalExtension, Params, Row};
+use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::{
     Library, LibraryError, PlaylistId, Result, Subscription, find_video, put_video, read_video,
     video_columns,
 };
-use super::{ai, niches, playlists, subscriptions};
+use super::{niches, playlists, subscriptions};
 use crate::types::{CreatorItem, Niche, VideoItem};
 use crate::{SiteCreator, SiteNiche, SiteVideo};
 
@@ -220,7 +220,7 @@ impl Library {
     }
 
     /// Adds everything from [`export`](Self::export) to what is there. Playlists with the same name
-    /// become one, and the history keeps what was watched last.
+    /// become one, the history keeps what was watched last, and marks for AI that are already here stay.
     pub fn import(&self, export: &str) -> Result<Imported> {
         // First only this, because a newer version can look different.
         #[derive(Deserialize)]
@@ -240,14 +240,16 @@ impl Library {
                 let sql = "INSERT INTO history (video, at, position, state, watched, short)
                            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                            ON CONFLICT (video) DO UPDATE SET
-                               at = excluded.at, position = excluded.position, state = excluded.state,
-                               watched = watched OR excluded.watched,
-                               short = short AND excluded.short
+                               at = excluded.at, position = excluded.position, state = excluded.state
                            WHERE excluded.at > at";
                 let (position, state) = (position.max(0), state.clamp(0, 2));
                 let at = at.clamp(0, now);
                 let values = [video, at, position, state, i64::from(watched), i64::from(short)];
                 imported.history += change.prepare_cached(sql)?.execute(values)? as u32;
+                // Whichever device was later: watched once is watched, and an ordinary video stays one.
+                let sql = "UPDATE history SET watched = watched OR ?2, short = short AND ?3
+                           WHERE video = ?1";
+                change.prepare_cached(sql)?.execute(params![video, watched, short])?;
             }
             for ExportedSubscription { site, creator, since } in export.subscriptions {
                 let creator = SiteCreator { site, item: creator.into() };
@@ -275,7 +277,10 @@ impl Library {
                 }
             }
             for ExportedAiMark { site, of_creator, id, ai } in export.ai_marks {
-                ai::mark_by_hand(change, &site, of_creator, &id, ai)?;
+                // What someone said on this device stays.
+                let sql = "INSERT INTO ai_marks (site, of_creator, id, by_hand) VALUES (?1, ?2, ?3, ?4)
+                           ON CONFLICT DO UPDATE SET by_hand = excluded.by_hand WHERE by_hand IS NULL";
+                change.prepare_cached(sql)?.execute(params![site, of_creator, id, ai])?;
             }
             Ok(imported)
         })

@@ -521,6 +521,38 @@ fn import_merges() {
     assert_eq!(new.history("title", None).unwrap().rows[0].video.item.title, "New title");
 }
 
+/// A video is watched until someone deletes it from the history, on whichever device that was.
+#[test]
+fn import_keeps_what_was_watched_anywhere() {
+    let (old, time) = library();
+    old.open_video(&video("1")).unwrap();
+    old.watched_to("a", "1", seconds(100), Some(seconds(100))).unwrap();
+    let export = old.export().unwrap();
+
+    let (new, new_time) = library();
+    new_time.store(time.load(Relaxed) + HOUR, Relaxed);
+    new.open_video(&video("1")).unwrap();
+    new.watched_to("a", "1", seconds(30), Some(seconds(100))).unwrap();
+    new.import(&export).unwrap();
+    assert!(new.seen().unwrap().has(&video("1")));
+    assert_eq!(new.progress("a", "1").unwrap().unwrap().position, seconds(30));
+}
+
+/// The settings say that an import replaces nothing.
+#[test]
+fn import_keeps_marks_for_ai() {
+    let (old, _) = library();
+    old.mark_ai(&video("1"), true).unwrap();
+    old.mark_ai(&video("2"), true).unwrap();
+    let (new, _) = library();
+    new.mark_ai(&video("1"), false).unwrap();
+    let before = new.export().unwrap();
+    new.import(&old.export().unwrap()).unwrap();
+    let after = new.export().unwrap();
+    assert!(before.contains(r#""ai": false"#));
+    assert!(after.contains(r#""ai": false"#) && after.contains(r#""ai": true"#), "{after}");
+}
+
 #[test]
 fn refuses_other_files() {
     let (library, _) = library();

@@ -31,7 +31,7 @@
 | `cargo test -p curiosa-core` | The core, with made-up sites. `tests/contract.rs` checks every plugin on saved pages |
 | `cargo test -p curiosa-publish` | Makes plugin repos with `minisign` and test keys, also with the script that signs on GitHub |
 | `cargo test -p curiosa-video` | Plays videos in Weston and niri, without a screen |
-| `cargo test -p curiosa --test app` | Uses the app with mouse and keys in niri, with made-up sites. It checks colours in screenshots |
+| `cargo test -p curiosa --test app` | Uses the app with mouse and keys in niri, with made-up sites. It checks colours in screenshots. With `-- backup`, it only tries import and export |
 | `./test-asan.sh` | The video tests with AddressSanitizer |
 | `crates/curiosa/live-test.sh` | The app with the real sites, without a window or sound. See [sites.md](sites.md) |
 

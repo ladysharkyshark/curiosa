@@ -160,6 +160,7 @@
           pkgs.niri # Another one, which treats subsurfaces differently.
           pkgs.wlrctl # Moves and clicks the mouse in tests.
           pkgs.wtype # Types in tests.
+          pkgs.dbus # Its daemon brings the dialogs for files to the app in tests.
           pkgs.minisign # Signs plugins, also in tests.
           pkgs.gst_all_1.gstreamer.bin # gst-launch-1.0 and gst-inspect-1.0.
           pkgs.cmake # Builds BoringSSL, for `wreq`.
@@ -281,8 +282,10 @@
 
       # What the app needs while it runs.
       environment = {
-        # Iced loads these while it runs, so the linker does not record where they are.
+        # Iced loads these while it runs, so the linker does not record where they are. `rfd` does the same
+        # with D-Bus, and without it no dialog for files opens.
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+          pkgs.dbus
           pkgs.vulkan-loader
           pkgs.wayland
           pkgs.libxkbcommon

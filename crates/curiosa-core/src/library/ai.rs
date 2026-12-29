@@ -254,7 +254,7 @@ fn mark_found(change: &Connection, site: &str, of_creator: bool, id: &str) -> Re
     Ok(change.prepare_cached(sql)?.execute(params![site, of_creator, id])? > 0)
 }
 
-pub fn mark_by_hand(
+fn mark_by_hand(
     change: &Connection,
     site: &str,
     of_creator: bool,
