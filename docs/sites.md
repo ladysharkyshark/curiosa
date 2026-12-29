@@ -103,6 +103,10 @@ a browser. Requests without a login start without any, and look like Firefox.
   want a `User-Agent`, and otherwise answer 410. Which one answers is luck, so test HLS several times.
   From Android, with the name of its HTTP library as `User-Agent`, all nine streams of a video got 410.
   With Firefox's name they play.
+- The parts of the two kinds don't fit together, so an interrupted download has to wait for the same kind. On
+  2026-12-29 the page named the other one in 8 of 14 tries, and once 4 times in a row.
+- Addresses of files and HLS work for an hour. The same video of 30 minutes in 720p came with about 0.5 MB/s
+  as a file, and 5 MB/s as HLS.
 - Who someone follows is in three lists: models, pornstars and channels.
 - Ordinary users have their uploads at `/users/NAME/videos/public`, the newest first, 48 on a page, in
   `ul#moreData`. Checked on 2026-12-29, without a login, with three users who had videos and three who had none.
@@ -239,6 +243,7 @@ requests.
 - The addresses of videos are scrambled. The constants come from yt-dlp and change now and then. If all
   videos fail at once, look there first.
 - MP4 files redirect to servers under `ahcdn.com`.
+- Addresses of files and HLS work for 3 to 4 hours.
 - With a login, an address without a section, such as `/newest`, redirects to the section that was opened
   last. So the plugin asks for search, creators, popular (`/best/weekly`) and new (`/newest`) without a
   login.

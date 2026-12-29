@@ -34,8 +34,12 @@ const MAX_PAUSE: Duration = Duration::from_secs(60);
 const OFFLINE_PAUSE: Duration = Duration::from_secs(5);
 
 /// How many times in a row to ask the site again if it doesn't offer what is partly there. PornHub has two
-/// kinds of servers, whose parts differ, and which one it names is luck.
-pub const TRIES_FOR_SAME: u32 = 4;
+/// kinds of servers, whose parts differ, and which one it names is luck. It named the other one in 7 of 12 tries
+/// on 2026-12-29, and once 4 times in a row.
+pub const TRIES_FOR_SAME: u32 = 10;
+
+/// Between those tries, because each one loads the page of the video.
+const PAUSE_FOR_SAME: Duration = Duration::from_secs(10);
 
 /// How many parts are on their way at the same time. Browsers do it like this too.
 const PARTS_AT_ONCE: usize = 4;
@@ -84,7 +88,7 @@ impl JobError {
             Self::Request(error) | Self::Call(CallError::Site(Error::Request(error))) => {
                 !matches!(error, RequestError::NotAllowed(_) | RequestError::TooLarge)
             }
-            Self::Call(CallError::TimedOut) | Self::NoVideo | Self::OtherParts => true,
+            Self::Call(CallError::TimedOut) | Self::NoVideo => true,
             _ => false,
         }
     }
@@ -275,6 +279,12 @@ impl Running {
                 continue;
             }
             unreachable = None;
+            if matches!(error, JobError::OtherParts) {
+                log::info!("a download has to try again: {error}");
+                self.core.0.downloads.interrupted(self.job.id, false);
+                tokio::time::sleep(PAUSE_FOR_SAME).await;
+                continue;
+            }
             let elsewhere = matches!(error, JobError::Request(RequestError::NotAllowed(_)));
             if elsewhere && self.received() == 0 && skip + 1 < self.choices {
                 // Trying this one again would not help.

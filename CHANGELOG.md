@@ -3,6 +3,11 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## Next
+
+- PornHub: an interrupted download starts from zero even less often, because the app asks the site more patiently for
+  the parts that fit.
+
 ## 0.4.0
 
 - Android: Curiosa now runs on Android 14 and newer. Before, it needed Android 17.

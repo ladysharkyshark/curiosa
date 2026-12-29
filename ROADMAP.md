@@ -273,7 +273,7 @@ missing, or not tried:
 - Each try asks the site for the video again, so expired addresses don't matter. Unfinished files are
   hidden, next to where the finished one will be.
 - Without a network, a download waits as long as that takes. If only the site can't be reached, it gives up
-  after an hour, so that others get their turn. If the site doesn't offer what is partly there, it is asked four
+  after an hour, so that others get their turn. If the site doesn't offer what is partly there, it is asked ten
   more times before the download starts from zero.
 - `cargo run -p curiosa-core --example download -- PLUGINS FOLDER [HEIGHT]` downloads a video from every
   site. It prints no titles or addresses. It can also take a long one, stop in the middle and carry on.

@@ -516,11 +516,13 @@ async fn keeps_what_is_there_if_the_parts_differ() {
         kinds,
         ..Fake::new(vec![stream("", Protocol::Hls, HEIGHT)])
     };
-    let test = Test::new(fake(vec!["ts.m3u8", "av1.m3u8", "av1.m3u8"]));
+    let mut kinds = vec!["av1.m3u8"; TRIES_FOR_SAME as usize + 1];
+    kinds[0] = "ts.m3u8";
+    let test = Test::new(fake(kinds.clone()));
     let done = test.until_done(test.add("1")).await;
     assert_eq!(contents(&done.file).0, 30);
-    // Three parts, and two of the other kind in between each time.
-    assert_eq!(test.site.link.load(Relaxed), 7);
+    // Three parts, and as many of the other kind in between as it allows.
+    assert_eq!(test.site.link.load(Relaxed), 2 * kinds.len() + 1);
 }
 
 #[tokio::test(start_paused = true)]
