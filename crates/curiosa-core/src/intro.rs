@@ -5,7 +5,9 @@
 //! needs no video decoder, and is the same in every shape and quality. If anything is unclear, the video
 //! starts at its beginning.
 
+use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use realfft::RealFftPlanner;
@@ -51,8 +53,31 @@ const SIMILAR: f32 = 0.85;
 /// How loud each band is, in decibels.
 type Step = [f32; BANDS];
 
+/// Which videos of a site start with its intro, by ID.
+#[derive(Default)]
+pub struct Intros(Mutex<HashMap<String, bool>>);
+
+impl Intros {
+    /// Forgets the intro of a video if it isn't really there, or if that can't be found out.
+    pub async fn check(&self, site: &dyn Site, id: &str, media: &mut Media) {
+        let Some(intro) = &media.intro else { return };
+        let known = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = known().get(id).copied();
+        let is_there = match before {
+            Some(is_there) => Some(is_there),
+            None => is_there(site, media, intro).await,
+        };
+        if let Some(is_there) = is_there {
+            known().insert(id.to_owned(), is_there);
+        }
+        if is_there != Some(true) {
+            media.intro = None;
+        }
+    }
+}
+
 /// Whether a video starts with this intro. `None` if that can't be found out.
-pub async fn is_there(site: &dyn Site, media: &Media, intro: &Intro) -> Option<bool> {
+async fn is_there(site: &dyn Site, media: &Media, intro: &Intro) -> Option<bool> {
     let check = tokio::time::timeout(MAX_WAIT, similarity(site, media, intro)).await;
     let id = &site.info().id;
     match check {
@@ -238,10 +263,8 @@ fn quietest<'a>(steps: impl Iterator<Item = &'a Step>) -> f32 {
 
 /// The best similarity of any place near the start. `None` if there is too little sound.
 fn compare(print: &[u8], steps: &[Step]) -> Option<f32> {
-    let print: Vec<Step> = print
-        .chunks_exact(BANDS)
-        .map(|step| std::array::from_fn(|band| f32::from(step[band])))
-        .collect();
+    let (print, _) = print.as_chunks::<BANDS>();
+    let print: Vec<Step> = print.iter().map(|step| step.map(f32::from)).collect();
     let at = |shift: isize| {
         let pairs = print.iter().enumerate().filter_map(|(index, step)| {
             let index = (index * FINER).checked_add_signed(shift)?;
@@ -321,6 +344,7 @@ mod tests {
     struct Fake {
         info: Info,
         requests: AtomicU32,
+        intros: Intros,
     }
 
     impl Site for Fake {
@@ -344,6 +368,8 @@ mod tests {
                 ];
                 let sound = Sound::read(TS).unwrap().print(LENGTH);
                 let intro = (id != "none").then_some(Intro { length: 3000, sound });
+                let mut media = Media { streams, subtitles: vec![], intro };
+                self.intros.check(self, &id, &mut media).await;
                 Ok(Video {
                     item: item(&id),
                     url: String::new(),
@@ -354,7 +380,7 @@ mod tests {
                     liked: None,
                     view_ticket: None,
                     niches: vec![],
-                    media: Ok(Media { streams, subtitles: vec![], intro }),
+                    media: Ok(media),
                 })
             })
         }
@@ -401,7 +427,7 @@ mod tests {
             sorts: vec![],
             filters: vec![],
         };
-        let site = Arc::new(Fake { info, requests: AtomicU32::new(0) });
+        let site = Arc::new(Fake { info, requests: AtomicU32::new(0), intros: Intros::default() });
         let core = Core::with_sites(vec![site.clone()], Library::in_memory().unwrap());
         let has_intro = async |id: &str| {
             let video = core.video("fake", id.into()).await.unwrap();

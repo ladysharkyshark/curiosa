@@ -200,7 +200,9 @@ pub fn run(name: &str) {
             stuck::register();
             app(App::video)
         }
-        "exit_while_playing" | "awake" | "joined_hls" | "joined_hls_agent" => app(App::video),
+        "starts_later" | "exit_while_playing" | "awake" | "joined_hls" | "joined_hls_agent" => {
+            app(App::video)
+        }
         "compositor_dies" => app(App::video),
         "close_window" => close_window(),
         _ => panic!("there is no app {name}"),
@@ -240,6 +242,13 @@ fn load() -> Video {
             let own = name == "joined_hls_agent";
             if own { video.header("User-Agent", USER_AGENT) } else { video }.build()
         }
+        "starts_later" => {
+            let server = serve(folder.clone().into(), USER_AGENT);
+            Video::builder(&format!("{server}/counted.m3u8"))
+                .header("Referer", REFERER)
+                .header("User-Agent", USER_AGENT)
+                .build()
+        }
         "headers" => {
             let server = serve(folder.clone().into(), USER_AGENT);
             Video::builder(&format!("{server}/video.m3u8"))
@@ -273,6 +282,9 @@ fn load() -> Video {
     if name() == "early_speed" {
         video.set_speed(5.0);
     }
+    if name() == "starts_later" {
+        video.seek(Duration::from_secs(4));
+    }
     video.play();
     video
 }
@@ -303,6 +315,9 @@ fn serve(folder: PathBuf, agent: &'static str) -> String {
             let allowed = allowed && (name() != "login" || values("Authorization") == [LOGIN]);
             println!("{first}, allowed: {allowed}");
             let file = first.split(' ').nth(1).unwrap().trim_start_matches('/');
+            if (&*name(), file) == ("starts_later", "counted1.ts") {
+                std::thread::sleep(Duration::from_secs(2));
+            }
             let (status, body) = if let Some(file) = file.strip_prefix("moved/") {
                 (&*format!("301 Moved Permanently\r\nLocation: /{file}"), Vec::new())
             } else if allowed {

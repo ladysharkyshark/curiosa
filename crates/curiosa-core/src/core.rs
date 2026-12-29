@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::checks::Paces;
@@ -13,12 +13,10 @@ use crate::plugins::Loaded;
 use crate::repo::OWN_KEY;
 use crate::sends::Sends;
 use crate::shorts::ShortStreams;
-use crate::types::{
-    Codec, CommentPage, Creator, Features, Link, Media, RequestError, Video, VideoPage,
-};
+use crate::types::{Codec, CommentPage, Creator, Features, Link, RequestError, Video, VideoPage};
 use crate::{
     Answer, Browser, CallError, Cookies, Library, LibraryError, PluginError, Search, Setup, Site,
-    SiteCreator, SiteVideo, intro, stream,
+    SiteCreator, SiteVideo, stream,
 };
 
 /// A list doesn't wait longer than this only to be mixed better.
@@ -42,8 +40,6 @@ pub(crate) struct Inner {
     pub(crate) cookies: Mutex<HashMap<String, Cookies>>,
     pub(crate) slow_codecs: Vec<Codec>,
     pub(crate) short_streams: ShortStreams,
-    /// Which videos start with the intro of their site, by site and ID.
-    intros: Mutex<HashMap<(String, String), bool>>,
     /// While a site is asked for the new address of a picture.
     looking_up: tokio::sync::Mutex<()>,
 }
@@ -89,7 +85,6 @@ impl Core {
             cookies: Mutex::default(),
             slow_codecs,
             short_streams: ShortStreams::default(),
-            intros: Mutex::default(),
             looking_up: tokio::sync::Mutex::default(),
         }))
     }
@@ -248,7 +243,6 @@ impl Core {
             let mut video = site.video(id.clone()).await;
             if let Ok(Video { media: Ok(media), .. }) = &mut video {
                 stream::avoid(&mut media.streams, &core.0.slow_codecs);
-                core.check_intro(&*site, &id, media).await;
             }
             let result = library.looked_up(&site.info().id, &id, video.as_ref());
             log_problem(result);
@@ -258,24 +252,6 @@ impl Core {
             }
             video
         })
-    }
-
-    /// Forgets the intro that a site may have put in front of this video, unless it is really there.
-    pub(crate) async fn check_intro(&self, site: &dyn Site, id: &str, media: &mut Media) {
-        let Some(intro) = &media.intro else { return };
-        let key = (site.info().id.clone(), id.to_owned());
-        let intros = || self.0.intros.lock().unwrap_or_else(PoisonError::into_inner);
-        let known = intros().get(&key).copied();
-        let is_there = match known {
-            Some(known) => Some(known),
-            None => intro::is_there(site, media, intro).await,
-        };
-        if let Some(is_there) = is_there {
-            intros().insert(key, is_there);
-        }
-        if is_there != Some(true) {
-            media.intro = None;
-        }
     }
 
     /// Details of a creator.

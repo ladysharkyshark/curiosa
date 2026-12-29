@@ -282,6 +282,9 @@ struct Control {
     applied_speed: f64,
     /// Whether there is a picture, so that seeking works.
     loaded: bool,
+    /// Whether the first seek isn't done yet. Nothing is shown until then, because the picture would be
+    /// from the start of the video.
+    jumping: bool,
     /// Whether the video cannot be paused, because it is live. Then it cannot buffer either.
     live: bool,
     buffering: bool,
@@ -393,6 +396,7 @@ impl Video {
                 speed: 1.0,
                 applied_speed: 1.0,
                 loaded: false,
+                jumping: false,
                 live: false,
                 buffering: false,
                 ended: false,
@@ -459,6 +463,9 @@ impl Video {
         let mut control = self.player.control();
         control.playing = playing;
         if playing {
+            if control.failed {
+                self.player.prepare_jump(&mut control);
+            }
             control.failed = false;
             control.failed_window = None;
             if control.ended {
@@ -677,7 +684,7 @@ impl Control {
             State::Failed
         } else if self.ended {
             State::Ended
-        } else if !self.loaded {
+        } else if !self.loaded || self.jumping {
             State::Loading
         } else if !self.playing {
             State::Paused
@@ -772,7 +779,7 @@ impl Player {
         if control.closed || control.failed || control.screen.is_none() {
             return;
         }
-        let state = if control.playing && !control.buffering {
+        let state = if control.playing && !control.buffering && !control.jumping {
             gst::State::Playing
         } else {
             gst::State::Paused
@@ -780,6 +787,30 @@ impl Player {
         // An error also arrives on the bus, with an explanation.
         if let Ok(gst::StateChangeSuccess::NoPreroll) = self.pipeline.set_state(state) {
             control.live = true;
+            // It can't go anywhere else, and only plays.
+            if control.jumping {
+                self.jumped(control);
+            }
+        }
+    }
+
+    /// Call this before the pipeline starts. If the video doesn't start at its beginning, nothing is
+    /// shown until it is there.
+    fn prepare_jump(&self, control: &mut Control) {
+        control.jumping = control.next_seek.is_some();
+        self.show_paused(control, !control.jumping);
+    }
+
+    fn jumped(&self, control: &mut Control) {
+        control.jumping = false;
+        self.show_paused(control, true);
+        self.apply_state(control);
+    }
+
+    /// Whether the sink shows a picture before the video plays.
+    fn show_paused(&self, control: &Control, show: bool) {
+        if let Some(screen) = &control.screen {
+            screen.sink.set_property("show-preroll-frame", show);
         }
     }
 
@@ -875,7 +906,13 @@ impl Player {
                 MessageView::AsyncDone(_) => {
                     control.loaded = true;
                     control.seeking = None;
+                    if control.jumping && control.next_seek.is_some() {
+                        self.show_paused(&control, true);
+                    }
                     self.continue_seek(&mut control);
+                    if control.jumping && control.seeking.is_none() {
+                        self.jumped(&mut control);
+                    }
                     self.report_duration(&mut control);
                 }
                 MessageView::StreamCollection(message) => {
@@ -1027,6 +1064,7 @@ impl Player {
         stage.show();
         control.screen = Some(Screen { window, stage, sink, area, visible: true, awake: None });
         control.failed_window = None;
+        self.prepare_jump(control);
         self.apply_state(control);
         Ok(())
     }
@@ -1089,6 +1127,7 @@ impl Control {
     /// Forgets what was true for a running pipeline.
     fn stop(&mut self) {
         self.loaded = false;
+        self.jumping = false;
         self.live = false;
         self.buffering = false;
         self.ended = false;
