@@ -128,6 +128,8 @@ labels! {
     not_ai: l10n().not_ai(),
     off: l10n().off(),
     paste_token: l10n().paste_token(),
+    open_links: l10n().open_links(),
+    open_links_details: l10n().open_links_details(),
     pause: l10n().pause(),
     pause_all: l10n().pause_all(),
     pause_history: l10n().pause_history(),

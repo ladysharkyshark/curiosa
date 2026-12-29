@@ -50,11 +50,11 @@ import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
 import io.github.ladysharkyshark.curiosa.core.Filter
-import io.github.ladysharkyshark.curiosa.core.Found
 import io.github.ladysharkyshark.curiosa.kind
 import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.page
 import io.github.ladysharkyshark.curiosa.search
+import io.github.ladysharkyshark.curiosa.show
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -76,12 +76,8 @@ fun SearchPage(
         if ("://" in words) {
             // The address of a video or a creator.
             scope.launch {
-                when (val found = curiosa.core.find(words)) {
-                    is Found.Video -> curiosa.player.open(found.site, found.id)
-                    is Found.Creator -> onOpen(found.person.page())
-                    is Found.Niche -> onOpen(Page.Niche(found.site, found.id, found.id))
-                    null -> isUnknown = true
-                }
+                val found = curiosa.core.find(words)
+                if (found == null) isUnknown = true else curiosa.show(found, onOpen)
             }
         } else if (words.isNotEmpty()) onSearch(page.copy(words = words))
     }

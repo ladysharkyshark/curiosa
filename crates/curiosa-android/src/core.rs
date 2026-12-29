@@ -328,10 +328,10 @@ impl Core {
         picture.map_err(|error| Problem::of_site(&name, &Error::Request(error).into()))
     }
 
-    /// What is at an address that someone entered, if one of the sites knows it.
-    pub async fn find(&self, url: String) -> Option<Found> {
+    /// What is at an address that someone entered or shared, if one of the sites knows it.
+    pub async fn find(&self, text: String) -> Option<Found> {
         let core = self.core.clone();
-        let found = run(async move { core.find(url).await }).await;
+        let found = run(async move { core.find(text).await }).await;
         found.ok().flatten().map(|(site, link)| match link {
             Link::Video(id) => Found::Video { site, id },
             Link::Niche(id) => Found::Niche { site, id },
@@ -448,6 +448,8 @@ mod tests {
         let core = made_up::core();
         let found = core.find("https://alpha.test/video/a-1".into()).await;
         assert_eq!(found, Some(Found::Video { site: "alpha".into(), id: "a-1".into() }));
+        let shared = core.find("A title https://alpha.test/video/a-1".into()).await;
+        assert_eq!(shared, found);
         assert_eq!(core.find("https://elsewhere.test/".into()).await, None);
     }
 

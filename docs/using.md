@@ -20,6 +20,15 @@ Pasting the address of a video into the search opens it.
 Curiosa remembers what the sites answered for up to an hour, so that it doesn't ask them for the same
 again. So a list can be a little old. R, or the button next to the search, loads a new one.
 
+## Links from other apps
+
+On Android, Curiosa can open links to videos on PornHub, RedGIFs, xHamster and XVideos. Press "Open links to videos"
+in the settings, and allow the sites on Android's page. For each there are two entries: `*.pornhub.com` is for
+`www.pornhub.com` and the languages, and `pornhub.com` for links without either.
+
+Some browsers keep a link to themselves, above all if it leads to the site that is open already. Then share it, and
+choose Curiosa. That also works for creators and niches, and for the sites of other plugins.
+
 ## More sites
 
 Every site is a plugin. To add one that someone else made, open the settings, paste the address of their

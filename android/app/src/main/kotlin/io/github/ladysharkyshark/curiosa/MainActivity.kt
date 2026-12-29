@@ -58,7 +58,14 @@ class MainActivity : ComponentActivity() {
         setRecentsScreenshotEnabled(false)
         registerReceiver(toggle, IntentFilter(TOGGLE), RECEIVER_NOT_EXPORTED)
         lifecycleScope.launch { prepareSmallWindow() }
+        // Otherwise Android only made the activity again.
+        if (savedInstanceState == null) app.arrived.value = intent.arrival()
         setContent { CuriosaTheme { App(app.start, isSmallWindow, videoPlace) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.arrival()?.let { app.arrived.value = it }
     }
 
     override fun onDestroy() {

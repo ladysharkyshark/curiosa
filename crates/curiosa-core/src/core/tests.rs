@@ -693,3 +693,15 @@ async fn remembers_a_like_until_the_site_says_more() {
     let now = core.video("fake", "1".into()).await.unwrap();
     assert_eq!(core.is_liked("fake", &now), Some(false));
 }
+
+#[test]
+fn finds_addresses_in_a_text() {
+    let found = |text| addresses(text).collect::<Vec<_>>();
+    assert_eq!(found("https://a.test/watch?v=1&b"), ["https://a.test/watch?v=1&b"]);
+    assert_eq!(found("A title\n\nhttp://a.test/1."), ["https://a.test/1"]);
+    assert_eq!(
+        found("Look (https://a.test/1), https://b.test/2!"),
+        ["https://a.test/1", "https://b.test/2"]
+    );
+    assert!(found("nothing: here").is_empty());
+}

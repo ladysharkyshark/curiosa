@@ -124,6 +124,21 @@ Outside the app, it goes on in Android's small window above other apps. The owne
   unseen, and no service in the background is needed.
 - The app lock doesn't close the window, but asks before the app opens again.
 
+## Links from other apps
+
+- **Android only opens links by itself in an app that the site approved**, with a file on its domain. These sites won't
+  do that, so someone allows each host under "Open by default" in Android's settings. Ours have a line that
+  leads there. Without `autoVerify`, Android doesn't even ask the sites.
+- The filters are in the manifest, which can't change after the app is built. So they only cover sites that
+  we know, and not someone's own Lewdex or plugins from repos.
+- They only match videos, by host and path. What someone allows can't be split further, so links to creators
+  would come with the same switch, and the owner only asked for videos.
+- `Core::find` asks the plugins what is at an address, as the search field does. If none knows it, the browser
+  gets it. `Context.browse` names a browser for that, because Android could open Curiosa again.
+- The share menu takes any text with an address in it.
+- A link waits until the app is unlocked. The activity is `singleTask`, so that a link from another app doesn't
+  start a second one beside the player.
+
 ## Older versions of Android
 
 The app runs on Android 14 and newer. At first it needed 17, only to keep things simple. The owner changed that on

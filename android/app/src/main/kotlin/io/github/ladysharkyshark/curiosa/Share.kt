@@ -1,22 +1,30 @@
 package io.github.ladysharkyshark.curiosa
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 
-/** Opens Android's share sheet with an address. */
+/** Opens Android's share sheet with an address. Curiosa takes addresses too, but it is where this one comes from. */
 fun Context.share(address: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address)
-    startActivity(Intent.createChooser(send, null))
+    val own = arrayOf(ComponentName(this, MainActivity::class.java))
+    startActivity(Intent.createChooser(send, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, own))
 }
 
-/** Opens an address in someone's browser. */
+/** Opens an address in someone's browser, also if Android would open it in Curiosa. */
 fun Context.browse(address: String) {
+    val open = Intent(Intent.ACTION_VIEW, address.toUri())
+    // Only browsers open every address.
+    open.selector =
+        Intent(Intent.ACTION_VIEW, Uri.fromParts("http", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
     try {
-        startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
+        startActivity(open)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, labels.noBrowserApp, Toast.LENGTH_LONG).show()
     }
@@ -35,4 +43,15 @@ fun Context.shareFile(name: String, text: String) {
             .putExtra(Intent.EXTRA_STREAM, address)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     startActivity(Intent.createChooser(send, null))
+}
+
+/** Opens Android's page where someone allows which links Curiosa opens. */
+fun Context.chooseLinks() {
+    val own = Uri.fromParts("package", packageName, null)
+    try {
+        startActivity(Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, own))
+    } catch (_: ActivityNotFoundException) {
+        // It is one press away from here.
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, own))
+    }
 }

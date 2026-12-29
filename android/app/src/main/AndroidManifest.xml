@@ -43,16 +43,72 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- It isn't started again when it changes its size, so that a video goes on. -->
+        <!-- It isn't started again when it changes its size, so that a video goes on. There is only one, also when
+             another app opens a link, because there is only one player. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:supportsPictureInPicture="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Links to videos, one filter for each site. Android combines all hosts and paths of a filter. The
+                 sites would have to approve the app for more, so someone allows each host in Android's settings.
+                 `parse_url` of the plugins has the last word, and unknown addresses go to the browser. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="pornhub.com" />
+                <data android:host="*.pornhub.com" />
+                <data android:path="/view_video.php" />
+                <data android:pathPattern="/shorties/..*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="redgifs.com" />
+                <data android:host="*.redgifs.com" />
+                <data android:pathPattern="/watch/..*" />
+                <data android:pathPattern="/ifr/..*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="xhamster.com" />
+                <data android:host="*.xhamster.com" />
+                <data android:pathPattern="/videos/..*" />
+                <data android:pathPattern="/shorts/..*" />
+            </intent-filter>
+            <!-- `/video.code/title`, or `/video123/title` for old ones, but not `/videos-i-like`. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="xvideos.com" />
+                <data android:host="*.xvideos.com" />
+                <data android:pathAdvancedPattern="/video[.0-9].*" />
+            </intent-filter>
+
+            <!-- The share menu of other apps. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
     </application>

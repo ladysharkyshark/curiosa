@@ -1,6 +1,8 @@
 package io.github.ladysharkyshark.curiosa.test
 
+import android.content.Intent
 import android.graphics.Region
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityWindowInfo
@@ -12,6 +14,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+
+private const val VIEW = Intent.ACTION_VIEW
+private const val BROWSABLE = Intent.CATEGORY_BROWSABLE
 
 /** Uses the app with the made-up sites, like a person. */
 class AppTest : UsesApp() {
@@ -303,6 +308,86 @@ class AppTest : UsesApp() {
         find(By.text("The page of every video has a button to download it."))
     }
 
+    /** Another app opens or shares an address. */
+    private fun send(intent: Intent) {
+        intent.setClassName(APP, "io.github.ladysharkyshark.curiosa.MainActivity")
+        instrumentation.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun share(words: String) =
+        send(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words))
+
+    /** What someone does in Android's settings. */
+    private fun allowLinks() {
+        device.executeShellCommand("pm set-app-links-user-selection --user 0 --package $APP true all")
+    }
+
+    private fun openLink(address: String) =
+        device.executeShellCommand("am start -a $VIEW -c $BROWSABLE -d $address")
+
+    @Test
+    fun linksFromOtherApps() {
+        // The filters for the real sites, without opening anything.
+        allowLinks()
+        // Without the second category, Android ignores what someone allowed. When an app opens a link, it adds that.
+        val resolve = "cmd package resolve-activity --brief -a $VIEW -c $BROWSABLE -c ${Intent.CATEGORY_DEFAULT}"
+        val opens = { address: String -> APP in device.executeShellCommand("$resolve -d $address") }
+        for (address in
+            listOf(
+                "https://www.pornhub.com/view_video.php?viewkey=ph5f0c1a2b3d4e5",
+                "https://pornhub.com/view_video.php?viewkey=ph5f0c1a2b3d4e5",
+                "http://de.pornhub.com/view_video.php?viewkey=ph5f0c1a2b3d4e5",
+                "https://www.pornhub.com/shorties/ph5f0c1a2b3d4e5",
+                "https://www.redgifs.com/watch/samplevideoone",
+                "https://xhamster.com/videos/a-title-xhAb12",
+                "https://de.xhamster.com/shorts/a-title-xhAb12",
+                "https://www.xvideos.com/video.abc123/a_title",
+                "https://www.xvideos.com/video123/a_title",
+            )) assertTrue(address, opens(address))
+        for (address in
+            listOf(
+                "https://www.pornhub.com/",
+                "https://www.pornhub.com/model/someone",
+                "https://www.redgifs.com/users/someone",
+                "https://xhamster.com/categories",
+                "https://www.xvideos.com/videos-i-like",
+                "https://notpornhub.com/view_video.php?viewkey=ph5f0c1a2b3d4e5",
+            )) assertFalse(address, opens(address))
+
+        openLink("https://alpha.test/video/adaptive-5")
+        find(By.text("Related"))
+        find(By.res("playing"), 30)
+        screenshot("link")
+
+        // Also from Android's small window.
+        device.pressHome()
+        Thread.sleep(3_000)
+        share("A title https://alpha.test/video/slow-3.")
+        find(By.text("Related"))
+        find(By.text("Download"))
+        val windows = device.executeShellCommand("dumpsys activity activities")
+        assertFalse("the small window is still there", "mWindowingMode=pinned" in windows)
+
+        share("https://beta.test/creator/bea")
+        find(By.text("Subscribe"))
+        // Nothing opens, and the page is still there.
+        share("https://elsewhere.test/")
+        Thread.sleep(2_000)
+        assertTrue(device.hasObject(By.text("Subscribe")))
+        screenshot("unknown-link")
+
+        // The browser gets what no site knows.
+        send(Intent(Intent.ACTION_VIEW, Uri.parse("https://elsewhere.test/")))
+        assertTrue("it stays open", device.wait(Until.gone(By.pkg(APP)), 10_000))
+        screenshot("browser")
+
+        startApp()
+        pressIcon("Settings")
+        press("Open links to videos")
+        find(By.text("alpha.test"))
+        screenshot("allow-links")
+    }
+
     @Test
     fun automaticQuality() {
         search("https://alpha.test/video/adaptive-5")
@@ -441,6 +526,13 @@ class AppTest : UsesApp() {
             enterPin()
             find(By.text("Recommended"), 60)
             screenshot("unlocked")
+
+            // A link doesn't get past it.
+            device.executeShellCommand("am force-stop $APP")
+            allowLinks()
+            openLink("https://alpha.test/video/adaptive-5")
+            enterPin()
+            find(By.text("Related"), 60)
         } finally {
             device.executeShellCommand("locksettings clear --old 1234")
         }

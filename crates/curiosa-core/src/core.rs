@@ -354,15 +354,18 @@ impl Core {
         video.item.thumbnail
     }
 
-    /// The site that knows an address, and what is there.
-    pub fn find(&self, url: String) -> Answer<'static, Option<(String, Link)>> {
+    /// The site that knows an address, and what is there. There can be other words around it, because apps
+    /// often share more than the address.
+    pub fn find(&self, text: String) -> Answer<'static, Option<(String, Link)>> {
         let core = self.clone();
         Box::pin(async move {
-            for site in core.sites() {
-                match site.parse_url(&url).await {
-                    Ok(Some(link)) => return Ok(Some((site.info().id.clone(), link))),
-                    Ok(None) => {}
-                    Err(error) => log::warn!("{}: {error}", site.info().id),
+            for url in addresses(&text) {
+                for site in core.sites() {
+                    match site.parse_url(&url).await {
+                        Ok(Some(link)) => return Ok(Some((site.info().id.clone(), link))),
+                        Ok(None) => {}
+                        Err(error) => log::warn!("{}: {error}", site.info().id),
+                    }
                 }
             }
             Ok(None)
@@ -419,6 +422,20 @@ pub(crate) fn log_problem(result: Result<(), LibraryError>) {
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
+}
+
+/// The addresses in a text. Old links start with `http://`, but the sites only use HTTPS now.
+fn addresses(text: &str) -> impl Iterator<Item = String> {
+    text.split_whitespace().filter_map(|word| {
+        let start = word.find("https://").or_else(|| word.find("http://"))?;
+        // What belongs to the sentence around it.
+        let url = word[start..]
+            .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '>', '"', '\'']);
+        Some(
+            url.strip_prefix("http://")
+                .map_or_else(|| url.into(), |rest| format!("https://{rest}")),
+        )
+    })
 }
 
 #[cfg(test)]

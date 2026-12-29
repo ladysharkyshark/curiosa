@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ladysharkyshark.curiosa.Curiosa
 import io.github.ladysharkyshark.curiosa.Page
 import io.github.ladysharkyshark.curiosa.R
+import io.github.ladysharkyshark.curiosa.chooseLinks
 import io.github.ladysharkyshark.curiosa.core.PluginPlace
 import io.github.ladysharkyshark.curiosa.core.Settings
 import io.github.ladysharkyshark.curiosa.core.logText
@@ -58,6 +59,7 @@ private enum class Choice {
 @Composable
 fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit, onBack: () -> Unit) {
     var settings by remember { mutableStateOf(curiosa.core.settings()) }
+    val context = LocalContext.current
     var chooses by rememberSaveable { mutableStateOf<Choice?>(null) }
     val change = { new: Settings ->
         settings = new
@@ -78,6 +80,7 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
                 Told(now, PluginPlace.Offers)
             }
             Line(labels.addSite, labels.pluginsFrom) { onOpen(Page.Plugins) }
+            Line(labels.openLinks, labels.openLinksDetails) { context.chooseLinks() }
             Heading(labels.playback)
             Line(labels.settingQuality, qualityName(settings.maxHeight)) { chooses = Choice.Quality }
             SwitchLine(

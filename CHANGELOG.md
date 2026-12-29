@@ -3,10 +3,13 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
-## Next
+## 0.5.0
 
 - PornHub: an interrupted download starts from zero even less often, because the app asks the site more patiently for
   the parts that fit.
+- Android: links to videos on PornHub, RedGIFs, xHamster and XVideos can open in Curiosa. Android wants you to allow each
+  site first: "Open links to videos" in the settings leads there. All other links stay in your browser.
+- Android: Curiosa is in the share menu of other apps, and opens links to videos, creators and niches from there.
 
 ## 0.4.0
 

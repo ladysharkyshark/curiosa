@@ -38,6 +38,9 @@ class CuriosaApp : Application(), SingletonImageLoader.Factory {
     private val _start = MutableStateFlow<Start>(Start.Loading)
     val start: StateFlow<Start> = _start
 
+    /** The last link from another app, until it is open. */
+    val arrived = MutableStateFlow<Arrival?>(null)
+
     override fun onCreate() {
         super.onCreate()
         startLog(noBackupFilesDir.resolve("log").path)

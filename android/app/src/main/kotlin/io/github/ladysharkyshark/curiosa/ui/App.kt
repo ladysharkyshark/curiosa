@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +59,7 @@ import io.github.ladysharkyshark.curiosa.Start
 import io.github.ladysharkyshark.curiosa.core.Level
 import io.github.ladysharkyshark.curiosa.core.logLine
 import io.github.ladysharkyshark.curiosa.labels
+import io.github.ladysharkyshark.curiosa.openArrivals
 import io.github.ladysharkyshark.curiosa.pageSaver
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.delay
@@ -146,6 +149,8 @@ private fun Pages(
         pages.add(it)
         curiosa.player.setLarge(false)
     }
+    val context = LocalContext.current
+    LaunchedEffect(curiosa) { curiosa.openArrivals(context, open) }
     val back: () -> Unit = { if (pages.size > 1) pages.removeAt(pages.lastIndex) }
     val below = PaddingValues(bottom = if (video == null) 16.dp else SMALL_PLAYER + 16.dp)
 

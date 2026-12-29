@@ -146,6 +146,8 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - What sites answer is kept on disk, because the owner asked for fewer requests. How long is in the
   roadmap, under "The core's API". Comments are not kept while the history is paused.
 - The app lock only hides the app. It encrypts nothing.
+- Android: links to videos open in Curiosa if someone allows it, and all other links stay in the browser. The share
+  menu takes links to creators and niches too (2026-12-29).
 - Android: only version 17 and newer, like Obelus. Downloads stay in the app's own folder, and the app lock
   uses the phone's fingerprint or PIN. Its bar at the bottom has Home, Shorts, Search, Subscriptions and Library. More
   is in the [plan](android.md).
