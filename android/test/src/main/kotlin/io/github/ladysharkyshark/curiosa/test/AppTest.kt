@@ -426,15 +426,24 @@ class AppTest : UsesApp() {
         }
     }
 
-    /** For a page that was loaded again. Android sometimes goes on with what it knew of the one before. */
-    private fun findOnNewPage(words: String) {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val end = SystemClock.uptimeMillis() + 30_000
-        while (!device.hasObject(By.text(words))) {
-            assertTrue("there is no $words", SystemClock.uptimeMillis() < end)
-            Thread.sleep(500)
-            automation.clearCache()
+    /**
+     * Looks at the login page after a login, and lets it show a check for humans. In the emulator, the web view
+     * sometimes shows a page, but doesn't tell tests what is on it. Then opening it again helps.
+     */
+    private fun newVisit() {
+        repeat(6) {
+            press("Log in")
+            // The web view has forgotten the login.
+            val isNew = device.wait(Until.hasObject(By.text("Nobody is logged in.")), 15_000)
+            if (isNew && device.wait(Until.hasObject(By.text("Seen as a computer.")), 5_000)) {
+                press("Show a check")
+                // The check sees what this is, so the web view says it too.
+                if (device.wait(Until.hasObject(By.text("Seen as a phone.")), 10_000)) return
+            }
+            device.pressBack()
+            find(By.text("Log in"))
         }
+        throw AssertionError("the login page never showed that it is on a phone")
     }
 
     @Test
@@ -458,13 +467,7 @@ class AppTest : UsesApp() {
         find(By.text("Logged in as ann"))
         screenshot("site")
         press("Log out")
-        press("Log in")
-        // The web view has forgotten it.
-        find(By.text("Nobody is logged in."), 60)
-        // A check for humans sees what this is, so the web view says it too.
-        findOnNewPage("Seen as a computer.")
-        press("Show a check")
-        findOnNewPage("Seen as a phone.")
+        newVisit()
         device.pressBack()
 
         find(By.text("Log in"))
