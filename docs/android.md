@@ -179,6 +179,11 @@ Outside the app, it goes on in Android's small window above other apps. The owne
   Chromium. Not Chrome on Android but on Linux, because the plugins read the pages for computers. Chrome on
   Android looks the same when someone asks for those pages. The core and the WebView get the version, the name
   and the brands from the same place, `chromium.rs`, and [sites.md](sites.md) says how it was compared.
+  - If a page in the WebView loads something from `challenges.cloudflare.com`, the WebView forgets the
+    visit and opens the page again as what it really is. Changing in the middle of a visit makes checks fail too. [Cloudflare's rules](https://developers.cloudflare.com/turnstile/get-started/mobile-implementation)
+    ask for an unmodified browser, third-party cookies, and frames with `about:blank` and `about:srcdoc`. RedGIFs' login
+    failed with "Verification failed" before that. If it fails again, the log has the number of the
+    [problem](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/).
 - **A server at home**, such as someone's own Lewdex, needs Android's permission for the local network since
   Android 17. The app asks when someone enters such an address, and not before. Without it, connections only time
   out.

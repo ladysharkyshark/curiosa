@@ -9,8 +9,18 @@
 <input aria-label="Name" style="font-size: 28px">
 <p id="who">Nobody is logged in.</p>
 <button style="font-size: 40px" onclick="logIn()">Log in as ann</button>
+<p id="kind"></p>
+<button style="font-size: 40px" onclick="check()">Show a check</button>
 </div>
 <script>
+  const computer = navigator.userAgent.includes("X11");
+  document.getElementById("kind").textContent = "Seen as a " + (computer ? "computer." : "phone.");
+  function check() {
+    // The page loads again before this gets anywhere.
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/made-up.js";
+    document.body.append(script);
+  }
   function logIn() {
     document.cookie = "made-up-login=yes; path=/; secure; max-age=86400";
     document.getElementById("who").textContent = "Hello, ann.";

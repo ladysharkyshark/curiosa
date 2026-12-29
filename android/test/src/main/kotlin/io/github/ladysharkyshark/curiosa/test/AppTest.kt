@@ -426,6 +426,17 @@ class AppTest : UsesApp() {
         }
     }
 
+    /** For a page that was loaded again. Android sometimes goes on with what it knew of the one before. */
+    private fun findOnNewPage(words: String) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val end = SystemClock.uptimeMillis() + 30_000
+        while (!device.hasObject(By.text(words))) {
+            assertTrue("there is no $words", SystemClock.uptimeMillis() < end)
+            Thread.sleep(500)
+            automation.clearCache()
+        }
+    }
+
     @Test
     fun logins() {
         // This list is open while the settings change.
@@ -450,6 +461,10 @@ class AppTest : UsesApp() {
         press("Log in")
         // The web view has forgotten it.
         find(By.text("Nobody is logged in."), 60)
+        // A check for humans sees what this is, so the web view says it too.
+        findOnNewPage("Seen as a computer.")
+        press("Show a check")
+        findOnNewPage("Seen as a phone.")
         device.pressBack()
 
         find(By.text("Log in"))

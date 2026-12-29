@@ -5,6 +5,8 @@ How to write here and when to release is in [docs/releasing.md](docs/releasing.m
 
 ## Next
 
+- Android: the browser for logging in no longer pretends to be on a computer when a site checks whether you are
+  human. RedGIFs' login should work with that.
 - The Flatpak says which version it is, such as in `flatpak list`.
 
 ## 0.2.0
