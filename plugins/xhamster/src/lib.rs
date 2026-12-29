@@ -25,7 +25,7 @@ impl Plugin for XHamster {
         Info {
             id: "xhamster".into(),
             name: "xHamster".into(),
-            version: 6,
+            version: 7,
             site_hosts: vec!["xhamster.com".into()],
             // MP4 files redirect to the last one.
             media_hosts: ["*.xhcdn.com", "*.xhmediacdn.com", "*.ahcdn.com"].map(Into::into).into(),
@@ -71,7 +71,8 @@ impl Plugin for XHamster {
         if let Some(id) = list::creator_id(&format!("{SITE}/{path}")) {
             return Some(Link::Creator(id));
         }
-        let id = path.strip_prefix("videos/")?.split(['?', '#']).next()?;
+        let id = path.strip_prefix("videos/").or_else(|| path.strip_prefix("shorts/"))?;
+        let id = id.split(['?', '#']).next()?;
         is_id(id).then(|| Link::Video(id.into()))
     }
 
@@ -311,6 +312,7 @@ mod tests {
             Some("a-title-xhAb12")
         );
         assert_eq!(id("https://de.xhamster.com/videos/xhAb12").as_deref(), Some("xhAb12"));
+        assert_eq!(id("https://xhamster.com/shorts/a-xhAb12").as_deref(), Some("a-xhAb12"));
         assert_eq!(id("https://xhamster.com/videos/a/b"), None);
         assert_eq!(id("https://notxhamster.com/videos/xhAb12"), None);
     }

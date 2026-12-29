@@ -21,7 +21,9 @@ pub async fn comments(video: &str, cursor: Option<&str>) -> Result<CommentPage> 
                 return Err(Error::NotFound);
             }
             let page = page(&format!("{SITE}/videos/{video}")).await?;
-            if page["videoEntity"]["isCommentsDisabled"] == true {
+            if page["videoEntity"]["isCommentsDisabled"] == true
+                || page["layoutPage"]["commentsProps"]["isDisabled"] == true
+            {
                 return Ok(CommentPage { items: vec![], next: None });
             }
             (1, target(&page).or_changed("no number of the video")?)
@@ -58,11 +60,12 @@ fn read_cursor(cursor: &str) -> Option<(u32, u64)> {
     Some((page.parse().ok()?, target.parse().ok()?))
 }
 
-/// The site has two kinds of video pages, and each has the number somewhere else.
+/// The site has two kinds of video pages and one for shorts, and each has the number somewhere else.
 fn target(page: &Value) -> Option<u64> {
     let threads = &page["commentsThreadsComponent"]["target"]["id"];
     let list = &page["commentsComponent"]["commentsList"]["target"]["id"];
-    [threads, list, &page["videoEntity"]["id"]].into_iter().find_map(Value::as_u64)
+    let short = &page["layoutPage"]["commentsProps"]["target"]["id"];
+    [threads, list, short, &page["videoEntity"]["id"]].into_iter().find_map(Value::as_u64)
 }
 
 /// The comments with more replies than the one that comes with them.
@@ -126,10 +129,12 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_number_on_both_kinds_of_pages() {
+    fn finds_the_number_on_all_kinds_of_pages() {
         let new = json!({ "commentsThreadsComponent": { "target": { "id": 12 } } });
         let old = json!({ "commentsComponent": { "commentsList": { "target": { "id": 13 } } } });
-        assert_eq!((target(&new), target(&old)), (Some(12), Some(13)));
+        let short = json!({ "layoutPage": { "commentsProps": { "target": { "id": 14 } } } });
+        let numbers = [&new, &old, &short].map(target);
+        assert_eq!(numbers, [Some(12), Some(13), Some(14)]);
         assert_eq!(read_cursor("2:12"), Some((2, 12)));
         assert_eq!(read_cursor("2:x"), None);
     }

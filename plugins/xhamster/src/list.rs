@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use curiosa_plugin::*;
 use serde_json::Value;
 
@@ -63,7 +65,26 @@ pub fn page(page: &Value) -> Result<(Vec<VideoItem>, bool)> {
 /// Adverts are in another list.
 pub fn videos(list: &Value) -> Result<Vec<VideoItem>> {
     let list = list.as_array().or_changed("no list of videos")?;
+    if let Some(entry) = list.iter().find(|entry| video(entry).is_none()) {
+        log::debug!("such a video is at {}", address_shape(entry["pageURL"].as_str()));
+    }
     read_all(list, "video", video)
+}
+
+/// How an address is built, for the log: the host, the start of the path, how many parts it has, and
+/// characters that no ID has.
+fn address_shape(url: Option<&str>) -> String {
+    let Some(url) = url else { return "no address".into() };
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    let odd: BTreeSet<char> =
+        path.chars().filter(|c| !c.is_ascii_alphanumeric() && !"-_/".contains(*c)).collect();
+    let mut parts = path.split('/');
+    let (start, more) = (parts.next().unwrap_or_default(), parts.count());
+    // A long one or one with numbers is more likely an ID.
+    let known = start.len() <= 12 && start.bytes().all(|byte| byte.is_ascii_lowercase());
+    format!("{host}/{} and {more} more parts, with {odd:?}", if known { start } else { "*" })
 }
 
 /// Reads the entries of a list. Some that can't be read are fine, but not all of them.
@@ -91,7 +112,9 @@ pub fn read_all<T>(
 }
 
 fn video(item: &Value) -> Option<VideoItem> {
-    let (_, id) = item["pageURL"].as_str()?.split_once("/videos/")?;
+    let url = item["pageURL"].as_str()?;
+    // Favorites and others can be shorts. The site leads from the one address to the other.
+    let (_, id) = url.split_once("/videos/").or_else(|| url.split_once("/shorts/"))?;
     let id = id.split(['?', '#']).next().filter(|id| is_id(id))?;
     Some(VideoItem {
         // Some new videos only have the larger one.
@@ -206,6 +229,28 @@ mod tests {
         assert_eq!(items.len(), 2);
         let results = serde_json::from_str(include_str!("../tests/ai-2.json")).unwrap();
         assert!(!page(&results).unwrap().1);
+    }
+
+    #[test]
+    fn reads_shorts_among_videos() {
+        let item = |url| json!({ "pageURL": url, "title": "A" });
+        let list = json!([
+            item("https://xhamster.com/videos/a-xh1"),
+            item("https://xhamster.com/shorts/b-xh2"),
+        ]);
+        let ids: Vec<_> = videos(&list).unwrap().into_iter().map(|video| video.id).collect();
+        assert_eq!(ids, ["a-xh1", "b-xh2"]);
+    }
+
+    #[test]
+    fn shows_how_an_address_is_built() {
+        let shape = |url| address_shape(Some(url));
+        assert_eq!(
+            shape("https://xhamster.com/videos/a-secret%20title-7?x"),
+            "xhamster.com/videos and 1 more parts, with {'%'}"
+        );
+        assert_eq!(shape("/secret-7"), "/* and 0 more parts, with {}");
+        assert_eq!(address_shape(None), "no address");
     }
 
     #[test]

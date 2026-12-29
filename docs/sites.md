@@ -22,7 +22,7 @@ These tools keep to that, and print nothing private:
 
 | Tool | For |
 |---|---|
-| `--example check` | Every function of the plugins. With `--shorts`, only what the page with shorts and the niches need |
+| `--example check` | Every function of the plugins. With `--shorts`, only what the page with shorts and the niches need. With `--video SITE ID`, only this video |
 | `--example login` | Everything that needs a login. The pause and the number of loads can be set. With `send`, it likes a video and follows someone, and takes that back |
 | `--example ai` | The daily look at the lists of AI videos, and what a search hides then |
 | `--example outline` | How a page is built, for writing plugins. Only tags, classes and keys |
@@ -112,6 +112,14 @@ a browser. Requests without a login start without any, and look like Firefox.
   That began after the subscriptions had been checked 4 at a time, and came back with one check in 10
   seconds. The cause isn't proven. The number of requests for pages of creators is likely, and how the
   app looked, see below, may add to it.
+- On 2026-12-29, the same check ran for 90 minutes with a login, at one creator in a minute, and nothing was
+  refused: 143 loads, 60 of them redirects. It ended there, before every creator was looked at. So this
+  pace works, and the number of quick requests stays the likely cause.
+- The list of a model's videos is at `/model/NAME/videos`, the newest first. With `?o=mr`, it redirects there, and
+  that costs a second load.
+- Lists that someone sees only with a login end with `button#moreDataBtnStream`, whose `data-maxpage` says how many
+  pages follow, or have no such button. Nobody has tried it for followed channels or favorites, because the
+  lists that were read fit on one page.
 - So `checks.rs` reads `/subscriptions` first, up to 3 pages, until it finds a video that it knows. The
   creators in it get a check of their own only once a week, one in a minute. After a refusal, it asks for
   no creators for 1 to 24 hours. What someone opens by hand still goes out.
@@ -123,8 +131,8 @@ a browser. Requests without a login start without any, and look like Firefox.
   So the pace is the likely reason, but the missing login could be too. The plugin now loads one section
   after the other, and stops at a refusal. That wasn't tried on the real site.
 - `/recommended` and `/gay/recommended` have the site's own recommendations for an account, in
-  `#recommendedListings`, with pages. The plugin reads them for someone who is logged in. That was built
-  from a saved page, and not tried on the real site yet.
+  `#recommendedListings`, with pages. The plugin reads them for someone who is logged in. That worked
+  on the real site on 2026-12-29, for two pages of both.
 - They are empty if someone turned them off, and for a browser that hasn't accepted all cookies
   (`cookieConsent`). The app sends a copy of that browser's cookies, so after accepting them someone has to
   log in to the app again. Several addresses under `/recommended/` change the account, so don't open them.
@@ -235,6 +243,12 @@ requests.
   loaded without it. So the app reads `/my/watch-history` (48 on a page) once, then only up to
   what it knows, at most twice a day and when someone opens the subscriptions. It keeps the IDs for the
   marks.
+- Favorites and related videos can be shorts, at `/shorts/ID`. `/videos/ID` leads there, so the plugin uses the
+  same ID and address for both. The page is built in another way: all about the short is in
+  `layoutPage.momentProps`, and the comments are in `layoutPage.commentsProps`. The streams are where those of
+  videos are, but weren't scrambled. Nobody has looked at how the site likes them, so they have no button for that.
+- Some favorites have no address and no pictures at all, only `icon`. They are probably deleted or hidden, so the
+  plugin leaves them out.
 - Uploaders can be `creators`, `pornstars`, `channels` or ordinary `users`. The page of a user can be for
   friends only.
 - AI videos have the category `AI` (`/categories/ai`). On 2026-12-27, without a login, both AI videos that

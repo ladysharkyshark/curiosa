@@ -49,26 +49,76 @@ fn streams(sources: &Value) -> (Vec<Stream>, usize) {
     (streams, unreadable)
 }
 
-/// `page` is what the page has in `window.initials`.
-pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
-    let (entity, model) = (&page["videoEntity"], &page["videoModel"]);
-    let title = text(&entity["title"]).or_else(|| text(&model["title"])).or_changed("no title")?;
+/// The streams, or why there are none.
+fn media(page: &Value, blocked: bool) -> Result<Media> {
     let (streams, unreadable) = streams(&page["xplayerSettings"]["sources"]);
-    let media = if !streams.is_empty() {
+    if !streams.is_empty() {
         Ok(Media { streams, subtitles: vec![], intro: None })
-    } else if entity["isGeoBlocked"] == true {
+    } else if blocked {
         Err(Error::Blocked(Block::Region))
     } else if unreadable > 0 {
         Err(Error::SiteChanged("the addresses are scrambled in a new way".into()))
     } else {
         Err(Error::SiteChanged("no streams".into()))
-    };
+    }
+}
 
+fn tags(labels: &[Value]) -> Vec<String> {
+    let tags = labels.iter().filter(|label| label["isCategory"] == true || label["isTag"] == true);
+    tags.filter_map(|tag| Some(text(&tag["name"])?.to_lowercase())).collect()
+}
+
+fn performers<'a>(labels: impl IntoIterator<Item = &'a Value>) -> Vec<CreatorItem> {
+    let people = labels
+        .into_iter()
+        .filter(|label| label["isPornstar"] == true || label["isCreator"] == true);
+    people
+        .filter_map(|person| creator(&person["url"], &person["name"], &person["thumbUrl"]))
+        .collect()
+}
+
+/// A short, whose page is built in another way.
+fn short(id: String, url: String, page: &Value) -> Result<Video> {
+    let short = &page["layoutPage"]["momentProps"];
+    let labels = short["tags"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let uploader = labels.iter().filter(|label| label["isUploader"] == true);
+    let publisher = &short["commentsTarget"]["publisher"];
+    let related = &page["layoutPage"]["relatedVideosProps"]["videoTabInitialData"];
+    Ok(Video {
+        item: VideoItem {
+            thumbnail: text(&short["thumbUrl"]).or_else(|| text(&short["posterUrl"])),
+            duration: number(&short["duration"]),
+            views: short["views"].as_u64(),
+            rating: number(&short["ratingModel"]["value"]),
+            uploaded: short["created"].as_u64(),
+            creator: list::landing(&short["landing"])
+                .or_else(|| performers(uploader).into_iter().next())
+                .or_else(|| creator(&publisher["pageUrl"], &publisher["name"], &Value::Null)),
+            ai: short["isAiGenerated"] == true,
+            ..VideoItem::new(id, text(&short["title"]).or_changed("no title of a short")?)
+        },
+        url,
+        description: None,
+        // Nobody has looked at how the site likes shorts, so there is no button for it.
+        liked: None,
+        view_ticket: None,
+        niches: vec![],
+        performers: performers(labels),
+        tags: tags(labels),
+        related: list::videos(&related["videoListProps"]["videoThumbProps"]).unwrap_or_default(),
+        media: media(page, short["isGeoBlocked"] == true),
+    })
+}
+
+/// `page` is what the page has in `window.initials`.
+pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
+    if page["layoutPage"]["momentProps"].is_object() {
+        return short(id, url, page);
+    }
+    let (entity, model) = (&page["videoEntity"], &page["videoModel"]);
+    let title = text(&entity["title"]).or_else(|| text(&model["title"])).or_changed("no title")?;
     let labels = page["videoTagsComponent"]["tags"].as_array().map(Vec::as_slice);
     let labels = labels.unwrap_or_default();
-    let is = |label: &Value, kinds: &[&str]| kinds.iter().any(|kind| label[*kind] == true);
-    let tags = labels.iter().filter(|label| is(label, &["isCategory", "isTag"]));
-    let performers = labels.iter().filter(|label| is(label, &["isPornstar", "isCreator"]));
     // The site's own category, and not a word that the uploader chose.
     let ai = labels.iter().any(|label| label["slug"] == "ai" && label["isCategory"] == true);
     let related = &page["relatedVideosComponent"]["videoTabInitialData"]["videoListProps"];
@@ -93,13 +143,11 @@ pub fn video(id: String, url: String, page: &Value) -> Result<Video> {
         liked: send::liked(page),
         view_ticket: None,
         niches: vec![],
-        performers: performers
-            .filter_map(|person| creator(&person["url"], &person["name"], &person["thumbUrl"]))
-            .collect(),
-        tags: tags.filter_map(|tag| Some(text(&tag["name"])?.to_lowercase())).collect(),
+        performers: performers(labels),
+        tags: tags(labels),
         // Nice to have, so a change there should not stop the video.
         related: list::videos(&related["videoThumbProps"]).unwrap_or_default(),
-        media,
+        media: media(page, entity["isGeoBlocked"] == true),
     })
 }
 
@@ -127,6 +175,38 @@ mod tests {
         assert!(streams.iter().any(|stream| stream.quality == Quality::Adaptive
             && stream.codec == Some(Codec::Av1)
             && stream.protocol == Protocol::Hls));
+    }
+
+    #[test]
+    fn reads_a_short() {
+        let site = "https://xhamster.com";
+        let person = json!({
+            "name": "Sample Name 1", "url": format!("{site}/creators/sample-creator-1"),
+            "isUploader": true, "isCreator": true, "thumbUrl": null,
+        });
+        let page = json!({
+            "layoutPage": {
+                "momentProps": {
+                    "title": "Sample Short", "duration": 21, "views": 5, "created": 9,
+                    "landing": null, "ratingModel": { "value": 90, "isMoment": true },
+                    "tags": [person, { "name": "Amateur", "isCategory": true }],
+                },
+                "relatedVideosProps": { "videoTabInitialData": { "videoListProps": {
+                    "videoThumbProps": [{ "pageURL": format!("{site}/shorts/b-xh2"), "title": "B" }],
+                } } },
+            },
+            "xplayerSettings": { "sources": { "standard": { "h264": [
+                { "url": "https://video.example/a.h264.mp4", "quality": "720p" },
+            ] } } },
+        });
+        let video = video("a-xh1".into(), "u".into(), &page).unwrap();
+        let item = video.item;
+        assert_eq!((item.title.as_str(), item.duration), ("Sample Short", Some(21)));
+        assert_eq!((item.views, item.rating, item.uploaded), (Some(5), Some(90), Some(9)));
+        assert_eq!(item.creator.unwrap().id, "creators/sample-creator-1");
+        assert_eq!((video.performers.len(), video.tags), (1, vec!["amateur".into()]));
+        assert_eq!(video.related[0].id, "b-xh2");
+        assert_eq!(video.media.unwrap().streams.len(), 1);
     }
 
     #[test]
