@@ -13,6 +13,7 @@ pub use plugins::{
     repo_name, waiting_update,
 };
 
+use crate::http::OFFLINE;
 use crate::types::{self, Comment, Niche, Timestamp, VideoItem};
 use crate::{
     AddressError, Blocked, CallError, Copied, Core, Criterion, Download, DownloadState, Feed,
@@ -221,7 +222,11 @@ pub fn error(site: &str, error: &CallError) -> String {
         Error::Request(RequestError::Status(status @ 500..)) => l10n().site_problem(site, *status),
         Error::Request(RequestError::Status(status)) => l10n().request_refused(site, *status),
         Error::Request(RequestError::TimedOut) => l10n().timed_out(site),
-        Error::Request(RequestError::Network(detail)) => l10n().not_connected(site, detail),
+        // The details are only in the log. Nobody can do anything with "dns error".
+        Error::Request(RequestError::Network(detail)) if detail.starts_with(OFFLINE) => {
+            l10n().offline(site)
+        }
+        Error::Request(RequestError::Network(_)) => l10n().not_connected(site),
         Error::Request(RequestError::TooLarge) => l10n().too_large(site),
         Error::Request(RequestError::NotAllowed(what)) => l10n().not_allowed(site, what),
     }
@@ -590,6 +595,26 @@ mod tests {
         assert_eq!(ago(0, 60), "1 minute ago");
         assert_eq!(ago(0, 3 * 86_400 + 5), "3 days ago");
         assert_eq!(ago(0, 800 * 86_400), "2 years ago");
+    }
+
+    #[test]
+    fn a_missing_connection_has_no_technical_details() {
+        let words = |detail: String| {
+            let error = types::RequestError::Network(detail);
+            let repo = repo_error("A", &RepoError::Request(error.clone()));
+            assert_eq!(super::error("A", &types::Error::Request(error).into()), repo);
+            repo
+        };
+        let detail = "client error (Connect): dns error: failed to lookup address information";
+        assert_eq!(
+            words(detail.into()),
+            "Couldn't connect to A. Check your internet connection, or try again later."
+        );
+        assert_eq!(
+            words(format!("{OFFLINE}: {detail}")),
+            "Couldn't connect to A, because there was no internet connection. Connect to the \
+             internet, then try again."
+        );
     }
 
     #[test]

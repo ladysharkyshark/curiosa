@@ -1,4 +1,6 @@
 use std::fmt;
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, Ipv6Addr, UdpSocket};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -23,6 +25,10 @@ use crate::types::{Header, Method, RequestError};
 /// The longest page or picture.
 pub const MAX_BODY: usize = 16 << 20;
 const MAX_REDIRECTS: usize = 5;
+
+/// How the text of a [`RequestError::Network`] starts if the device had no connection at all. Plugins
+/// pass these errors on, so another variant would need a new version of their interface.
+pub(crate) const OFFLINE: &str = "no internet connection";
 
 /// A request from a plugin. Its address was already checked.
 #[derive(Clone, Debug)]
@@ -469,10 +475,21 @@ impl Fetch for Browser {
     }
 }
 
+/// Whether the device has no way to reach other networks, such as in airplane mode. Doesn't notice if it
+/// only has a connection that leads nowhere.
+fn is_offline() -> bool {
+    // This sends nothing. The system only looks for a route.
+    let v4 = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .and_then(|socket| socket.connect((Ipv4Addr::new(1, 1, 1, 1), 443)));
+    let v6 = UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).and_then(|socket| {
+        socket.connect((Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111), 443))
+    });
+    // Anything else, such as a sandbox that allows no sockets, says nothing about the connection.
+    v4.is_err_and(|error| error.kind() == ErrorKind::NetworkUnreachable) && v6.is_err()
+}
+
 fn network(error: wreq::Error) -> RequestError {
-    if error.is_timeout() {
-        return RequestError::TimedOut;
-    }
+    let is_timeout = error.is_timeout();
     // The error itself often only says that sending failed.
     // Without the address, because it can say what someone watches.
     let error = error.without_uri();
@@ -482,7 +499,15 @@ fn network(error: wreq::Error) -> RequestError {
         text = format!("{text}: {error}");
         source = error.source();
     }
-    RequestError::Network(text)
+    // The apps only show plain words, so this is the only place that has the details.
+    log::debug!("a request failed: {text}");
+    if is_offline() {
+        RequestError::Network(format!("{OFFLINE}: {text}"))
+    } else if is_timeout {
+        RequestError::TimedOut
+    } else {
+        RequestError::Network(text)
+    }
 }
 
 /// Whether the client sets this header itself, or it would get around a limit.
@@ -601,6 +626,23 @@ mod tests {
             assert!(!script.contains_key("upgrade-insecure-requests"));
             assert_eq!(script.get("priority").map(|value| value.to_str().unwrap()), priority);
         }
+    }
+
+    /// `unshare --user --net` runs it without a network.
+    #[tokio::test]
+    async fn a_failed_connection_says_whether_there_is_a_network() {
+        let request = Request {
+            method: Method::Get,
+            // Nothing listens there.
+            url: Url::parse("https://127.0.0.1:1").unwrap(),
+            headers: vec![],
+            body: vec![],
+            cookies: Cookies::default(),
+        };
+        let error = Browser::new().unwrap().fetch(request).await.err();
+        let Some(RequestError::Network(detail)) = error else { panic!("{error:?}") };
+        assert_eq!(detail.starts_with(OFFLINE), is_offline(), "{detail}");
+        assert!(detail.contains("onnect"), "{detail}");
     }
 
     /// As the real Firefox sends it with `XMLHttpRequest`.

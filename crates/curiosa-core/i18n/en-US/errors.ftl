@@ -45,8 +45,9 @@ site-problem = { $site } has a problem right now (error { $status }).
 # $status (Number)
 request-refused = { $site } refused the request (error { $status }).
 # $site (String)
-# $detail (String)
-not-connected = Couldn't connect to { $site } ({ $detail }).
+not-connected = Couldn't connect to { $site }. Check your internet connection, or try again later.
+# $site (String)
+offline = Couldn't connect to { $site }, because there was no internet connection. Connect to the internet, then try again.
 # $site (String)
 too-large = { $site } sent too much data.
 # $site (String)
