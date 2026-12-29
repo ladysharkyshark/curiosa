@@ -1,0 +1,117 @@
+# Signs and publishes our plugins that have a new version, once CI passed on master.
+# docs/plugin-repos.md explains how. It does nothing until the owner switches it on with
+# `nix run .#share-plugin-key`, which sets the variable PUBLISH_PLUGINS.
+name: Plugins
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+
+# One after the other, so that each sees what the one before published.
+concurrency: plugins
+
+env:
+  # What CI tested. `github.sha` is the newest commit, which can be another one.
+  COMMIT: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  # Without a cache, because people get these files.
+  build:
+    # Not for pull requests, which can also come from a branch that is called master.
+    if: >-
+      vars.PUBLISH_PLUGINS == 'true' && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      base: ${{ steps.build.outputs.base }}
+      branch: ${{ steps.build.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ladysharkyshark/curiosa-plugins
+          path: published
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      - id: build
+        shell: bash # With pipefail, unlike the default.
+        run: |
+          nix build .#plugins --print-build-logs
+          changed=
+          for plugin in result/*.wasm; do
+            same=
+            for file in published/"$(basename "$plugin" .wasm)"-*.wasm; do
+              if cmp -s "$plugin" "$file"; then same=1; fi
+            done
+            if [[ -z $same ]]; then changed=1; fi
+          done
+          # Most pushes change no plugin. Then the command below doesn't have to be built.
+          if [[ -z $changed ]]; then
+            echo "All plugins are published already."
+            exit
+          fi
+          nix run .#publish --print-build-logs -- --unsigned "$RUNNER_TEMP/unsigned" published | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ -e $RUNNER_TEMP/unsigned/index.json ]]; then
+            echo "base=$(git -C published rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+            echo "branch=$(git -C published branch --show-current)" >>"$GITHUB_OUTPUT"
+          fi
+      - if: steps.build.outputs.base
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-plugins
+          path: ${{ runner.temp }}/unsigned
+          if-no-files-found: error
+          overwrite: true # If someone runs the job again.
+
+  # Only runs our own few lines, Nix, Git and minisign, because the key is here.
+  sign:
+    needs: build
+    if: needs.build.outputs.base
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Has the keys. Only jobs on master get them.
+    environment: plugins
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      # Exactly this commit (v32.1.1), because a tag can be moved to another one.
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      # Ubuntu's is too old for our kind of key.
+      - run: nix build --inputs-from . nixpkgs#minisign --out-link "$RUNNER_TEMP/minisign"
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-plugins
+          path: ${{ runner.temp }}/unsigned
+      # The commit that the new index is based on. If something else was published since then, the
+      # push fails instead of removing it from the index.
+      - uses: actions/checkout@v7
+        with:
+          repository: ladysharkyshark/curiosa-plugins
+          ref: ${{ needs.build.outputs.base }}
+          path: published
+          ssh-key: ${{ secrets.PLUGINS_DEPLOY_KEY }}
+      - name: Sign
+        env:
+          PLUGIN_KEY: ${{ secrets.PLUGIN_KEY }}
+        run: PATH="$RUNNER_TEMP/minisign/bin:$PATH" ./release/sign-plugins.sh "$RUNNER_TEMP/unsigned" published
+      - name: Publish
+        env:
+          BRANCH: ${{ needs.build.outputs.branch }}
+        run: |
+          cd published
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "Update plugins" -m "From ladysharkyshark/curiosa@$COMMIT"
+          git push origin "HEAD:refs/heads/$BRANCH"

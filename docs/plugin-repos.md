@@ -134,9 +134,9 @@ The published files go into a public repository of their own, `curiosa-plugins`,
 don't fill up this one. The source stays in `plugins/`. Both plugins still come with the app too, so that
 a first start works without network.
 
-The owner signs on their own computer, with a key behind a password. CI never gets the key: whoever can
-push to `master` could then ship code to every user. An agent may prepare a release, but never asks for
-the password.
+The owner signs on their own computer, with a key behind a password. An agent may prepare a release, but
+never asks for the password. The owner wants GitHub to do it instead, which is prepared but switched off:
+see "Publishing from GitHub".
 
 `nix run .#publish -- FOLDER` does it, from the crate `curiosa-publish`. Other authors use the same
 command with their own `.wasm` files. Its guide is in the documentation of `curiosa-plugin`.
@@ -149,6 +149,51 @@ command with their own `.wasm` files. Its guide is in the documentation of `curi
 - A new plugin interface changes every plugin's file, so raise the version of all of them in that commit.
 - Our key is `~/.minisign/curiosa-plugins.key`, apart from other keys of the owner. We use the new kind
   of key, because a key can't be replaced later.
+
+### Publishing from GitHub
+
+**This is switched off** until the owner does the first step of
+[#55](https://github.com/ladysharkyshark/curiosa/issues/55).
+
+[plugins.yml](../.github/workflows/plugins.yml) publishes every plugin with a new version once CI passes on
+`master`. So raising the version in a plugin's `lib.rs` is all it takes, without anyone's approval.
+
+1. One job builds the plugins without a cache, and `publish --unsigned` finds out which are new. It has no key.
+2. Another one has the key. It runs [sign-plugins.sh](../release/sign-plugins.sh), Nix, Git and minisign,
+   but none of our dependencies' code. It checks the signatures against the key in the app, and pushes.
+
+- A plugin whose file changed without a new version is left out, and the summary of the run says so. If its
+  plugin interface is another one than the published version has, the run fails until the version is raised.
+- If someone published from their computer at the same time, the push is refused. The next push to `master`
+  that passes CI tries again.
+- `nix run .#publish` keeps working on the owner's computer. Pull `curiosa-plugins` before using it.
+
+**The key.** Apps only accept the key that they know, and it can't be replaced. So GitHub gets a copy of the
+same one, in the environment `plugins`, which only gives it to jobs on `master`.
+
+- **Anyone who can push to `master` could then misuse it**, by changing the workflow. That includes every
+  coding agent with the owner's access to GitHub. Apps install updates of plugins by themselves within a
+  day, and nobody approves them. A plugin still only reaches the hosts that it names, and the app asks
+  before new ones.
+- If the key leaks, only a new version of the app can stop trusting it.
+- A second key, which can only push to `curiosa-plugins`, is there too. Without the first one it can't make
+  apps accept anything.
+- So never change `plugins.yml` or `sign-plugins.sh` so that anything else gets the keys, and never print them.
+
+**Switching it on** is for the owner alone, because it needs the key and its password:
+
+```sh
+nix run github:ladysharkyshark/curiosa#share-plugin-key
+```
+
+It needs `gh` to be logged in. [share-plugin-key.sh](../release/share-plugin-key.sh) checks the key, gives GitHub
+a copy without the password, and sets the variable `PUBLISH_PLUGINS`. The key on the computer stays as it is.
+It can run again if it stops in the middle. To switch it off, and to take the keys away from GitHub:
+
+```sh
+gh variable delete PUBLISH_PLUGINS --repo ladysharkyshark/curiosa
+gh api -X DELETE repos/ladysharkyshark/curiosa/environments/plugins
+```
 
 ## Not in this version
 

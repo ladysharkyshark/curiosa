@@ -43,8 +43,8 @@ CI can't test these:
 - After changes to `curiosa-video`: 1080p and 4K H.264, and AV1, stay in `DmaBuf` on a computer with a GPU, and
   someone looked at the picture while scrolling, resizing and in fullscreen.
 - If the interface of the plugins changed, the owner has published the plugins for it. They do that on their
-  laptop with `nix run .#publish`, and decided on 2026-12-28 to keep it that way. Both apps come with the
-  newest plugins anyway.
+  laptop with `nix run .#publish`, until they let [GitHub do it](plugin-repos.md#publishing-from-github). Both
+  apps come with the newest plugins anyway.
 
 ### Writing the changelog
 

@@ -39,18 +39,39 @@ impl Place {
         assert!(status.success());
     }
 
+    /// Prepares new plugins, as GitHub does without the key.
+    fn prepare(&self, key: &str) -> Result<String, String> {
+        let public = std::fs::read_to_string(self.path(&format!("{key}.pub"))).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_curiosa-publish"));
+        command
+            .arg("--unsigned")
+            .arg(self.path("unsigned"))
+            .args(["--public-key", public.lines().nth(1).unwrap()])
+            .args([self.path("repo"), self.path("test.wasm")]);
+        run(command)
+    }
+
+    /// Signs them with the script that has the key on GitHub. `public` is the key that it expects.
+    fn sign(&self, key: &str, public: &str) -> Result<String, String> {
+        let public = std::fs::read_to_string(self.path(&format!("{public}.pub"))).unwrap();
+        let mut command = Command::new("bash");
+        command
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../release/sign-plugins.sh"))
+            .args([self.path("unsigned"), self.path("repo")])
+            .env("PLUGIN_KEY", std::fs::read_to_string(self.path(&format!("{key}.key"))).unwrap())
+            .env("PLUGIN_PUBLIC_KEY", public.lines().nth(1).unwrap());
+        run(command)
+    }
+
     /// What it said, or the error.
     fn publish(&self, key: &str, options: &[&str]) -> Result<String, String> {
-        let output = Command::new(env!("CARGO_BIN_EXE_curiosa-publish"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_curiosa-publish"));
+        command
             .arg("--key")
             .arg(self.path(&format!("{key}.key")))
             .args(options)
-            .args([self.path("repo"), self.path("test.wasm")])
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        let text = |bytes| String::from_utf8(bytes).unwrap();
-        if output.status.success() { Ok(text(output.stdout)) } else { Err(text(output.stderr)) }
+            .args([self.path("repo"), self.path("test.wasm")]);
+        run(command)
     }
 
     fn files(&self) -> BTreeMap<String, Vec<u8>> {
@@ -64,6 +85,13 @@ impl Place {
     fn index(&self) -> Value {
         serde_json::from_slice(&self.files()["index.json"]).unwrap()
     }
+}
+
+/// What it said, or the error.
+fn run(mut command: Command) -> Result<String, String> {
+    let output = command.stdin(Stdio::null()).output().unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    if output.status.success() { Ok(text(output.stdout)) } else { Err(text(output.stderr)) }
 }
 
 /// Another file that is the same plugin.
@@ -130,4 +158,90 @@ fn says_how_to_make_a_key() {
     let place = Place::new();
     let error = place.publish("none", &["--name", "A test"]).unwrap_err();
     assert!(error.contains("minisign -G"), "{error}");
+}
+
+/// Both kinds of keys, because minisign names their signatures differently.
+#[tokio::test]
+async fn signs_somewhere_else_what_was_prepared() {
+    for options in [&[][..], &["-E"]] {
+        let place = Place::new();
+        place.key("mine", options);
+        std::fs::write(
+            place.path("repo/index.json"),
+            r#"{ "format": 1, "name": "A test", "plugins": [] }"#,
+        )
+        .unwrap();
+        let before = place.files();
+
+        assert!(place.prepare("mine").unwrap().contains("is new"));
+        assert_eq!(place.files(), before);
+        place.sign("mine", "mine").unwrap();
+
+        // The app takes it.
+        let index = place.index();
+        let plugin = &index["plugins"][0];
+        let version = plugin["releases"][0]["version"].as_u64().unwrap() as u32;
+        let files = place.files();
+        let file = format!("test-{version}.wasm");
+        let signature = std::str::from_utf8(&files[&format!("{file}.minisig")]).unwrap();
+        assert_eq!(files.len(), 3);
+        curiosa_core::Runtime::new()
+            .unwrap()
+            .load_signed(
+                files[&file].clone(),
+                signature,
+                plugin["key"].as_str().unwrap(),
+                "test",
+                version,
+                std::sync::Arc::new(NoNetwork),
+            )
+            .await
+            .unwrap();
+
+        // Changed without a new version. The published one stays, and nothing is left to sign.
+        std::fs::remove_dir_all(place.path("unsigned")).unwrap();
+        change(&place.path("test.wasm"));
+        assert!(place.prepare("mine").unwrap().contains("the published one stays"));
+        assert!(!place.path("unsigned").exists());
+        assert_eq!(place.files(), files);
+    }
+}
+
+#[test]
+fn signing_somewhere_else_refuses_what_the_app_would_refuse() {
+    let place = Place::new();
+    place.key("mine", &[]);
+    place.key("other", &[]);
+    std::fs::create_dir(place.path("unsigned")).unwrap();
+    let write = |name: &str, content: &str| std::fs::write(place.path(name), content).unwrap();
+    write("unsigned/index.json", "{}");
+    write("unsigned/test-1.wasm", "a plugin");
+
+    assert!(place.sign("other", "mine").unwrap_err().contains("another key"));
+    assert_eq!(place.files().len(), 0);
+
+    write("repo/test-1.wasm", "another plugin");
+    assert!(place.sign("mine", "mine").unwrap_err().contains("published already"));
+    assert_eq!(place.files().len(), 1);
+
+    write("unsigned/README.md", "Something else");
+    assert!(place.sign("mine", "mine").unwrap_err().contains("README.md"));
+    assert_eq!(place.files().len(), 1);
+}
+
+struct NoNetwork;
+
+impl curiosa_core::Fetch for NoNetwork {
+    fn fetch(
+        &self,
+        _: curiosa_core::Request,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<Output = Result<curiosa_core::Response, curiosa_core::types::RequestError>>
+                + Send
+                + '_,
+        >,
+    > {
+        Box::pin(async { panic!("plugins say what they are without network") })
+    }
 }

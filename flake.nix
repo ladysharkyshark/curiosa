@@ -256,6 +256,14 @@
         text = builtins.readFile ./release/make-key.sh;
       };
 
+      # Lets GitHub sign our plugins. The owner runs it once.
+      sharePluginKey = pkgs.writeShellApplication {
+        name = "share-plugin-key";
+        runtimeInputs = [ pkgs.gh pkgs.minisign pkgs.openssh ];
+        runtimeEnv.CURIOSA_REPO_RS = ./crates/curiosa-core/src/repo.rs; # Has the public key.
+        text = builtins.readFile ./release/share-plugin-key.sh;
+      };
+
       # Makes plugins components. It comes with Rust, but not in PATH.
       wasmLinker.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER =
         "${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld";
@@ -298,7 +306,7 @@
       ] ++ pkgs.lib.concatLists (pkgs.lib.mapAttrsToList (name: value: [ "--set" name value ]) environment);
     in
     {
-      packages.${system} = { default = curiosa; inherit curiosa plugins publish; make-release-key = makeReleaseKey; };
+      packages.${system} = { default = curiosa; inherit curiosa plugins publish; make-release-key = makeReleaseKey; share-plugin-key = sharePluginKey; };
 
       devShells.${system} = {
         # Two coding agents, and what they read the issues with.

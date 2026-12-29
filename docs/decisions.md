@@ -46,7 +46,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 
 - Updates of plugins install by themselves, once a day. The app asks first if a plugin wants to contact
   new hosts.
-- Our own plugins are signed on the owner's computer, not in CI.
+- Our own plugins are signed on the owner's computer for now. GitHub will do it (2026-12-29), once the owner
+  gives it the key: [#55](https://github.com/ladysharkyshark/curiosa/issues/55).
 
 **The app**
 
@@ -87,7 +88,6 @@ in the table at the top of the [roadmap](../ROADMAP.md).
   key is on GitHub, where anyone who can push to `master` could misuse it.
 - A release signs the app that CI built and tested, instead of building it again. CI builds it without files of
   earlier runs (2026-12-29).
-- The owner keeps signing our own plugins on their laptop, although the apps are signed on GitHub.
 
 **The Flatpak** ([how it is made](flatpak.md))
 

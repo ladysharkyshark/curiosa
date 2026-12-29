@@ -9,13 +9,15 @@ mod publish;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use curiosa_core::OWN_KEY;
 use lexopt::prelude::*;
 
 use crate::key::Key;
-use crate::publish::{Options, Published};
+use crate::publish::{Options, PrepareOptions, Published};
 
 const HELP: &str = "\
 Usage: publish [--key FILE] [--name NAME] FOLDER [PLUGIN.wasm...]
+       publish --unsigned OUT [--public-key KEY] FOLDER [PLUGIN.wasm...]
 
 Signs plugins and puts them into FOLDER, the checkout of a plugin repo. Without any plugin, it takes
 Curiosa's own.
@@ -23,6 +25,11 @@ Curiosa's own.
   --key FILE   The secret key of minisign. The public one has to be next to it and end with .pub.
                Without this: ~/.minisign/curiosa-plugins.key
   --name NAME  What the repo is called. Only needed for a new one, and changes the name otherwise.
+
+With --unsigned, nothing is signed and FOLDER stays as it is. The new plugins and their index.json go
+into OUT, for a computer that has the key. Plugins that changed without a new version are left out.
+
+  --public-key KEY  The key that will sign them, as minisign prints it. Without this: Curiosa's own.
 ";
 
 fn main() -> ExitCode {
@@ -39,11 +46,14 @@ fn main() -> ExitCode {
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut paths: Vec<PathBuf> = vec![];
     let (mut key, mut name) = (None, None);
+    let (mut unsigned, mut public_key) = (None, None);
     let mut args = lexopt::Parser::from_env();
     while let Some(arg) = args.next()? {
         match arg {
             Long("key") => key = Some(PathBuf::from(args.value()?)),
             Long("name") => name = Some(args.value()?.string()?),
+            Long("unsigned") => unsigned = Some(PathBuf::from(args.value()?)),
+            Long("public-key") => public_key = Some(args.value()?.string()?),
             Value(path) => paths.push(path.into()),
             Short('h') | Long("help") => {
                 print!("{HELP}");
@@ -59,6 +69,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if paths.is_empty() {
         paths = own_plugins()?;
     }
+    if let Some(out) = unsigned {
+        if key.is_some() || name.is_some() {
+            return Err("--unsigned doesn't sign, and can't change the name".into());
+        }
+        let key = public_key.as_deref().unwrap_or(OWN_KEY);
+        let options = PrepareOptions { folder: &folder, plugins: &paths, key, out: &out };
+        print(&publish::prepare(options).await?);
+        return Ok(());
+    }
+    if public_key.is_some() {
+        return Err(
+            "--public-key is only for --unsigned. Otherwise it is next to the secret one".into()
+        );
+    }
     let key = match key {
         Some(key) => key,
         None => std::env::home_dir()
@@ -69,22 +93,30 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let published =
         publish::publish(Options { folder: &folder, plugins: &paths, key, name }).await?;
-    for file in &published.unchanged {
+    print(&published);
+    if !published.new.is_empty() || published.renamed {
+        println!("Look at the changes in {}, then commit and push them.", folder.display());
+    }
+    Ok(())
+}
+
+fn print(published: &Published) {
+    let Published { new, unchanged, kept, renamed } = published;
+    for file in unchanged {
         println!("{file} is there already.");
     }
-    let Published { new, renamed, .. } = published;
-    if new.is_empty() && !renamed {
-        println!("Nothing is new.");
-        return Ok(());
+    for file in kept {
+        println!("{file} changed, but not its version, so the published one stays.");
     }
-    for file in &new {
+    for file in new {
         println!("{file} is new.");
     }
-    if renamed {
+    if *renamed {
         println!("index.json has the repo's new name.");
     }
-    println!("Look at the changes in {}, then commit and push them.", folder.display());
-    Ok(())
+    if new.is_empty() && !renamed {
+        println!("Nothing is new.");
+    }
 }
 
 /// The plugins of this repository, which the flake builds.

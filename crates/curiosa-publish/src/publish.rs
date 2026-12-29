@@ -83,12 +83,25 @@ pub struct Options<'a> {
     pub name: Option<String>,
 }
 
+/// What to prepare for a key that is somewhere else, and where.
+pub struct PrepareOptions<'a> {
+    /// A checkout of the repo. Nothing changes in it.
+    pub folder: &'a Path,
+    pub plugins: &'a [PathBuf],
+    /// The public key, as minisign prints it.
+    pub key: &'a str,
+    /// Gets the new plugins, not signed yet, and the index that lists them.
+    pub out: &'a Path,
+}
+
 /// The names of the files.
 #[derive(Debug, Default)]
 pub struct Published {
     pub new: Vec<String>,
     /// They were there already.
     pub unchanged: Vec<String>,
+    /// Other files with the same version are published. Only [`prepare`] accepts that.
+    pub kept: Vec<String>,
     /// The repo has a new name.
     pub renamed: bool,
 }
@@ -108,34 +121,10 @@ struct Candidate {
 pub async fn publish(options: Options<'_>) -> Result<Published, PublishError> {
     let Options { folder, plugins, key, name } = options;
     let (mut index, renamed) = read_index(folder, name)?;
-
     let runtime = Runtime::new().map_err(|error| PublishError::Runtime(error.to_string()))?;
-    let mut published = Published { renamed, ..Published::default() };
-    let mut new: Vec<Candidate> = vec![];
-    let mut refusals = vec![];
-    let mut ids: Vec<String> = vec![];
-    for path in plugins {
-        let candidate = load(&runtime, path).await?;
-        let file = &candidate.file;
-        let present = match std::fs::read(folder.join(file)) {
-            Ok(wasm) => Some(wasm),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(PublishError::Read(folder.join(file), error)),
-        };
-        if ids.contains(&candidate.id) {
-            refusals.push(Refusal::Twice { id: candidate.id });
-            continue;
-        }
-        ids.push(candidate.id.clone());
-        match is_new(&index, &candidate, &key.public, present.as_deref()) {
-            Ok(true) => new.push(candidate),
-            Ok(false) => published.unchanged.push(candidate.file),
-            Err(refusal) => refusals.push(refusal),
-        }
-    }
-    if !refusals.is_empty() {
-        return Err(PublishError::Refused(Refusals(refusals)));
-    }
+    let (new, mut published) =
+        select(&runtime, folder, &index, plugins, &key.public, Changed::Refuse).await?;
+    published.renamed = renamed;
 
     // Everything is signed and checked somewhere else first, so that stopping at the password leaves
     // nothing behind in the repo.
@@ -160,9 +149,7 @@ pub async fn publish(options: Options<'_>) -> Result<Published, PublishError> {
         add(&mut index, plugin, &key.public);
     }
     if renamed || !new.is_empty() {
-        let text = serde_json::to_string_pretty(&index)? + "\n";
-        // What the app will do with it.
-        Index::parse(text.as_bytes()).map_err(PublishError::Index)?;
+        let text = index_text(&index)?;
         for (plugin, signature) in new.iter().zip(&signed) {
             write(&folder.join(&plugin.file), &plugin.wasm)?;
             write(&folder.join(format!("{}.minisig", plugin.file)), signature.as_bytes())?;
@@ -172,6 +159,84 @@ pub async fn publish(options: Options<'_>) -> Result<Published, PublishError> {
     }
     published.new = new.into_iter().map(|plugin| plugin.file).collect();
     Ok(published)
+}
+
+/// Finds out what is new, for a key that is somewhere else. Nobody is there to leave plugins out, so one
+/// whose file changed without a new version doesn't stop the others.
+pub async fn prepare(options: PrepareOptions<'_>) -> Result<Published, PublishError> {
+    let PrepareOptions { folder, plugins, key, out } = options;
+    let (mut index, _) = read_index(folder, None)?;
+    let runtime = Runtime::new().map_err(|error| PublishError::Runtime(error.to_string()))?;
+    let (new, mut published) =
+        select(&runtime, folder, &index, plugins, key, Changed::Keep).await?;
+    if !new.is_empty() {
+        std::fs::create_dir_all(out).map_err(|error| PublishError::Write(out.into(), error))?;
+        for plugin in &new {
+            add(&mut index, plugin, key);
+            write(&out.join(&plugin.file), &plugin.wasm)?;
+        }
+        write(&out.join(INDEX_FILE), index_text(&index)?.as_bytes())?;
+    }
+    published.new = new.into_iter().map(|plugin| plugin.file).collect();
+    Ok(published)
+}
+
+/// What to do if a plugin's file changed, but its version didn't.
+#[derive(Clone, Copy, PartialEq)]
+enum Changed {
+    Refuse,
+    /// Keep the published one, as long as it has the same plugin interface.
+    Keep,
+}
+
+/// The plugins that still have to be published. `key` is the public one.
+async fn select(
+    runtime: &Runtime,
+    folder: &Path,
+    index: &Index,
+    plugins: &[PathBuf],
+    key: &str,
+    changed: Changed,
+) -> Result<(Vec<Candidate>, Published), PublishError> {
+    let mut published = Published::default();
+    let mut new: Vec<Candidate> = vec![];
+    let mut refusals = vec![];
+    let mut ids: Vec<String> = vec![];
+    for path in plugins {
+        let candidate = load(runtime, path).await?;
+        let file = &candidate.file;
+        let present = match std::fs::read(folder.join(file)) {
+            Ok(wasm) => Some(wasm),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(PublishError::Read(folder.join(file), error)),
+        };
+        if ids.contains(&candidate.id) {
+            refusals.push(Refusal::Twice { id: candidate.id });
+            continue;
+        }
+        ids.push(candidate.id.clone());
+        match is_new(index, &candidate, key, present.as_deref()) {
+            Ok(true) => new.push(candidate),
+            Ok(false) => published.unchanged.push(candidate.file),
+            Err(Refusal::SameVersion { .. })
+                if changed == Changed::Keep && has_our_interface(index, &candidate) =>
+            {
+                published.kept.push(candidate.file);
+            }
+            Err(refusal) => refusals.push(refusal),
+        }
+    }
+    if !refusals.is_empty() {
+        return Err(PublishError::Refused(Refusals(refusals)));
+    }
+    Ok((new, published))
+}
+
+/// Checks that the app can read it.
+fn index_text(index: &Index) -> Result<String, PublishError> {
+    let text = serde_json::to_string_pretty(index)? + "\n";
+    Index::parse(text.as_bytes()).map_err(PublishError::Index)?;
+    Ok(text)
 }
 
 fn write(path: &Path, content: &[u8]) -> Result<(), PublishError> {
@@ -239,6 +304,14 @@ fn is_new(
         Some(newest) if newest > version => Err(Refusal::OldVersion { id, version, newest }),
         _ => Ok(true),
     }
+}
+
+/// Whether the published version of this plugin is for this version of the app. Otherwise the new
+/// interface needs a new version, or nobody gets it.
+fn has_our_interface(index: &Index, plugin: &Candidate) -> bool {
+    let listed = index.plugins.iter().filter(|listed| listed.id == plugin.id);
+    let mut releases = listed.flat_map(|listed| &listed.releases);
+    releases.any(|release| release.version == plugin.version && release.api == API)
 }
 
 /// Lists a new version.
@@ -311,6 +384,15 @@ mod tests {
         assert_eq!(changed, Err(Refusal::SameVersion { id: "test".into(), version: 4 }));
         let missing = is_new(&index(), &candidate(4, b"four"), "key", None);
         assert_eq!(missing, Err(Refusal::Missing { id: "test".into(), version: 4 }));
+    }
+
+    #[test]
+    fn a_new_interface_needs_a_new_version() {
+        let mut index = index();
+        assert!(has_our_interface(&index, &candidate(4, b"other")));
+        assert!(!has_our_interface(&index, &candidate(5, b"five")));
+        index.plugins[0].releases[1].api = "0.0".into();
+        assert!(!has_our_interface(&index, &candidate(4, b"other")));
     }
 
     #[test]
