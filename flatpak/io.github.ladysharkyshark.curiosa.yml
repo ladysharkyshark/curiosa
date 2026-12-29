@@ -37,22 +37,6 @@ cleanup:
   - '*.la'
 
 modules:
-  # Not from Flathub, because the app often needs a newer Rust than there is.
-  - name: rust
-    buildsystem: simple
-    build-commands:
-      - ./install.sh --prefix=/app/rust --disable-ldconfig --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu
-      - ./wasm/install.sh --prefix=/app/rust --disable-ldconfig
-    cleanup: ['*']
-    sources:
-      - type: archive
-        url: https://static.rust-lang.org/dist/2026-12-24/rust-1.101.0-x86_64-unknown-linux-gnu.tar.xz
-        sha256: 1ca5a637c974ee38f38baf6d2bc697d87dc9c221579982d00b44a179f67a8858
-      - type: archive
-        dest: wasm
-        url: https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-wasm32-unknown-unknown.tar.xz
-        sha256: 1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a
-
   # Only the plugins that we patch, as in `flake.nix`. The runtime looks for plugins in /app first. Keep the
   # version equal to the runtime's: `flatpak run --command=gst-inspect-1.0 org.freedesktop.Sdk//26.08 --version`.
   - name: gst-curiosa
@@ -68,6 +52,8 @@ modules:
         url: https://gitlab.freedesktop.org/gstreamer/gstreamer.git
         tag: 1.28.6
         commit: 2d3e05cbdad68e47d645f548899b432dc9fb4473
+        # Only media for tests, and its server refuses to send the commit.
+        disable-submodules: true
       - type: patch
         options: [-d, subprojects/gst-plugins-bad]
         paths:
@@ -91,14 +77,17 @@ modules:
   - name: curiosa
     buildsystem: simple
     build-options:
-      append-path: /app/rust/bin:/usr/lib/sdk/llvm22/bin
+      append-path: /run/build/curiosa/rust/bin:/usr/lib/sdk/llvm22/bin
       # Cargo downloads the crates of Cargo.lock.
       build-args: [--share=network]
       env:
         CARGO_HOME: /run/build/curiosa/cargo
-        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER: /app/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld
+        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER: /run/build/curiosa/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/wasm-component-ld
         LIBCLANG_PATH: /usr/lib/sdk/llvm22/lib
     build-commands:
+      # Rust stays out of /app, because flatpak-builder strips everything there, which breaks its libLLVM.so.
+      - ./rust-installer/install.sh --prefix=/run/build/curiosa/rust --disable-ldconfig --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu
+      - ./rust-installer-wasm/install.sh --prefix=/run/build/curiosa/rust --disable-ldconfig
       - cargo build --release --locked -p curiosa
       - >-
         cargo build --profile plugin --locked --target wasm32-unknown-unknown
@@ -113,3 +102,12 @@ modules:
       - type: dir
         path: ..
         skip: [target, .git, android/app/build, flatpak/build, flatpak/repo, flatpak/.flatpak-builder]
+      # Not from Flathub, because the app often needs a newer Rust than there is.
+      - type: archive
+        dest: rust-installer
+        url: https://static.rust-lang.org/dist/2026-12-24/rust-1.101.0-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 1ca5a637c974ee38f38baf6d2bc697d87dc9c221579982d00b44a179f67a8858
+      - type: archive
+        dest: rust-installer-wasm
+        url: https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-wasm32-unknown-unknown.tar.xz
+        sha256: 1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a
