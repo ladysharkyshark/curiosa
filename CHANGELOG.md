@@ -5,6 +5,9 @@ How to write here and when to release is in [docs/releasing.md](docs/releasing.m
 
 ## Next
 
+- Android: the words and buttons over a short are smaller, and fade out after 3 seconds. A tap brings them back, and
+  the next one pauses. The options are behind one button, and a tap on the title opens the comments and more.
+- Android: the line of a short is thin until you touch it.
 - Without an internet connection, or when a site can't be reached, the app says so in plain words. The technical
   details are only in the log now.
 

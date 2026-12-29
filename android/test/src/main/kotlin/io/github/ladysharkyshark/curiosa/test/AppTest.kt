@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -116,10 +117,26 @@ class AppTest : UsesApp() {
     fun shorts() {
         press("Shorts")
         find(By.res("playing short"), 30)
+        // The words and buttons fade out, and a touch brings them back.
+        val options = By.desc("Show the options")
+        assertTrue("they stay", device.wait(Until.gone(options), 15_000))
+        screenshot("faded-short")
+        assertFalse("a word stays", device.hasObject(By.text("Subscribe")))
+        find(By.res("playing short")).click()
+        find(options)
+        screenshot("shorts")
+        pauseShort()
+        pressIcon("Show the options")
+        find(By.text("Playlist"))
         find(By.text("Unmute")).click()
         find(By.text("Mute"))
-        find(By.text("Playlist"))
-        screenshot("shorts")
+        screenshot("options-of-a-short")
+        // A touch beside the open buttons only closes them, and the next one lets it go on.
+        find(By.res("playing short")).click()
+        assertTrue("the options stay", device.wait(Until.gone(By.text("Playlist")), 5_000))
+        find(options)
+        find(By.res("playing short")).click()
+        assertTrue("they stay", device.wait(Until.gone(options), 15_000))
         // To its end, and to the next one, which has to be asked for if it is from Beta.
         Thread.sleep(8_000)
         val (width, height) = device.displayWidth to device.displayHeight
@@ -129,13 +146,14 @@ class AppTest : UsesApp() {
         screenshot("next-short")
 
         // It stays there while someone looks for a place, and its page goes on from that. They are 5 seconds long.
-        find(By.res("playing short")).click()
+        pauseShort()
         val line = find(By.desc("Position")).visibleBounds
         val place = { part: Int -> line.left + line.width() * part / 10 }
         device.swipe(place(2), line.centerY(), place(9), line.centerY(), 25)
         screenshot("place-in-a-short")
         assertTrue("still in Shorts", device.hasObject(By.res("playing short")))
-        press("Comments and more")
+        // Its title.
+        find(By.text(Pattern.compile("Come closer|Those spots, though|Red dress, no plans"))).click()
         find(By.text("0:04"))
         find(By.desc("Play"))
         // The tall video leaves little room for its page.
@@ -162,9 +180,13 @@ class AppTest : UsesApp() {
         find(By.textStartsWith("Follow some niches."))
         screenshot("invitation-to-niches")
         // Only Alpha has them, and it isn't always the first one.
+        pauseShort()
         if (!device.wait(Until.hasObject(By.text("Slippers")), 3_000)) {
             val (width, height) = device.displayWidth to device.displayHeight
             device.swipe(width / 3, height * 2 / 3, width / 3, height / 4, 15)
+            device.waitForIdle()
+            find(By.res("playing short"), 30)
+            pauseShort()
         }
         press("Slippers")
         find(By.text("Niches of this short"))

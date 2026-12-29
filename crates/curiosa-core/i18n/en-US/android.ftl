@@ -14,6 +14,8 @@ show-comments = Show comments
 
 # Below the buttons beside a short, where there is little room.
 playlist-button = Playlist
+show-options = Show the options
+hide-options = Hide the options
 mute = Mute
     .off = Unmute
 

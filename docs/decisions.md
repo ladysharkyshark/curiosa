@@ -125,8 +125,11 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - Creators of a site that is only in Shorts, such as RedGIFs, aren't among the creators in the subscriptions, and
   nobody looks for their new videos (2026-12-29). The owner follows thousands there. Shorts still has videos of
   them, and their page still says that they are followed.
-- "Comments and more" opens the ordinary page of a short, which goes on from the same place. That doesn't bring it
-  into the ordinary history.
+- On Android, what covers a short is small and fades out after 3 seconds, except for a thin line with the place. A
+  tap brings it back, and the next one pauses. One button opens the options. The owner chose that from four
+  sketches on 2026-12-29. On Linux nothing covers the video, because all of it is beside the short.
+- "Comments and more", or the title on Android, opens the ordinary page of a short, which goes on
+  from the same place. That doesn't bring it into the ordinary history.
 - A site's share in lists is the logarithm of its number of videos: 5,000 videos beside 4 and 6 million get
   a bit more than half as many places as each of the others. "Less" halves the share, and "More" doubles
   it. Searches use the same shares, not the number of results. Favourites ignore the size, because it says

@@ -270,7 +270,13 @@ private fun Seeker(video: OpenVideo, length: Long, modifier: Modifier, onSlide: 
 
 /** Where the video is, to go to another place. While someone slides, it says where they are. */
 @Composable
-fun PositionSlider(video: OpenVideo, length: Long, modifier: Modifier, onSlide: (Long?) -> Unit) {
+fun PositionSlider(
+    video: OpenVideo,
+    length: Long,
+    modifier: Modifier,
+    isVisible: Boolean = true,
+    onSlide: (Long?) -> Unit,
+) {
     val position by video.position.collectAsStateWithLifecycle()
     var chosen by remember(video) { mutableFloatStateOf(-1f) }
     val shown = if (chosen >= 0) (chosen * length).toLong() else position
@@ -296,9 +302,10 @@ fun PositionSlider(video: OpenVideo, length: Long, modifier: Modifier, onSlide: 
         },
         // Thin, as on Linux.
         thumb = {
-            Box(Modifier.size(14.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            val color = if (isVisible) MaterialTheme.colorScheme.primary else Color.Transparent
+            Box(Modifier.size(14.dp).background(color, CircleShape))
         },
-        track = { ProgressLine(it.value, height = 4.dp) },
+        track = { if (isVisible) ProgressLine(it.value, height = 4.dp) else Box(Modifier.fillMaxWidth()) },
     )
 }
 

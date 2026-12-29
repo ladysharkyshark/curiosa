@@ -81,6 +81,22 @@ abstract class UsesApp {
         find(result)
     }
 
+    /** Pauses a short, because its words and buttons fade out while it plays. */
+    protected fun pauseShort() {
+        val options = By.desc("Show the options")
+        for (step in 1..5) {
+            if (!device.hasObject(options)) {
+                find(By.res("playing short")).click()
+                find(options)
+            }
+            find(By.res("playing short")).click()
+            // If they faded just before, that only brought them back.
+            if (!device.wait(Until.gone(options), 6_000)) return
+        }
+        screenshot("problem-${test.methodName}")
+        throw AssertionError("the short doesn't pause")
+    }
+
     protected fun openMenu() = pressControl("Quality, speed, and subtitles", By.text("Speed"))
 
     protected fun press(words: String) = find(By.text(words)).click()
