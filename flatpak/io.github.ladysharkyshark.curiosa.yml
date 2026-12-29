@@ -46,6 +46,9 @@ modules:
       - -Dauto_features=disabled
       - -Dwayland=enabled
       - -Dmpegtsdemux=enabled
+    # The runtime has the same libraries. Only this one is patched.
+    post-install:
+      - find /app/lib -maxdepth 1 -name 'libgst*' ! -name 'libgstwayland-*' -delete
     sources:
       - &gstreamer
         type: git

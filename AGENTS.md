@@ -14,6 +14,7 @@ the others. So whatever the next one has to know belongs here, in `docs`, or in 
 | [Issues](https://github.com/ladysharkyshark/curiosa/issues) | Everything that is left to do |
 | [docs/decisions.md](docs/decisions.md) | What the owner decided. Don't reopen these without a reason |
 | [docs/building.md](docs/building.md) | Nix, CI, Android builds, and the tests |
+| [docs/flatpak.md](docs/flatpak.md) | Building the Flatpak, and why it is made this way |
 | [docs/releasing.md](docs/releasing.md) | How a new version gets to people. It needs nobody's approval |
 | [docs/video.md](docs/video.md) | Traps in GStreamer, Wayland and the compositors |
 | [docs/sites.md](docs/sites.md) | How the sites behave, and how to test with them without being blocked |
