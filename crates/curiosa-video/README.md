@@ -72,6 +72,11 @@ fn main() -> iced::Result {
 [`examples/player.rs`](https://github.com/ladysharkyshark/curiosa/blob/master/crates/curiosa-video/examples/player.rs)
 is a small player with controls on top of the video.
 
+On compositors that misinterpret BT.709 NV12 buffers, opt in with
+`Video::builder(uri).rgb_for_bt709(true).build()`. The library looks for a VA-API converter and an
+RGB DMA-BUF format that the compositor accepts. This uses more GPU time. The example player
+enables it with `CURIOSA_RGB_FOR_BT709=1`.
+
 ## What has to be installed
 
 GStreamer with these plugins. The names of the packages differ between distributions, and it is tested

@@ -134,7 +134,7 @@ fn make_video(pipeline: &str) {
 
 pub fn run(name: &str) {
     let result = match name {
-        "picture" | "hdr" => app(|app| {
+        "picture" | "picture_rgb_opt_in" | "hdr" => app(|app| {
             let side = container(space()).width(Fill).height(Fill);
             row![
                 stack![app.video(), center(colour_box(RED, 100.0))].width(Fill).height(Fill),
@@ -226,6 +226,7 @@ fn load() -> Video {
     let uri = |file| format!("file://{folder}/{file}");
     let with_subtitles = |file| Video::builder(&uri("green.webm")).subtitles(&uri(file)).build();
     let video = match name().as_str() {
+        "picture_rgb_opt_in" => Video::builder(&uri("green.webm")).rgb_for_bt709(true).build(),
         "missing_file" => Video::new(&uri("missing.webm")),
         "retry" => Video::new(&uri("later.webm")),
         name @ ("joined_hls" | "joined_hls_agent") => {
