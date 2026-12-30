@@ -69,7 +69,6 @@ Studio. The first time downloads several GB.
 | `android/build.sh :app:assembleTrial` | Only builds it: `android/app/build/outputs/apk/trial/app-trial.apk` |
 | `android/build.sh :app:lintRelease` | Android's own checks |
 | `android/build.sh :app:testSampleUnitTest` | Tests the core behind its Kotlin side, without Android |
-| `android/licenses.sh` | Lists the licenses of the Rust crates for the app, after changing dependencies |
 | `android/test.sh` | Uses the app in an emulator without a window. It needs `/dev/kvm` |
 | `android/test.sh --oldest` | The same on Android 14, the oldest one that the app runs on. CI does both |
 | `android/test.sh --update` | Like `android/test.sh`, and whether an update from the last release keeps what someone has |

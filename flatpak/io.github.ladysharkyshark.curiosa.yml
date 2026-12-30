@@ -110,7 +110,8 @@ modules:
         sed -i "s|^</component>|<releases><release version=\"$(release/version.sh)\" date=\"$(date +%F)\"/></releases>&|"
         flatpak/$FLATPAK_ID.metainfo.xml
       - install -Dm644 flatpak/$FLATPAK_ID.metainfo.xml -t /app/share/metainfo
-      - install -Dm644 LICENSE -t /app/share/licenses/$FLATPAK_ID
+      # The app shows the second one, but some people look here.
+      - install -Dm644 LICENSE crates/curiosa/licenses.json flatpak/LGPL-2.1.txt -t /app/share/licenses/$FLATPAK_ID
     sources:
       - type: dir
         path: ..

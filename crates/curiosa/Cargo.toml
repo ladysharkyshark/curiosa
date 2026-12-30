@@ -24,12 +24,13 @@ image = { version = "0.25", default-features = false, features = ["gif", "jpeg",
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system"] }
 log = "0.4"
 rfd = { version = "0.18", default-features = false, features = ["wayland", "xdg-portal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 curiosa-made-up = { path = "../curiosa-made-up" }
 minisign = "0.11.0"
-serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["sync", "time"] }
 zbus = { version = "6.10.0", default-features = false, features = ["default-rt", "service"] }

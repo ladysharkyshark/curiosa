@@ -1,4 +1,4 @@
-# Which licenses the Rust dependencies of the Android app may have. android/licenses.sh uses this.
+# Which licenses the Rust dependencies of the apps may have. licenses.sh uses this.
 # The first that fits wins, for crates that offer a choice.
 accepted = [
     "Apache-2.0",
@@ -13,7 +13,6 @@ accepted = [
     "CC0-1.0",
     "CDLA-Permissive-2.0",
 ]
-targets = ["aarch64-linux-android", "wasm32-unknown-unknown"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 private = { ignore = true }

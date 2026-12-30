@@ -93,6 +93,14 @@ setting-download-quality = Quality
 setting-at-once = At the same time
     .details = Downloads that run together
 
+## About Curiosa
+
+about = About Curiosa
+licenses = Licenses
+    .details = Of the free software, fonts and icons inside the app
+    .open = Show
+    .help = Click one to read its license.
+
 ## Keys
 
 keys = Keys

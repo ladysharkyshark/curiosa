@@ -65,9 +65,9 @@ cargo test --workspace --locked
 ```
 
 With `RUSTFLAGS=-Dwarnings` and `RUSTDOCFLAGS=-Dwarnings`, as in CI. Also run `./test-asan.sh` after
-changes to `curiosa-video`, `./android.sh` after changes to `curiosa-core`, and `nix build` after
-changes to `flake.nix` or dependencies. While you fix something, only repeat the tests that failed. A
-change to documents needs none of this.
+changes to `curiosa-video`, `./android.sh` after changes to `curiosa-core`, `nix build` after changes to
+`flake.nix` or dependencies, and `./licenses.sh` after changes to Rust dependencies. While you fix something, only
+repeat the tests that failed. A change to documents needs none of this.
 
 ## Changelog and releases
 

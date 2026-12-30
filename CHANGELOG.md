@@ -3,6 +3,12 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## 0.5.2
+
+- Linux: the settings list the free software, fonts and icons inside the app, with their licenses. They are below
+  "Privacy and backup".
+- Linux: the Tab key also reaches the buttons for export, import, deletion, and the folder of the downloads.
+
 ## 0.5.1
 
 - The settings say which version of Curiosa you have: at their end on Android, and below "Privacy and backup" on Linux.

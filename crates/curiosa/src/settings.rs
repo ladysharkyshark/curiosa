@@ -11,6 +11,7 @@ use iced::{Border, Center, Fill, Task, Theme, border, padding};
 use rfd::AsyncFileDialog;
 
 use crate::accounts::{self, Accounts};
+use crate::licenses::{self, Licenses};
 use crate::plugins::Plugins;
 use crate::site::{self, Options};
 use crate::{Element, SCROLL, downloads, lock, look, reach, watch};
@@ -51,6 +52,9 @@ pub enum Message {
     Tab(Tab),
     /// Opens the page of a site, or goes back to all of them.
     Open(Option<String>),
+    /// Opens the page with the licenses.
+    Licenses,
+    License(licenses::Message),
     /// Turns a site on or off.
     Site(String, bool),
     Remember(bool),
@@ -93,6 +97,8 @@ pub struct Settings {
     pub tab: Tab,
     /// The site whose page is open below [`Tab::Sites`].
     pub site: Option<String>,
+    /// The page below [`Tab::Privacy`], if it is open.
+    licenses: Option<Licenses>,
     asking: bool,
     /// While someone sets or removes the password.
     password: Option<Password>,
@@ -117,13 +123,22 @@ impl Settings {
             Message::Tab(tab) => {
                 self.tab = tab;
                 self.site = None;
+                self.licenses = None;
             }
             Message::Open(site) => {
                 self.site = site;
-                let top =
-                    operation::scroll_to(SCROLL, scrollable::AbsoluteOffset { x: 0.0, y: 0.0 });
+                self.licenses = None;
                 let shown = crate::Message::Accounts(accounts::Message::Shown);
-                return Task::batch([top, Task::done(shown)]);
+                return Task::batch([to_top(), Task::done(shown)]);
+            }
+            Message::Licenses => {
+                self.licenses = Some(Licenses::read());
+                return to_top();
+            }
+            Message::License(message) => {
+                if let Some(licenses) = &mut self.licenses {
+                    licenses.update(message);
+                }
             }
             Message::Site(site, on) => {
                 change(&|settings| toggle(&mut settings.sites_off, &site, !on));
@@ -201,6 +216,11 @@ impl Settings {
         Task::none()
     }
 
+    /// Whether "back" leads to one of the tabs.
+    pub fn has_page_open(&self) -> bool {
+        self.site.is_some() || self.licenses.is_some()
+    }
+
     pub fn view<'a>(
         &'a self,
         width: f32,
@@ -252,7 +272,10 @@ impl Settings {
                 Some(id) => site::view(width, core, id, options, accounts, plugins),
                 None => plugins.view(width, core),
             },
-            Tab::Privacy => self.privacy(width, core.library()),
+            Tab::Privacy => match &self.licenses {
+                Some(licenses) => licenses.view(),
+                None => self.privacy(width, core.library()),
+            },
             Tab::Keys => playback(width, core),
         };
         column![
@@ -303,7 +326,8 @@ impl Settings {
             Err(words) => text(words).style(text::warning),
         });
         let button = |words: String, press| {
-            look::filled(words, look::MEDIUM).style(look::secondary).on_press(message(press))
+            let button = look::filled(words, look::MEDIUM).style(look::secondary);
+            reach::button(button, Some(message(press)))
         };
         let asking = self.asking.then(|| {
             look::question(
@@ -334,7 +358,13 @@ impl Settings {
             ),
             asking,
             text(l10n().no_statistics()).style(text::secondary),
+            container(look::heading(l10n().about(), 22.0)).padding(padding::top(14)),
             text(crate::NAME).style(text::secondary),
+            setting(
+                l10n().licenses(),
+                l10n().licenses_details(),
+                button(l10n().licenses_open(), Message::Licenses),
+            ),
         ];
         columns(width, privacy.into(), backup.into())
     }
@@ -405,6 +435,10 @@ pub fn open(site: Option<String>) -> crate::Message {
     message(Message::Open(site))
 }
 
+fn to_top() -> Task<crate::Message> {
+    operation::scroll_to(SCROLL, scrollable::AbsoluteOffset { x: 0.0, y: 0.0 })
+}
+
 /// Puts a site into a list, or takes it out.
 pub fn toggle(sites: &mut Vec<String>, site: &str, on: bool) {
     sites.retain(|other| other != site);
@@ -452,9 +486,8 @@ fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
     });
     let at_once =
         at_once.font(look::BOLD).padding([10, 14]).style(look::choices).menu_style(look::menu);
-    let folder = look::filled(l10n().change(), look::MEDIUM)
-        .style(look::secondary)
-        .on_press(message(Message::AskFolder));
+    let folder = look::filled(l10n().change(), look::MEDIUM).style(look::secondary);
+    let folder = reach::button(folder, Some(message(Message::AskFolder)));
     let playback = column![
         look::heading(l10n().playback(), 22.0),
         setting(

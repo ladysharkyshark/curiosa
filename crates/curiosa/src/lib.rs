@@ -10,6 +10,7 @@ mod discussion;
 mod downloads;
 mod filters;
 mod history;
+mod licenses;
 mod list;
 mod lock;
 mod look;
@@ -1134,7 +1135,7 @@ impl App {
 
     fn back(&mut self) -> Task<Message> {
         if let Some(Page::Settings(page)) = self.pages.last_mut()
-            && page.site.is_some()
+            && page.has_page_open()
         {
             return page.update(settings::Message::Open(None), self.core.library());
         }
@@ -1289,7 +1290,8 @@ impl App {
             Key::Character("?") if !self.fullscreen => {
                 let task = self.go(Place::Settings);
                 if let Some(Page::Settings(page)) = self.pages.last_mut() {
-                    page.tab = settings::Tab::Keys;
+                    let keys = settings::Message::Tab(settings::Tab::Keys);
+                    return Task::batch([task, page.update(keys, self.core.library())]);
                 }
                 return task;
             }

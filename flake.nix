@@ -93,8 +93,6 @@
             toolchain
             android.androidsdk
             jdk
-            pkgs.cargo-about # For licenses.sh, together with jq.
-            pkgs.jq
             pkgs.cmake # Builds BoringSSL, for `wreq`, and Git patches it.
             pkgs.ffmpeg-headless # Makes the test videos.
             pkgs.git
@@ -176,7 +174,9 @@
       mkDevShell = extraPackages: pkgs.mkShell {
         packages = [
           rust
+          pkgs.cargo-about # For licenses.sh, together with jq.
           pkgs.cargo-deny # Looks for problems of the dependencies.
+          pkgs.jq
           pkgs.pkg-config
           pkgs.weston # The compositor that the tests run in, without a screen.
           pkgs.niri # Another one, which treats subsurfaces differently.

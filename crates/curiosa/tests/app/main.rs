@@ -635,6 +635,12 @@ impl Test {
         self.click(330, 114);
         std::thread::sleep(Duration::from_millis(500));
         self.expect("settings, privacy", |_| true);
+        // The last button.
+        self.press(-1);
+        self.expect("licenses", |_| true);
+        // The way back is the fourth button, after the tabs.
+        self.press(9);
+        self.expect("text of a license", |p| share(p, is_menu) > 0.4);
         self.run("wtype", &["?"]);
         std::thread::sleep(Duration::from_millis(500));
         self.expect("settings, keys", |_| true);
