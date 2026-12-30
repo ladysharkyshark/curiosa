@@ -3,8 +3,9 @@
 A release has the same version for both apps. Android gets a signed APK on GitHub's
 [releases page](https://github.com/ladysharkyshark/curiosa/releases), where
 [Obtainium](https://obtainium.imranr.dev) finds it and keeps the app up to date. Linux gets a
-[Flatpak](flatpak.md) there, which isn't signed and doesn't update by itself, and a tag, so that
-`nix run github:ladysharkyshark/curiosa/v1.2.3` starts exactly that version.
+[Flatpak](flatpak.md) there, and a tag, so that `nix run github:ladysharkyshark/curiosa/v1.2.3` starts exactly that
+version. Once the owner made [a key for it](#the-flatpaks-key), the Flatpak is signed, and GitHub Pages gets a repository
+that it updates from.
 
 It works like the releases of [Obelus](https://github.com/ladysharkyshark/obelus), except that nothing
 waits for an approval on GitHub. The owner says yes before the version is raised instead, since 2026-12-30.
@@ -65,7 +66,7 @@ update them:
 - Gradle finds its own libraries. If one has a license that isn't allowed yet, the build stops, and
   `android/app/build.gradle.kts` says what to do.
 
-## The signing key
+## The signing key for Android
 
 Android only installs an update that is signed with the same key as the installed app. If the key is lost,
 nobody can update any more. If someone else gets it, they can make updates that phones accept.
@@ -94,6 +95,31 @@ It needs `gh` to be logged in. [make-key.sh](../release/make-key.sh) makes a key
 the environment on GitHub, and leaves both files in `~/curiosa-release-key`. They belong in a password
 manager, and then the folder can go. If it stops in the middle, delete the folder and start again. It refuses
 to replace a key that GitHub has.
+
+## The Flatpak's key
+
+An installed Flatpak only takes updates that are signed with the key it was installed with. If the key is lost, everyone
+has to remove the app and install it again.
+
+- The owner makes it once:
+
+  ```sh
+  nix run github:ladysharkyshark/curiosa#make-flatpak-key
+  ```
+
+  It needs `gh` to be logged in. [make-flatpak-key.sh](../release/make-flatpak-key.sh) switches on GitHub Pages, sets up
+  the environment `flatpak`, and leaves the key in `~/curiosa-flatpak-key`. It belongs in a password manager, and then the
+  folder can go. If it stops in the middle, delete the folder and start again. It refuses to replace a key that GitHub
+  has.
+- **No agent makes this key, sees it or asks for it.** What is above about misusing the key for Android counts here too.
+- The job that signs the Flatpak doesn't have the key for Android, and the job for Android doesn't have this one. The
+  job that writes to GitHub Pages has neither.
+- The variable `FLATPAK_FINGERPRINT` of the repository switches the signing on. Without it, a release has the Flatpak
+  as CI built it, and nothing changes on GitHub Pages. Don't remove it after the first signed release: installed
+  Flatpaks would stay at their version.
+- The address of the site can't change either, because every installed Flatpak asks there.
+
+If the job `pages` fails, the release is there but installed Flatpaks don't find it. Run the job again.
 
 ## The trial app
 

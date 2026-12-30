@@ -54,10 +54,55 @@ jobs:
           ./release/version.sh notes
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
+  # Signs the Flatpak and makes the site that it updates from, once the owner made the key for it. Until then the
+  # release has the Flatpak as CI built it. Only runs our own few lines and Ubuntu's tools, because the key is here.
+  flatpak:
+    needs: check
+    if: needs.check.outputs.version && vars.FLATPAK_FINGERPRINT
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Has the key for the Flatpak, and not the one for Android. Only jobs on master get it.
+    environment: flatpak
+    permissions:
+      actions: read # For the files of the other workflow.
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flatpak
+          path: ${{ runner.temp }}/flatpak
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - run: sudo apt-get update && sudo apt-get install --yes flatpak ostree
+      - name: Sign
+        env:
+          FLATPAK_KEY: ${{ secrets.FLATPAK_KEY }}
+          FLATPAK_FINGERPRINT: ${{ vars.FLATPAK_FINGERPRINT }}
+        run: |
+          mkdir "$RUNNER_TEMP/signed"
+          ./release/sign-flatpak.sh "$RUNNER_TEMP/flatpak/curiosa.flatpak" "$RUNNER_TEMP/signed/curiosa.flatpak" \
+            "$RUNNER_TEMP/site"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-flatpak
+          path: ${{ runner.temp }}/signed/curiosa.flatpak
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
   # Only runs our own few lines and GitHub's and Google's tools, because the key is here.
   sign:
-    needs: check
-    if: needs.check.outputs.version
+    needs: [check, flatpak]
+    # Also without the job before, but not if it failed.
+    if: >-
+      !cancelled() && needs.check.outputs.version
+      && (needs.flatpak.result == 'success' || needs.flatpak.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Has the key. Only jobs on master get it.
@@ -80,9 +125,9 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: flatpak
+          name: ${{ needs.flatpak.result == 'success' && 'signed-flatpak' || 'flatpak' }}
           path: ${{ runner.temp }}/flatpak
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ needs.flatpak.result == 'success' && github.run_id || github.event.workflow_run.id }}
           github-token: ${{ github.token }}
       - name: Sign
         env:
@@ -99,3 +144,18 @@ jobs:
           mv "$RUNNER_TEMP/flatpak/curiosa.flatpak" "$RUNNER_TEMP/curiosa-$VERSION.flatpak"
           gh release create "v$VERSION" "$RUNNER_TEMP/curiosa-$VERSION."{apk,flatpak} --target "$COMMIT" \
             --title "Curiosa $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+  # Installed Flatpaks find the new version from here on. After the release, so that both have the same one.
+  pages:
+    needs: [flatpak, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      id-token: write # Proves to GitHub Pages which workflow this is.
+      pages: write
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

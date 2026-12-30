@@ -1,7 +1,50 @@
 # The Flatpak
 
-For people without Nix. Each release has it as `curiosa-VERSION.flatpak`, which doesn't update by itself. The build
-file is [flatpak/io.github.ladysharkyshark.curiosa.yml](../flatpak/io.github.ladysharkyshark.curiosa.yml).
+For people without Nix. Each release has it as `curiosa-VERSION.flatpak`. The build file is
+[flatpak/io.github.ladysharkyshark.curiosa.yml](../flatpak/io.github.ladysharkyshark.curiosa.yml).
+
+## Updates
+
+They need a key that only the owner can make ([how](releasing.md#the-flatpaks-key)). The first release after that is the
+first one with updates. Everything up to 0.6.0 has none.
+
+- The release puts a signed Flatpak repository on GitHub Pages, at `https://ladysharkyshark.github.io/curiosa/repo`.
+  It only has the newest version. [sign-flatpak.sh](../release/sign-flatpak.sh) makes it from the file that CI built.
+- `flatpak install --user https://ladysharkyshark.github.io/curiosa/curiosa.flatpakref` installs from there. The file
+  on the releases page is signed too, and gets its updates from the same place.
+- Flatpak looks for updates when someone runs `flatpak update`. GNOME Software and KDE Discover can do that by
+  themselves. Without them, a timer can:
+
+  ```ini
+  # ~/.config/systemd/user/flatpak-update.service
+  [Service]
+  Type=oneshot
+  ExecStart=flatpak update --user --assumeyes --noninteractive
+
+  # ~/.config/systemd/user/flatpak-update.timer
+  [Timer]
+  OnCalendar=daily
+  Persistent=true
+
+  [Install]
+  WantedBy=timers.target
+  ```
+
+  `systemctl --user enable --now flatpak-update.timer` starts it. It updates all Flatpaks of that user. An app that is
+  open stays as it is until it is started again.
+- Flatpak refuses updates that are signed with another key. [test-update.sh](../flatpak/test-update.sh) tries all this
+  in CI, with keys that it throws away.
+
+**From a version without updates:** remove it, and install it from the address above. The library, logins and settings
+stay, as long as nobody adds `--delete-data`:
+
+```sh
+flatpak uninstall --user io.github.ladysharkyshark.curiosa
+flatpak install --user https://ladysharkyshark.github.io/curiosa/curiosa.flatpakref
+```
+
+Installing the new file over the old version also brings updates, but Flatpak then never checks who signed them. It keeps
+that setting from the old file, which had no signature.
 
 ## Building it
 

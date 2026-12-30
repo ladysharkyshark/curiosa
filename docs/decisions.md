@@ -102,6 +102,7 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 **The Flatpak** ([how it is made](flatpak.md))
 
 - It isn't on Flathub. Each release on GitHub has the file.
+- It updates itself from a signed repository on GitHub Pages, with a key that the owner makes.
 - It doesn't copy logins from browsers like Chromium for now, because that needs the desktop's keyring.
 
 **Development**

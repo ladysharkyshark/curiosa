@@ -305,6 +305,13 @@
         text = builtins.readFile ./release/make-key.sh;
       };
 
+      # Makes the key for the Flatpak's updates. The owner runs it once.
+      makeFlatpakKey = pkgs.writeShellApplication {
+        name = "make-flatpak-key";
+        runtimeInputs = [ pkgs.gawk pkgs.gh pkgs.gnupg ];
+        text = builtins.readFile ./release/make-flatpak-key.sh;
+      };
+
       # Lets GitHub sign our plugins. The owner runs it once.
       sharePluginKey = pkgs.writeShellApplication {
         name = "share-plugin-key";
@@ -358,7 +365,7 @@
       ] ++ pkgs.lib.concatLists (pkgs.lib.mapAttrsToList (name: value: [ "--set" name value ]) environment);
     in
     {
-      packages.${system} = { default = curiosa; inherit curiosa plugins publish; make-release-key = makeReleaseKey; share-plugin-key = sharePluginKey; };
+      packages.${system} = { default = curiosa; inherit curiosa plugins publish; make-release-key = makeReleaseKey; make-flatpak-key = makeFlatpakKey; share-plugin-key = sharePluginKey; };
 
       devShells.${system} = {
         # Two coding agents, and what they read the issues with.
