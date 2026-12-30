@@ -45,8 +45,7 @@ class CuriosaApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         startLog(noBackupFilesDir.resolve("log").path)
         logCrashes()
-        val version = packageManager.getPackageInfo(packageName, 0).versionName
-        logLine(Level.INFO, "Curiosa $version on ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
+        logLine(Level.INFO, "Curiosa ${version()} on ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
         logLastEnd()
         scope.launch {
             _start.value =

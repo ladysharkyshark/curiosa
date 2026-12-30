@@ -22,7 +22,7 @@ mute = Mute
 ## Settings
 
 open-links = Open links to videos
-    .details = Allow this for each site in Android's settings. You can also share any link with Curiosa
+    .details = On the page that opens, allow the addresses of each site, on some phones after "Add link". You can also share any link with Curiosa
 something-wrong = If something doesn't work
 log = Log
     .details = What Curiosa did, without titles or addresses. You can share it.

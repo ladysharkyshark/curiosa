@@ -50,7 +50,7 @@ again. So a list can be a little old. R, or the button next to the search, loads
 ## Links from other apps
 
 On Android, Curiosa can open links to videos on PornHub, RedGIFs, xHamster and XVideos. Press "Open links to videos"
-in the settings, and allow the sites on Android's page. For each there are two entries: `*.pornhub.com` is for
+in the settings. On the page that opens, press "Add link", which some phones call something else, and allow the sites. For each there are two entries: `*.pornhub.com` is for
 `www.pornhub.com` and the languages, and `pornhub.com` for links without either.
 
 Some browsers keep a link to themselves, above all if it leads to the site that is open already. Then share it, and

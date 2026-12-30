@@ -3,6 +3,12 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## Next
+
+- The settings say which version of Curiosa you have: at their end on Android, and below "Privacy and backup" on Linux.
+- The settings no longer say that RedGIFs is searched. Its videos are only in Shorts.
+- Android: "Open links to videos" says what to do on the page that it opens.
+
 ## 0.5.0
 
 - PornHub: an interrupted download starts from zero even less often, because the app asks the site more patiently for

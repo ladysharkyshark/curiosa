@@ -74,7 +74,7 @@ speed-times = { $speed }×
 
 ## Why a video doesn't play
 
-play-missing-plugin = A part of GStreamer is missing. Start Curiosa with `nix run`.
+play-missing-plugin = A part of GStreamer is missing. Install Curiosa again, or start it with Nix.
 play-not-wayland = Videos only work on Wayland.
 play-display = The compositor can't show the video.
 play-refused = The site didn't send the video. Its address may have expired, so try again.

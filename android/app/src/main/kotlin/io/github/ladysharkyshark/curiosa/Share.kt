@@ -45,6 +45,9 @@ fun Context.shareFile(name: String, text: String) {
     startActivity(Intent.createChooser(send, null))
 }
 
+/** Which version of Curiosa this is, such as "1.2.3". */
+fun Context.version(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+
 /** Opens Android's page where someone allows which links Curiosa opens. */
 fun Context.chooseLinks() {
     val own = Uri.fromParts("package", packageName, null)

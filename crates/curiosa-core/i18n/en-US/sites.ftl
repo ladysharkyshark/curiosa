@@ -15,6 +15,8 @@ site-off = Turned off
 site-needs-server = Needs the address of your server in its settings
 site-needs-login = Needs a login in its settings
 site-on = Is searched and shown
+# For a site that has nothing else.
+site-on-shorts = Is shown in Shorts
 # This and the next two follow one of those above, after a period.
 site-own-file = This is your own file, without updates
 site-without-repo = It gets no updates, because its repository isn't in the list below
@@ -121,7 +123,7 @@ login-not-incognito = Not possible while incognito
 make-token = Make a token
 # $site (String)
 make-token-where = Make a token for Curiosa in your account on { $site }
-no-browser = There is no browser here to copy a login from
+no-browser = No browser was found to copy a login from, such as Firefox or LibreWolf
 # $browser (String)
 copy-from = Copy from { $browser }
 copy-login = Log in to the site in your browser, then copy the login from there

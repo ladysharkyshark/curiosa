@@ -334,6 +334,7 @@ impl Settings {
             ),
             asking,
             text(l10n().no_statistics()).style(text::secondary),
+            text(crate::NAME).style(text::secondary),
         ];
         columns(width, privacy.into(), backup.into())
     }

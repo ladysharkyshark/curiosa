@@ -70,6 +70,9 @@ const NARROW: f32 = 900.0;
 /// How long the window is not in use before it locks, if someone wants that.
 const AWAY: Duration = Duration::from_secs(5 * 60);
 
+/// With the version, for people who report a problem.
+pub const NAME: &str = concat!("Curiosa ", env!("CARGO_PKG_VERSION"));
+
 /// Opens the window, and returns when it is closed. With words, it starts with a search.
 pub fn run(core: Core, words: &str) -> iced::Result {
     // The name in the system's sound settings.
