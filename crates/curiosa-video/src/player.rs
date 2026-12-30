@@ -13,6 +13,7 @@ use gstreamer_video::prelude::*;
 use iced::futures::Stream;
 use raw_window_handle::HasWindowHandle;
 
+use crate::color;
 use crate::subtitles::{File, Line, SubtitleTrack, Subtitles};
 use crate::wayland::{Area, Awake, Display, Rect, Stage};
 
@@ -157,9 +158,19 @@ pub struct VideoBuilder {
     uri: String,
     subtitles: Option<String>,
     headers: Headers,
+    rgb_for_bt709: bool,
 }
 
 impl VideoBuilder {
+    /// Converts compatible BT.709 NV12 DMA-BUF frames to RGB on the GPU before sending them to
+    /// Wayland. This helps on compositors that do not use the video's matrix and range. It costs
+    /// extra GPU time and is off by default. Playback uses its usual path when the converter or
+    /// a compatible RGB DMA-BUF format is unavailable.
+    pub fn rgb_for_bt709(mut self, enabled: bool) -> Self {
+        self.rgb_for_bt709 = enabled;
+        self
+    }
+
     /// Adds subtitles from another URI, such as an SRT or WebVTT file. They are one of the
     /// [`Video::subtitle_tracks`], and start out hidden like the others.
     pub fn subtitles(mut self, uri: &str) -> Self {
@@ -188,7 +199,7 @@ impl VideoBuilder {
     /// The same as for [`Video::new`]. Problems with the subtitles are reported as an
     /// [`Event::SubtitlesFailed`] later.
     pub fn build(self) -> Result<Video, Error> {
-        Video::create(&self.uri, self.subtitles.as_deref(), self.headers)
+        Video::create(self)
     }
 }
 
@@ -264,6 +275,7 @@ pub(crate) struct Player {
     id: u64,
     pipeline: gst::Element,
     volume: gst::Element,
+    rgb_for_bt709: bool,
     control: Mutex<Control>,
     /// Separate from `control`, because GStreamer's threads change it, and `control` is locked while
     /// waiting for them. If both are needed, `control` is locked first.
@@ -345,10 +357,16 @@ impl Video {
 
     /// The same as [`Self::new`], but with more options.
     pub fn builder(uri: &str) -> VideoBuilder {
-        VideoBuilder { uri: uri.into(), subtitles: None, headers: Headers::default() }
+        VideoBuilder {
+            uri: uri.into(),
+            subtitles: None,
+            headers: Headers::default(),
+            rgb_for_bt709: false,
+        }
     }
 
-    fn create(uri: &str, subtitles: Option<&str>, headers: Headers) -> Result<Self, Error> {
+    fn create(builder: VideoBuilder) -> Result<Self, Error> {
+        let VideoBuilder { uri, subtitles, headers, rgb_for_bt709 } = builder;
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
         gst::init().map_err(|error| Error::new(ErrorKind::MissingPlugin, error.to_string()))?;
@@ -389,6 +407,7 @@ impl Video {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             pipeline,
             volume,
+            rgb_for_bt709,
             control: Mutex::new(Control {
                 screen: None,
                 failed_window: None,
@@ -431,7 +450,7 @@ impl Video {
             .spawn(move || listener.listen(&bus))
             .map_err(|error| Error::new(ErrorKind::Other, error.to_string()))?;
         let mut video = Self { player, bus: Some(bus), subtitle_file: None };
-        if let Some(uri) = subtitles {
+        if let Some(uri) = subtitles.as_deref() {
             let weak = Arc::downgrade(&video.player);
             let file = File::read(uri, &headers, move |result| {
                 let Some(player) = weak.upgrade() else { return };
@@ -1063,7 +1082,8 @@ impl Player {
             let _ = self.pipeline.set_state(gst::State::Null);
         }
         self.subtitles().stop();
-        self.pipeline.set_property("video-sink", &sink);
+        let video_sink = if self.rgb_for_bt709 { color::rgb_sink(&sink) } else { None };
+        self.pipeline.set_property("video-sink", video_sink.as_ref().unwrap_or(&sink));
         stage.show();
         control.screen = Some(Screen { window, stage, sink, area, visible: true, awake: None });
         control.failed_window = None;

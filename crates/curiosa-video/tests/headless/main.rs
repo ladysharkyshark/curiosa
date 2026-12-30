@@ -28,6 +28,7 @@ type Test = fn(&Path);
 
 const TESTS: &[(&str, Test)] = &[
     ("picture", picture),
+    ("picture_rgb_opt_in", |videos| check_picture(videos, "picture_rgb_opt_in")),
     ("hdr", hdr),
     ("scrolled", scrolled),
     ("cropped", |videos| cropped(Weston::fullscreen(), videos)),
@@ -191,8 +192,13 @@ fn expect_colours(weston: &Weston, expected: &[((u32, u32), [u8; 3])]) {
 
 /// A video with a box on top of it, next to a blue area.
 fn picture(videos: &Path) {
+    check_picture(videos, "picture");
+}
+
+/// The RGB opt-in also has to play on a compositor without any hardware buffers.
+fn check_picture(videos: &Path, name: &str) {
     let weston = Weston::fullscreen();
-    let app = App::start("picture", &weston, videos);
+    let app = App::start(name, &weston, videos);
     app.wait_for("playing");
     expect_colours(
         &weston,

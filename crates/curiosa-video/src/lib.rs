@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+mod color;
 mod hole;
 mod player;
 mod renderer;

@@ -3,6 +3,7 @@
 //! `cargo run --release --example player -- video.mp4 subtitles.srt`
 //!
 //! Some servers only send a video to their own site. `REFERER=https://… cargo run …` helps there.
+//! Set `CURIOSA_RGB_FOR_BT709=1` to try the library's GPU color conversion.
 
 use std::time::Duration;
 
@@ -41,8 +42,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let video = uri(sources.next().ok_or("Give a file or URL to play")?)?;
     let subtitles = sources.next().map(uri).transpose()?;
     let referer = std::env::var("REFERER").ok();
+    let rgb_for_bt709 = std::env::var("CURIOSA_RGB_FOR_BT709").as_deref() == Ok("1");
     let load = move || {
-        let mut builder = Video::builder(&video);
+        let mut builder = Video::builder(&video).rgb_for_bt709(rgb_for_bt709);
         if let Some(subtitles) = &subtitles {
             builder = builder.subtitles(subtitles);
         }

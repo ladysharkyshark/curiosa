@@ -107,3 +107,9 @@ of elapsed time on each engine, from the DRM counters:
 With two stages, the player's 4K compute time was 49%. These runs used generated bars at a fixed
 size. They measured engine time, without measuring power or counting dropped frames. All captures
 and measurements came from headless compositors.
+
+Library callers can opt in per video with `VideoBuilder::rgb_for_bt709(true)`. It switches compatible
+BT.709 NV12 DMA-BUF to a single VA-API RGB conversion when the converter and the sink agree on an
+RGB format and modifier. Software-decoded, HDR and other inputs use the usual path. The example
+player enables the option with `CURIOSA_RGB_FOR_BT709=1`. The Curiosa settings control is tracked in
+[#67](https://github.com/ladysharkyshark/curiosa/issues/67).
