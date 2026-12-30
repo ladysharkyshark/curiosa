@@ -5,33 +5,14 @@ For people without Nix. Each release has it as `curiosa-VERSION.flatpak`. The bu
 
 ## Updates
 
-They need a key that only the owner can make ([how](releasing.md#the-flatpaks-key)). The first release after that is the
-first one with updates. Everything up to 0.6.0 has none.
+The first release after 0.6.0 is the first one with updates. They are signed with [a key](releasing.md#the-flatpaks-key)
+that only the owner and GitHub have.
 
 - The release puts a signed Flatpak repository on GitHub Pages, at `https://ladysharkyshark.github.io/curiosa/repo`.
   It only has the newest version. [sign-flatpak.sh](../release/sign-flatpak.sh) makes it from the file that CI built.
 - `flatpak install --user https://ladysharkyshark.github.io/curiosa/curiosa.flatpakref` installs from there. The file
   on the releases page is signed too, and gets its updates from the same place.
-- Flatpak looks for updates when someone runs `flatpak update`. GNOME Software and KDE Discover can do that by
-  themselves. Without them, a timer can:
-
-  ```ini
-  # ~/.config/systemd/user/flatpak-update.service
-  [Service]
-  Type=oneshot
-  ExecStart=flatpak update --user --assumeyes --noninteractive
-
-  # ~/.config/systemd/user/flatpak-update.timer
-  [Timer]
-  OnCalendar=daily
-  Persistent=true
-
-  [Install]
-  WantedBy=timers.target
-  ```
-
-  `systemctl --user enable --now flatpak-update.timer` starts it. It updates all Flatpaks of that user. An app that is
-  open stays as it is until it is started again.
+- New versions come with `flatpak update`.
 - Flatpak refuses updates that are signed with another key. [test-update.sh](../flatpak/test-update.sh) tries all this
   in CI, with keys that it throws away.
 

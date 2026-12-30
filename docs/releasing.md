@@ -4,8 +4,8 @@ A release has the same version for both apps. Android gets a signed APK on GitHu
 [releases page](https://github.com/ladysharkyshark/curiosa/releases), where
 [Obtainium](https://obtainium.imranr.dev) finds it and keeps the app up to date. Linux gets a
 [Flatpak](flatpak.md) there, and a tag, so that `nix run github:ladysharkyshark/curiosa/v1.2.3` starts exactly that
-version. Once the owner made [a key for it](#the-flatpaks-key), the Flatpak is signed, and GitHub Pages gets a repository
-that it updates from.
+version. The Flatpak is signed with [a key of its own](#the-flatpaks-key), and GitHub Pages gets a repository that it
+updates from.
 
 It works like the releases of [Obelus](https://github.com/ladysharkyshark/obelus), except that nothing
 waits for an approval on GitHub. The owner says yes before the version is raised instead, since 2026-12-30.
@@ -101,7 +101,7 @@ to replace a key that GitHub has.
 An installed Flatpak only takes updates that are signed with the key it was installed with. If the key is lost, everyone
 has to remove the app and install it again.
 
-- The owner makes it once:
+- The owner made it on 2026-12-30. This is only needed again if it is lost:
 
   ```sh
   nix run github:ladysharkyshark/curiosa#make-flatpak-key
