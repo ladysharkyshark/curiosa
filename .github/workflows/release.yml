@@ -1,4 +1,4 @@
-# Releases a new version by itself, once CI passed on master. Nobody has to approve anything.
+# Releases a new version by itself, once CI passed on master. The owner says yes before someone raises the version.
 # docs/releasing.md explains how, and what it needs.
 # It publishes exactly the files that CI built and tested, and compiles nothing itself.
 name: Release

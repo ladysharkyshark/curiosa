@@ -6,15 +6,15 @@ A release has the same version for both apps. Android gets a signed APK on GitHu
 [Flatpak](flatpak.md) there, which isn't signed and doesn't update by itself, and a tag, so that
 `nix run github:ladysharkyshark/curiosa/v1.2.3` starts exactly that version.
 
-It works like the releases of [Obelus](https://github.com/ladysharkyshark/obelus), except that nobody
-approves anything. The owner wanted that on 2026-12-28.
+It works like the releases of [Obelus](https://github.com/ladysharkyshark/obelus), except that nothing
+waits for an approval on GitHub. The owner says yes before the version is raised instead, since 2026-12-30.
 
 ## Making one
 
-Whoever finishes something that people notice also releases it. Several changes on one day can share a
-release. Nobody has to ask the owner first.
+Several changes can share a release. Changes without a raised version can go to `master` at any time.
 
-1. Look through the list below.
+1. Look through the list below. Then tell the owner what would be in the release, and **wait for a yes**. It counts for
+   this release only.
 2. In [CHANGELOG.md](../CHANGELOG.md), change the heading "Next" to the new version, such as `## 1.2.3`.
 3. In `Cargo.toml`, write the same version below `[workspace.package]`. Run `cargo update --workspace`, so that
    `Cargo.lock` has it too.
