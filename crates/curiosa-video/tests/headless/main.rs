@@ -35,6 +35,7 @@ const TESTS: &[(&str, Test)] = &[
     ("cropped", |videos| cropped(Weston::fullscreen(), videos)),
     // Niri moves subsurfaces at other times than Weston.
     ("cropped_in_niri", |videos| cropped(Weston::with_niri(), videos)),
+    ("marker_during_capture", marker_during_capture),
     ("hidden", hidden),
     ("awake", awake),
     ("controls", |videos| exits("controls", videos)),
@@ -177,24 +178,42 @@ fn exits(name: &str, videos: &Path) {
 
 /// Waits until these places have these colours.
 fn expect_colours(weston: &Weston, expected: &[((u32, u32), [u8; 3])]) {
-    expect_colours_while(weston, expected, || {});
+    check_pictures(|| weston.screenshot(), expected);
 }
 
 /// A later view can show the same green picture. Stop at the end of the first one.
-fn first_picture(app: &App, weston: &Weston, until: &str) {
-    expect_colours_while(weston, &[((400, 300), GREEN)], || {
-        for line in app.lines.try_iter() {
-            assert_ne!(line, until, "the first picture was missing before {until:?}");
-            println!("  {line}");
-        }
-    });
+fn first_picture(lines: &Receiver<String>, capture: impl Fn() -> image::RgbImage, until: &str) {
+    check_pictures(
+        || {
+            for line in lines.try_iter() {
+                assert_ne!(line, until, "the first picture was missing before {until:?}");
+                println!("  {line}");
+            }
+            capture()
+        },
+        &[((400, 300), GREEN)],
+    );
 }
 
-fn expect_colours_while(weston: &Weston, expected: &[((u32, u32), [u8; 3])], check: impl Fn()) {
+/// The app changes views while the screenshooter is still encoding the green frame.
+fn marker_during_capture(_: &Path) {
+    let (sender, lines) = channel();
+    first_picture(
+        &lines,
+        || {
+            let picture = image::RgbImage::from_pixel(800, 600, image::Rgb(GREEN));
+            sender.send(String::from("hidden")).unwrap();
+            picture
+        },
+        "hidden",
+    );
+    assert_eq!(lines.try_recv().unwrap(), "hidden");
+}
+
+fn check_pictures(capture: impl Fn() -> image::RgbImage, expected: &[((u32, u32), [u8; 3])]) {
     let start = Instant::now();
     loop {
-        let picture = weston.screenshot();
-        check();
+        let picture = capture();
         let wrong: Vec<_> = expected
             .iter()
             .map(|&((x, y), colour)| ((x, y), picture.get_pixel(x, y).0, colour))
@@ -326,7 +345,7 @@ fn hidden(videos: &Path) {
     let weston = Weston::fullscreen();
     let app = App::start("hidden", &weston, videos);
     app.wait_for("playing");
-    first_picture(&app, &weston, "hidden");
+    first_picture(&app.lines, || weston.screenshot(), "hidden");
     app.wait_for("hidden");
     // The window is transparent there.
     expect_colours(&weston, &[((400, 300), MAGENTA)]);
@@ -353,7 +372,7 @@ fn joined_hls(name: &str, videos: &Path) {
     let weston = Weston::fullscreen();
     let app = App::start(name, &weston, videos);
     app.wait_for("playing");
-    first_picture(&app, &weston, "second part");
+    first_picture(&app.lines, || weston.screenshot(), "second part");
     app.wait_for("second part");
     expect_colours(&weston, &[((400, 300), BLUE)]);
 }
