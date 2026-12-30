@@ -49,7 +49,8 @@ Someone else's plugin can add another one. [How that works](docs/using.md#more-s
 
 For adults only. Curiosa is young, and some things haven't been tried much. If something doesn't work, please
 [open an issue](https://github.com/ladysharkyshark/curiosa/issues/new), and add
-[the log](docs/using.md#when-something-doesnt-work) if you can.
+[the log](docs/using.md#when-something-doesnt-work) if you can. If it puts people at risk,
+[report it privately](SECURITY.md) instead.
 
 **Android:** you need Android 14 or newer and a 64-bit ARM phone. Download the APK from the
 [latest release](https://github.com/ladysharkyshark/curiosa/releases/latest). To get updates by themselves, add
