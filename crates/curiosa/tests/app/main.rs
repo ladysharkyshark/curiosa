@@ -23,6 +23,7 @@ use curiosa_core::{
     Cookie, Core, DownloadState, Engine, InstalledPlugin, Library, PlaylistId, Plugins,
     SettingValue, Share, SiteCreator, SiteNiche, SiteVideo,
 };
+use curiosa_video::ColorSupport;
 use weston::Weston;
 
 type Rgb = [u8; 3];
@@ -51,7 +52,9 @@ fn main() {
         let core = runtime.block_on(fake::core(&folder));
         runtime.block_on(core.log_in("alpha", vec![cookie], Engine::Firefox)).unwrap();
         drop(runtime);
-        curiosa::run(core, "").unwrap();
+        // As on a desktop with the wrong colors, and a GPU that could correct them.
+        let colors = || Some(ColorSupport::Convertible);
+        curiosa::run_with(core, "", colors).unwrap();
         return;
     }
     back_up();
@@ -73,7 +76,7 @@ fn main() {
     test.follow_niches();
     test.look_at_library();
     test.download(folder.path());
-    test.change_settings();
+    test.change_settings(folder.path());
     test.manage_plugins(folder.path());
     test.use_account(folder.path());
     test.set_up_site(folder.path());
@@ -243,6 +246,8 @@ impl Test {
             .env("HOME", folder)
             .env_remove("XDG_CONFIG_HOME")
             .env("DBUS_SESSION_BUS_ADDRESS", bus.unwrap_or("unix:path=/nowhere"))
+            // The power mode of the computer changes nothing here.
+            .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nowhere")
             // No sound, also where there are speakers.
             .env(
                 "GST_PLUGIN_FEATURE_RANK",
@@ -661,7 +666,7 @@ impl Test {
         std::fs::remove_file(folder.join(fake::OFFLINE)).unwrap();
     }
 
-    fn change_settings(&mut self) {
+    fn change_settings(&mut self, folder: &Path) {
         self.open(772, "settings, sites");
         self.click(330, 114);
         std::thread::sleep(Duration::from_millis(500));
@@ -669,6 +674,18 @@ impl Test {
         self.run("wtype", &["?"]);
         std::thread::sleep(Duration::from_millis(500));
         self.expect("settings, keys", |_| true);
+        let corrects = || {
+            let library = Library::open(&folder.join("library.db")).unwrap();
+            !library.settings().has("wrong_colors")
+        };
+        assert!(corrects());
+        // The first one after the tabs.
+        self.press(5);
+        self.wait_until("colors stay wrong", || !corrects());
+        std::thread::sleep(Duration::from_millis(300));
+        self.expect("settings, colors stay wrong", |_| true);
+        self.press(5);
+        self.wait_until("colors are corrected", corrects);
         self.press(4);
         self.expect("settings, about", |_| true);
         // The last button.

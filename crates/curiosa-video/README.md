@@ -75,7 +75,10 @@ is a small player with controls on top of the video.
 On compositors that misinterpret BT.709 NV12 buffers, opt in with
 `Video::builder(uri).rgb_for_bt709(true).build()`. The library looks for a VA-API converter and an
 RGB DMA-BUF format that the compositor accepts. This uses more GPU time. The example player
-enables it with `CURIOSA_RGB_FOR_BT709=1`.
+enables it with `CURIOSA_RGB_FOR_BT709=1`. `color_support()` tells whether the compositor needs it.
+
+Many videos don't say which colors they use. `bt709_for_untagged_hd(true)` takes those in HD for BT.709. That is
+a guess, so it is off by default.
 
 ## What has to be installed
 

@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use curiosa_core::{Core, Library, l10n, project};
+use curiosa_video::ColorSupport;
 use iced::widget::{
     button, column, container, operation, pick_list, row, scrollable, space, text, text_input,
 };
@@ -14,10 +15,12 @@ use crate::accounts::{self, Accounts};
 use crate::licenses::{self, Licenses};
 use crate::plugins::Plugins;
 use crate::site::{self, Options};
-use crate::{Element, SCROLL, downloads, lock, look, reach, watch};
+use crate::{Element, SCROLL, colors, downloads, lock, look, reach, watch};
 
 /// Narrower pages have everything below each other.
 const TWO_COLUMNS: f32 = 760.0;
+/// How much is left of the color of what doesn't work.
+const FAINT: f32 = 0.45;
 /// The field for a new password.
 const PASSWORD: &str = "new password";
 
@@ -71,6 +74,7 @@ pub enum Message {
     LockAway(bool),
     MaxHeight(Limit),
     Previews(bool),
+    Colors(colors::Switch, bool),
     HideAi(bool),
     DownloadHeight(Limit),
     AtOnce(usize),
@@ -184,6 +188,7 @@ impl Settings {
             }
             Message::MaxHeight(limit) => change(&|settings| settings.max_height = limit.0),
             Message::HideAi(on) => change(&|settings| settings.hide_ai = on),
+            Message::Colors(which, on) => change(&|settings| which.set(settings, on)),
             Message::Previews(on) => change(&|settings| settings.set_previews(on)),
             Message::DownloadHeight(limit) => {
                 change(&|settings| settings.download_height = limit.0)
@@ -232,6 +237,7 @@ impl Settings {
         options: &'a Options,
         accounts: &'a Accounts,
         plugins: &'a Plugins,
+        colors: Option<ColorSupport>,
     ) -> Element<'a> {
         let tabs = [
             (Tab::Sites, l10n().sites()),
@@ -278,7 +284,7 @@ impl Settings {
                 None => plugins.view(width, core),
             },
             Tab::Privacy => self.privacy(width, core.library()),
-            Tab::Keys => playback(width, core),
+            Tab::Keys => playback(width, core, colors),
             Tab::About => match &self.licenses {
                 Some(licenses) => licenses.view(),
                 None => about(),
@@ -497,7 +503,7 @@ impl fmt::Display for Limit {
     }
 }
 
-fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
+fn playback<'a>(width: f32, core: &Core, colors: Option<ColorSupport>) -> Element<'a> {
     let settings = core.library().settings();
     let limits = [None, Some(2160), Some(1440), Some(1080), Some(720), Some(480)].map(Limit);
     let limit = |now, choose: fn(Limit) -> Message| {
@@ -521,6 +527,7 @@ fn playback<'a>(width: f32, core: &Core) -> Element<'a> {
             l10n().setting_quality_details(),
             limit(settings.max_height, Message::MaxHeight),
         ),
+        colors::view(&settings, colors),
         setting(
             l10n().setting_previews(),
             l10n().setting_previews_details(),
@@ -553,21 +560,33 @@ pub fn setting<'a>(
     details: impl text::IntoFragment<'a>,
     control: impl Into<Element<'a>>,
 ) -> Element<'a> {
+    setting_that(true, title, details, control)
+}
+
+/// The same, but its title is faint if it doesn't work here. The details have to say why.
+pub fn setting_that<'a>(
+    works: bool,
+    title: impl text::IntoFragment<'a>,
+    details: impl text::IntoFragment<'a>,
+    control: impl Into<Element<'a>>,
+) -> Element<'a> {
     let details = details.into_fragment();
     let details = (!details.is_empty()).then(|| text(details).style(text::secondary));
-    let about = column![text(title).size(17).font(look::BOLD), details];
+    let title = text(title).size(17).font(look::BOLD).style(move |theme: &Theme| {
+        let color = theme.palette().text;
+        text::Style { color: (!works).then(|| color.scale_alpha(FAINT)) }
+    });
+    let about = column![title, details];
     row![about.width(Fill), control.into()].spacing(20).align_y(Center).padding([12, 0]).into()
 }
 
-/// A square switch, and what it does with its new state.
+/// A square switch, and what it does with its new state. It is faint if it doesn't work.
 pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> crate::Message) -> Element<'a> {
+    let strength = if works { 1.0 } else { FAINT };
     let knob = container(space()).width(14).height(14).style(move |theme: &Theme| {
         let palette = theme.extended_palette();
-        container::background(if on {
-            palette.primary.base.text
-        } else {
-            palette.secondary.base.color
-        })
+        let color = if on { palette.primary.base.text } else { palette.secondary.base.color };
+        container::background(color.scale_alpha(strength))
     });
     let knob = container(knob).width(Fill).height(Fill).padding(5);
     let knob = if on { knob.align_right(Fill) } else { knob };
@@ -575,10 +594,10 @@ pub fn switch<'a>(on: bool, works: bool, change: impl Fn(bool) -> crate::Message
         let palette = theme.extended_palette();
         let style = button::Style::default();
         if on {
-            return style.with_background(palette.primary.base.color);
+            return style.with_background(palette.primary.base.color.scale_alpha(strength));
         }
-        let border =
-            Border { color: palette.secondary.base.color, width: 2.0, ..border::rounded(0) };
+        let color = palette.secondary.base.color.scale_alpha(strength);
+        let border = Border { color, width: 2.0, ..border::rounded(0) };
         button::Style { border, ..style }
     });
     reach::button(button, works.then(|| change(!on)))

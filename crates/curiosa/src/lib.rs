@@ -5,6 +5,7 @@
 mod accounts;
 mod animation;
 mod card;
+mod colors;
 mod controls;
 mod discussion;
 mod downloads;
@@ -19,6 +20,7 @@ mod niches;
 mod pictures;
 mod playlists;
 mod plugins;
+mod power;
 mod preview;
 mod reach;
 mod settings;
@@ -38,7 +40,8 @@ use curiosa_core::{
     Answer, CHECK, CHECK_AGAIN, CHECK_NOW, CallError, Checked, Core, LibraryError, Look, Search,
     SiteCreator, SiteNiche, SiteVideo, What, l10n,
 };
-use curiosa_video::{Event, State};
+use curiosa_video::{ColorSupport, Event, State};
+use futures::channel::mpsc::Sender;
 use iced::advanced::widget::{operate, operation::focusable::unfocus};
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{
@@ -77,10 +80,15 @@ pub const NAME: &str = concat!("Curiosa ", env!("CARGO_PKG_VERSION"));
 
 /// Opens the window, and returns when it is closed. With words, it starts with a search.
 pub fn run(core: Core, words: &str) -> iced::Result {
+    run_with(core, words, curiosa_video::color_support)
+}
+
+/// The same, on a desktop that shows colors like this one. Tests have no GPU that could correct them.
+pub fn run_with(core: Core, words: &str, colors: colors::FindOut) -> iced::Result {
     // The name in the system's sound settings.
     gstreamer::glib::set_application_name("Curiosa");
     let words = words.trim().to_owned();
-    iced::application(move || App::new(core.clone(), &words), App::update, App::view)
+    iced::application(move || App::new(core.clone(), &words, colors), App::update, App::view)
         // Without the title of the video, because others can see it in lists of windows.
         .title("Curiosa")
         .subscription(App::subscription)
@@ -147,6 +155,9 @@ struct App {
     lock: Option<Lock>,
     /// Since when another window is in use. This clock also goes on while the computer sleeps.
     away: Option<SystemTime>,
+    find_colors: colors::FindOut,
+    /// What the desktop does with the colors of videos, once that is known.
+    colors: Option<ColorSupport>,
 }
 
 enum Page {
@@ -307,6 +318,11 @@ enum Message {
     /// Something about the downloads changed.
     DownloadsChanged,
     PluginsChanged,
+    /// The window is there, and with it the connection to the desktop.
+    Opened,
+    ColorSupport(Option<ColorSupport>),
+    /// Only so that the settings are drawn again.
+    PowerChanged,
     Settings(settings::Message),
     Accounts(accounts::Message),
     Plugins(plugins::Message),
@@ -328,7 +344,7 @@ enum Message {
 }
 
 impl App {
-    fn new(core: Core, words: &str) -> (Self, Task<Message>) {
+    fn new(core: Core, words: &str, colors: colors::FindOut) -> (Self, Task<Message>) {
         let failed = core.failed().iter();
         let failed = failed
             .map(|(file, error)| l10n().file_fails(file.display().to_string(), error.to_string()));
@@ -358,6 +374,8 @@ impl App {
             welcome: None,
             lock: None,
             away: None,
+            find_colors: colors,
+            colors: None,
         };
         app.read_library();
         let start = if settings.wants_welcome() {
@@ -376,7 +394,13 @@ impl App {
             changes.next().await;
             Some((Message::PluginsChanged, changes))
         });
-        (app, Task::batch([start, lock, Task::stream(changes), Task::stream(plugins)]))
+        let power = iced::stream::channel(1, |mut messages: Sender<Message>| async move {
+            // If the app is busy, one message is enough.
+            power::follow(|| drop(messages.try_send(Message::PowerChanged))).await;
+        });
+        let changes =
+            Task::batch([Task::stream(changes), Task::stream(plugins), Task::stream(power)]);
+        (app, Task::batch([start, lock, changes]))
     }
 
     /// Opens the first page, and starts everything that uses the network.
@@ -1022,6 +1046,9 @@ impl App {
                 return task;
             }
             Message::CheckAway => return self.check_away(),
+            Message::Opened => return colors::find_out(self.find_colors),
+            Message::ColorSupport(support) => self.colors = support,
+            Message::PowerChanged => {}
             Message::Check if self.welcome.is_some() => {}
             Message::Check => return self.check(CHECK),
             Message::Checked(checked) => self.checked(&checked),
@@ -1413,7 +1440,8 @@ impl App {
         let preview = preview.map(Message::PreviewEvent);
         let check = iced::time::every(CHECK_AGAIN).map(|_| Message::Check);
         let keys = keyboard::listen().map(Message::Key);
-        Subscription::batch([keys, window, watch, preview, drop, away, check])
+        let opened = window::open_events().map(|_| Message::Opened);
+        Subscription::batch([keys, window, opened, watch, preview, drop, away, check])
     }
 
     fn view(&self) -> Element<'_> {
@@ -1492,7 +1520,8 @@ impl App {
                 // Above.
                 Some(Page::Shorts(..)) => text("").into(),
                 Some(Page::Settings(page)) => {
-                    page.view(width, &self.core, &self.options, &self.accounts, &self.plugins)
+                    let Self { core, options, accounts, plugins, colors, .. } = self;
+                    page.view(width, core, options, accounts, plugins, *colors)
                 }
                 None => text("").into(),
             };

@@ -108,9 +108,37 @@ With two stages, the player's 4K compute time was 49%. These runs used generated
 size. They measured engine time, without measuring power or counting dropped frames. All captures
 and measurements came from headless compositors.
 
-Library callers can opt in per video with `VideoBuilder::rgb_for_bt709(true)`. It switches NV12
-DMA-BUF explicitly tagged BT.709 to a single VA-API RGB conversion when the frame is within the
-processor's limits and the processor and sink agree on both the NV12 input and RGB output formats
-and modifiers. This lets the sink still accept the frame if conversion is skipped. The example player
-enables the option with `CURIOSA_RGB_FOR_BT709=1`. The Curiosa settings control is tracked in
-[#67](https://github.com/ladysharkyshark/curiosa/issues/67).
+Library callers can opt in per video with `VideoBuilder::rgb_for_bt709(true)`. It switches BT.709 in NV12
+DMA-BUF to a single VA-API RGB conversion when the frame is within the processor's limits and the processor
+and sink agree on both the NV12 input and RGB output formats and modifiers. This lets the sink still accept
+the frame if conversion is skipped. The example player enables the option with `CURIOSA_RGB_FOR_BT709=1`.
+
+If the compositor lists BT.709 limited range in `supported_coefficients_and_ranges`, the library never
+converts. `color_support()` tells an app which of these it is. sway with GLES2 has the protocol, but doesn't
+list BT.709. Hyprland, KWin and Mutter list it, according to their sources; KWin and sway with Vulkan were also
+asked.
+
+**Most videos have no tags.** Of 20 videos from four sites, 11 had none, 3 only had the matrix (`0:3:0:0` or
+`2:3:0:0` in GStreamer), and 4 were fully tagged as BT.709 limited range. So `bt709_caps` in `color.rs`
+completes the tags before the conversion, and before the sink if the compositor knows BT.709, if the matrix is BT.709. For videos without any tags, callers can set
+`bt709_for_untagged_hd(true)`, as the app does: then those at least 1280 wide or more than 576 high count as
+BT.709, as in mpv. That is a guess, because nobody checked how those videos were made. But niri guesses too, and takes
+all of them for BT.601.
+
+Checked on a Radeon 780M in headless niri with bars at 720p, 854×480 and 480×854, in limited and full range: with the
+conversion, all BT.709 clips were within 1 of the right colors, and one with BT.601 stayed as it was. In sway with
+Vulkan, clips without tags had the same wrong colors as in niri before that, because `waylandsink` tells the
+compositor nothing then. Now it does, and they are right there. KWin 6.8.4 takes untagged video for BT.709, so HD was right
+before, too. Small untagged video with BT.601 is wrong in KWin. That stays, because many small videos may be copies of
+HD ones, and use BT.709.
+
+### The setting in the app
+
+"Correct video colors" is on from the start, and only shows if the compositor doesn't list BT.709 and the GPU
+can convert. It can pause in power saving mode, which `power-profiles-daemon` tells, and on battery, which the
+kernel tells in `/sys/class/power_supply`.
+
+On a Radeon 780M at 60 fps, the conversion raised the player's compute time from 0 to 5% at 1080p and to 20%
+at 4K, and niri's graphics time from 7 to 8% and from 9 to 17%. A laptop on battery drew 0.4 W more at 1080p and
+0.7 W more at 4K in the median of 6 pairs of runs, but single pairs differed by -1 to +2 W, so the real cost
+isn't known.

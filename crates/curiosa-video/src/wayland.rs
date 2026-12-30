@@ -18,7 +18,7 @@
 #![allow(unsafe_code)]
 
 use std::os::fd::AsFd;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use gstreamer as gst;
 use gstreamer::glib;
@@ -33,11 +33,16 @@ use wayland_client::protocol::{
     wl_shm, wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_subcompositor::WlSubcompositor,
     wl_subsurface::WlSubsurface, wl_surface::WlSurface,
 };
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, delegate_noop};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop};
+use wayland_protocols::wp::color_representation::v1::client::{
+    wp_color_representation_manager_v1::{self, WpColorRepresentationManagerV1},
+    wp_color_representation_surface_v1::{Coefficients, Range},
+};
 use wayland_protocols::wp::idle_inhibit::zv1::client::{
     zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
 };
 
+use crate::color::ColorSupport;
 use crate::player::{Error, ErrorKind};
 
 /// A rectangle in the coordinates of the window's surface.
@@ -83,6 +88,11 @@ pub(crate) struct Display {
     queue: QueueHandle<Events>,
     connection: Connection,
     owner: Box<dyn compositor::Display>,
+    /// Whether the compositor says that it understands BT.709 with limited range. Some offer the protocol,
+    /// but not these colors.
+    pub knows_bt709: bool,
+    /// Filled by [`color_support`](crate::color_support).
+    pub color_support: OnceLock<ColorSupport>,
 }
 
 impl Display {
@@ -102,10 +112,16 @@ impl Display {
         let connection = Connection::from_backend(backend);
 
         let setup = || -> Result<_, Box<dyn std::error::Error>> {
-            // The queue is never dispatched after this, because we need no events. libwayland
-            // destroys it with the connection.
-            let (globals, queue) = registry_queue_init::<Events>(&connection)?;
-            let queue = queue.handle();
+            // The queue is never dispatched after this function, because we need no later events.
+            // libwayland destroys it with the connection.
+            let (globals, mut events) = registry_queue_init::<Events>(&connection)?;
+            let queue = events.handle();
+            let mut told = Events::default();
+            let colors = globals.bind::<WpColorRepresentationManagerV1, _, _>(&queue, 1..=1, ());
+            if let Ok(colors) = colors {
+                events.roundtrip(&mut told)?;
+                colors.destroy();
+            }
             let compositor: WlCompositor = globals.bind(&queue, 4..=4, ())?;
             let subcompositor = globals.bind(&queue, 1..=1, ())?;
             let idle = globals.bind(&queue, 1..=1, ()).ok();
@@ -117,12 +133,60 @@ impl Display {
             let pool = shm.create_pool(file.as_fd(), 4, &queue, ());
             let transparent = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Argb8888, &queue, ());
             pool.destroy();
-            Ok((transparent, compositor, subcompositor, idle, queue))
+            Ok((transparent, compositor, subcompositor, idle, queue, told.knows_bt709))
         };
-        let (transparent, compositor, subcompositor, idle, queue) =
+        let (transparent, compositor, subcompositor, idle, queue, knows_bt709) =
             setup().map_err(|error| Error::new(ErrorKind::Display, error.to_string()))?;
 
-        Ok(Self { transparent, compositor, subcompositor, idle, queue, connection, owner })
+        Ok(Self {
+            transparent,
+            compositor,
+            subcompositor,
+            idle,
+            queue,
+            connection,
+            owner,
+            knows_bt709,
+            color_support: OnceLock::new(),
+        })
+    }
+
+    /// Creates a `waylandsink` that knows this connection, but no surface yet.
+    pub fn sink(self: &Arc<Self>) -> Result<gst::Element, Error> {
+        let sink = gst::ElementFactory::make("waylandsink").build().map_err(|_| {
+            Error::new(ErrorKind::MissingPlugin, "GStreamer has no waylandsink plugin")
+        })?;
+
+        // SAFETY: Nothing reads this key, so its type cannot be mistaken. The data may be dropped on
+        // any thread, because `Display` is `Send` and `Sync`, which `assert_shareable` checks. GLib
+        // drops it in `g_object_finalize`, after the sink has destroyed its own Wayland objects.
+        unsafe { sink.set_data("curiosa-display", Arc::clone(self)) };
+
+        let mut context = gst::Context::new("GstWaylandDisplayHandleContextType", true);
+        // `Display::new` already checked the kind of handle.
+        let Ok(RawDisplayHandle::Wayland(handle)) =
+            self.owner.display_handle().map(|handle| handle.as_raw())
+        else {
+            return Err(Error::new(ErrorKind::NotWayland, "the window is not on Wayland"));
+        };
+        let mut pointer = glib::Value::from_type(glib::Type::POINTER);
+        // SAFETY: The value was just created with the pointer type. A `wl_display` may be used from
+        // any thread, so the value can be sent to one.
+        let pointer: glib::SendValue = unsafe {
+            glib::gobject_ffi::g_value_set_pointer(
+                glib::translate::ToGlibPtrMut::to_glib_none_mut(&mut pointer).0,
+                handle.display.as_ptr(),
+            );
+            glib::translate::UnsafeFrom::unsafe_from(pointer.into_raw())
+        };
+        context
+            .get_mut()
+            .expect("nothing else has the new context")
+            .structure_mut()
+            .set_value("display", pointer);
+        // Only the sink gets it. A pipeline would keep the pointer for longer than the sink lives.
+        sink.set_context(&context);
+        Ok(sink)
     }
 }
 
@@ -207,9 +271,7 @@ impl Stage {
     ///
     /// Its size has to be set with `set_render_rectangle` before it gets a frame.
     pub fn sink(self: &Arc<Self>) -> Result<gst::Element, Error> {
-        let sink = gst::ElementFactory::make("waylandsink").build().map_err(|_| {
-            Error::new(ErrorKind::MissingPlugin, "GStreamer has no waylandsink plugin")
-        })?;
+        let sink = self.display.sink()?;
         let overlay = sink
             .dynamic_cast_ref::<gstreamer_video::VideoOverlay>()
             .ok_or_else(|| Error::new(ErrorKind::MissingPlugin, "waylandsink has no overlay"))?;
@@ -220,31 +282,6 @@ impl Stage {
         // `gst_wayland_sink_finalize` runs before that, and stops GStreamer's display thread and
         // destroys its Wayland objects.
         unsafe { sink.set_data("curiosa-stage", Arc::clone(self)) };
-
-        let mut context = gst::Context::new("GstWaylandDisplayHandleContextType", true);
-        // `Display::new` already checked the kind of handle.
-        let Ok(RawDisplayHandle::Wayland(handle)) =
-            self.display.owner.display_handle().map(|handle| handle.as_raw())
-        else {
-            return Err(Error::new(ErrorKind::NotWayland, "the window is not on Wayland"));
-        };
-        let mut pointer = glib::Value::from_type(glib::Type::POINTER);
-        // SAFETY: The value was just created with the pointer type. A `wl_display` may be used from
-        // any thread, so the value can be sent to one.
-        let pointer: glib::SendValue = unsafe {
-            glib::gobject_ffi::g_value_set_pointer(
-                glib::translate::ToGlibPtrMut::to_glib_none_mut(&mut pointer).0,
-                handle.display.as_ptr(),
-            );
-            glib::translate::UnsafeFrom::unsafe_from(pointer.into_raw())
-        };
-        context
-            .get_mut()
-            .expect("nothing else has the new context")
-            .structure_mut()
-            .set_value("display", pointer);
-        // Only the sink gets it. A pipeline would keep the pointer for longer than the sink lives.
-        sink.set_context(&context);
 
         // SAFETY: The surface is a valid `wl_surface` on the display that the sink just got, and both
         // stay valid for as long as the sink lives, because of the data that was set above.
@@ -286,8 +323,33 @@ impl Drop for Stage {
 
 const fn assert_shareable<T: Send + Sync>() {}
 const _: () = assert_shareable::<Stage>();
+const _: () = assert_shareable::<Display>();
 
-struct Events;
+/// What the compositor told us.
+#[derive(Default)]
+struct Events {
+    knows_bt709: bool,
+}
+
+impl Dispatch<WpColorRepresentationManagerV1, ()> for Events {
+    fn event(
+        events: &mut Self,
+        _: &WpColorRepresentationManagerV1,
+        event: wp_color_representation_manager_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wp_color_representation_manager_v1::Event;
+        if let Event::SupportedCoefficientsAndRanges {
+            coefficients: WEnum::Value(Coefficients::Bt709),
+            range: WEnum::Value(Range::Limited),
+        } = event
+        {
+            events.knows_bt709 = true;
+        }
+    }
+}
 
 impl Dispatch<WlRegistry, GlobalListContents> for Events {
     fn event(
@@ -349,6 +411,22 @@ mod tests {
         fn drop(&mut self) {
             self.closed.store(true, Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn asks_the_compositor_for_its_colors() {
+        let support = |weston: &Weston| {
+            let connection =
+                Connection::from_socket(UnixStream::connect(weston.socket()).unwrap()).unwrap();
+            let owner = Owner { connection, closed: Arc::default() };
+            let display = Arc::new(Display::new(owner).unwrap());
+            crate::color::remember(&display);
+            crate::color_support().unwrap()
+        };
+        assert_eq!(support(&Weston::desktop()), ColorSupport::Native);
+        // Niri 26.04 doesn't have the protocol. The rest depends on the GPU.
+        assert_ne!(support(&Weston::with_niri()), ColorSupport::Native);
+        assert_eq!(crate::color_support(), None);
     }
 
     #[test]
