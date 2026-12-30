@@ -176,6 +176,17 @@ pub struct SiteSwitch {
     pub share: Share,
 }
 
+/// A site on the first page of a new app.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct WelcomeSite {
+    /// The ID of the site.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+    /// What it has, in words.
+    pub has: String,
+}
+
 /// How many places a site gets in lists with several sites.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Share {
@@ -368,6 +379,22 @@ impl Core {
         }
     }
 
+    /// Whether to show the welcome of a new app. Until someone goes on, nothing may ask the sites.
+    pub fn wants_welcome(&self) -> bool {
+        self.core.library().settings().wants_welcome()
+    }
+
+    /// Someone went on from the welcome.
+    pub fn welcomed(&self) -> Result<(), Problem> {
+        Ok(self.core.library().change_settings(|now| now.set_wants_welcome(false))?)
+    }
+
+    /// The sites that the welcome shows.
+    pub fn welcome_sites(&self) -> Vec<WelcomeSite> {
+        let sites = words::welcome_sites(&self.core).into_iter();
+        sites.map(|words::WelcomeSite { id, name, has }| WelcomeSite { id, name, has }).collect()
+    }
+
     /// Saves changed settings.
     pub fn change_settings(&self, settings: Settings) -> Result<(), Problem> {
         let changed = self.core.library().change_settings(|now| {
@@ -475,6 +502,9 @@ mod tests {
         let folders = || Folders { data: path("data"), code: path("code"), plugins: path("none") };
         let core = Core::open(folders(), vec![VideoCodec::Av1]).await.unwrap();
         assert!(folder.path().join("data/library.db").exists());
+        assert!(core.wants_welcome());
+        core.welcomed().unwrap();
+        assert!(!core.wants_welcome());
         drop(core);
         assert!(folder.path().join("code").exists());
     }

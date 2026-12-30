@@ -2,8 +2,10 @@
 
 ## First steps
 
+- The first page says that Curiosa is for adults, and lists the sites. Turn off those that you don't want.
+  Nothing is loaded before you press "I'm an adult. Show me". The page doesn't appear again.
 - PornHub, xHamster, XVideos and RedGIFs work at once, without an account. RedGIFs is only in Shorts.
-- "Settings" lists the sites. There you turn off those that you don't want.
+- "Settings" lists the sites too. There you turn them on or off later.
 - Lewdex is only for people who have a [Lewdex](#your-own-server) server of their own. Without one, ignore it.
 - The button to subscribe follows someone in Curiosa. The site doesn't learn of it unless you turn that on.
 - Some sites show less, or nothing, depending on the country you connect from. Curiosa says so then, and can't

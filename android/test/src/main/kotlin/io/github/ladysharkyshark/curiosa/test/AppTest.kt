@@ -26,7 +26,39 @@ class AppTest : UsesApp() {
         device.executeShellCommand("cmd statusbar collapse")
         device.executeShellCommand("pm clear $APP")
         startApp()
+        goOn()
         find(By.text("Recommended"), 60)
+    }
+
+    /** A new app shows nothing of the sites before someone goes on, also if a link opens it. */
+    @Test
+    fun welcome() {
+        device.executeShellCommand("pm clear $APP")
+        startApp()
+        find(By.text("This app is for adults only"), 60)
+        screenshot("welcome")
+        assertFalse(device.hasObject(By.text("Recommended")))
+        press("Beta")
+        // It is saved in the background.
+        Thread.sleep(1_000)
+
+        device.executeShellCommand("am force-stop $APP")
+        allowLinks()
+        openLink("https://alpha.test/video/adaptive-5")
+        find(By.text("This app is for adults only"), 60)
+        Thread.sleep(2_000)
+        assertFalse(device.hasObject(By.text("Related")))
+        goOn()
+        find(By.text("Related"), 60)
+
+        // It never comes again, and Beta stays off.
+        Thread.sleep(1_000)
+        device.executeShellCommand("am force-stop $APP")
+        startApp()
+        find(By.text("Recommended"), 60)
+        press("Popular")
+        find(By.textStartsWith("Ann of Alpha"))
+        assertFalse(device.hasObject(By.textStartsWith("Ann of Beta")))
     }
 
     @Test

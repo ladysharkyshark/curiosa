@@ -31,6 +31,10 @@ type Rgb = [u8; 3];
 const SIZE: (u32, u32) = (1600, 1000);
 const SCALE: f64 = 1.25;
 
+/// The switch of Beta and the button on the first page, in logical pixels.
+const BETA: (i32, i32) = (880, 500);
+const GO_ON: (i32, i32) = (446, 610);
+
 fn main() {
     if let Some(folder) = std::env::var_os(fake::FOLDER) {
         let folder = PathBuf::from(folder);
@@ -57,6 +61,7 @@ fn main() {
     let folder = tempfile::tempdir().unwrap();
     fake::make_video(folder.path());
     let mut test = Test::start(folder.path(), None);
+    test.welcome(folder.path());
     test.browse(folder.path());
     test.watch();
     test.go_back();
@@ -88,6 +93,10 @@ fn back_up() {
     std::fs::write(&from_elsewhere, &export).unwrap();
     let portal = portal::Portal::start(folder.path());
     let mut test = Test::start(folder.path(), Some(&portal.address));
+    test.expect("welcome", is_welcome);
+    // The button is the last but one.
+    test.tab(-2);
+    test.run("wtype", &["-k", "Return"]);
     test.expect("new app", |p| has(p, is_blue));
     let now = || Library::open(&folder.path().join("library.db")).unwrap().export().unwrap();
     let nothing = now();
@@ -291,6 +300,27 @@ impl Test {
             let file = format!("{:02} {what}.png", self.pictures);
             picture.save(Path::new(&folder).join(file)).unwrap();
         }
+    }
+
+    /// Nothing comes from the sites before someone goes on.
+    fn welcome(&mut self, folder: &Path) {
+        let settings = || Library::open(&folder.join("library.db")).unwrap().settings();
+        self.expect("welcome", is_welcome);
+        // These keys do something on all other pages.
+        self.run("wtype", &["r/i?", "-k", "Escape"]);
+        std::thread::sleep(Duration::from_secs(2));
+        self.expect("still the welcome", is_welcome);
+        self.click(BETA.0, BETA.1);
+        self.wait_until("Beta is off", || settings().sites_off == ["beta"]);
+        self.expect("a site that is off", |p| {
+            // The left end of its switch.
+            is_welcome(p) && !is_pink(p.get_pixel(1080, 625).0)
+        });
+        self.click(BETA.0, BETA.1);
+        self.wait_until("Beta is on", || settings().sites_off.is_empty());
+        assert!(settings().wants_welcome());
+        self.click(GO_ON.0, GO_ON.1);
+        self.wait_until("welcome is over", || !settings().wants_welcome());
     }
 
     fn browse(&mut self, folder: &Path) {
@@ -945,6 +975,11 @@ fn is_green([r, g, b]: Rgb) -> bool {
 
 fn is_pink([r, g, b]: Rgb) -> bool {
     [r, g, b] == [0xff, 0xa3, 0xb5]
+}
+
+/// Whether the button of the first page is there, and nothing from the sites.
+fn is_welcome(picture: &image::RgbImage) -> bool {
+    is_pink(picture.get_pixel(455, 745).0) && !has(picture, is_blue) && !has(picture, is_red)
 }
 
 fn is_white([r, g, b]: Rgb) -> bool {

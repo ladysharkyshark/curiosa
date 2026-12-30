@@ -95,6 +95,7 @@ impl Default for Settings {
 /// The keys in [`Settings::other`].
 const NO_PREVIEWS: &str = "no_previews";
 const START_INCOGNITO: &str = "start_incognito";
+const WANTS_WELCOME: &str = "wants_welcome";
 
 impl Settings {
     /// Something of an app that is on or off.
@@ -129,6 +130,17 @@ impl Settings {
     /// See [`starts_incognito`](Self::starts_incognito).
     pub fn set_starts_incognito(&mut self, on: bool) {
         self.put(START_INCOGNITO, on);
+    }
+
+    /// Whether the library is new, and nobody has gone past the welcome yet. Until then, an app must not
+    /// ask the sites for anything.
+    pub fn wants_welcome(&self) -> bool {
+        self.has(WANTS_WELCOME)
+    }
+
+    /// See [`wants_welcome`](Self::wants_welcome).
+    pub fn set_wants_welcome(&mut self, on: bool) {
+        self.put(WANTS_WELCOME, on);
     }
 }
 
@@ -172,7 +184,7 @@ impl Library {
     }
 }
 
-fn save(db: &Connection, settings: &Settings) -> Result<()> {
+pub fn save(db: &Connection, settings: &Settings) -> Result<()> {
     let json = serde_json::to_string(settings)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     db.execute("INSERT OR REPLACE INTO settings (key, json) VALUES (1, ?1)", [json])?;

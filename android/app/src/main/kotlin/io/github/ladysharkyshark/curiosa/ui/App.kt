@@ -102,7 +102,9 @@ fun App(starting: StateFlow<Start>, isSmallWindow: StateFlow<Boolean>, videoPlac
                 val times by curiosa.times.collectAsStateWithLifecycle()
                 // The pages are the same ones after it.
                 val holder = rememberSaveableStateHolder()
-                if (isLocked && !isWindow) LockPage(curiosa.lock)
+                val wantsWelcome by curiosa.wantsWelcome.collectAsStateWithLifecycle()
+                if (wantsWelcome) WelcomePage(curiosa)
+                else if (isLocked && !isWindow) LockPage(curiosa.lock)
                 else
                     holder.SaveableStateProvider(times) {
                         CuriosaTheme(isIncognito) {

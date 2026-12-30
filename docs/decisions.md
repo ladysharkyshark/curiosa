@@ -151,3 +151,6 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - Android: version 14 and newer (2026-12-29). Downloads stay in the app's own folder, and the app lock
   uses the phone's fingerprint or PIN. Its bar at the bottom has Home, Shorts, Search, Subscriptions and Library. More
   is in the [plan](android.md).
+- A new app first shows one page, on Linux and Android: that it is for adults, the sites with switches, and a button
+  to go on (2026-12-30). Nothing asks the sites or looks for updates of plugins before that. The page only has sites
+  that work without a login or a server. Only new libraries show it, so nobody sees it after an update.

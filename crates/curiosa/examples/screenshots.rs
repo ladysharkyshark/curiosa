@@ -154,6 +154,7 @@ fn make_video(folder: &Path) {
 
 fn core(folder: &Path) -> Core {
     let library = Library::open(&folder.join("library.db")).unwrap();
+    library.change_settings(|settings| settings.set_wants_welcome(false)).unwrap();
     let site = |id, name, first| Arc::new(MadeUp::new(id, name, first, folder)) as Arc<dyn Site>;
     let sites = vec![site("hothouse", "Hothouse", 0), site("orangery", "Orangery", 12)];
     Core::with_sites(sites, library)

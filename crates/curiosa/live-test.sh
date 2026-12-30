@@ -56,6 +56,10 @@ step() {
 point() { wlrctl pointer move -9999 -9999; wlrctl pointer move "$1" "$2"; }
 click() { point "$1" "$2"; wlrctl pointer click left; }
 
+# A new app first asks whether someone is an adult. The button is the last but one.
+sleep 3; step welcome
+wtype -M shift -k Tab -s 100 -k Tab -m shift -s 100 -k Return
+
 if [ "$words" = --home ]; then
   sleep 15; step recommended
   click 461 94

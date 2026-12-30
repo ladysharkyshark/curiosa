@@ -580,6 +580,28 @@ fn stays_after_a_restart() {
     assert!(matches!(Library::open(&file), Err(LibraryError::Newer)));
 }
 
+/// Until someone goes past it, also after a restart. An older library never wants one.
+#[test]
+fn only_new_libraries_want_a_welcome() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("library.db");
+    for _ in 0..2 {
+        assert!(Library::open(&file).unwrap().settings().wants_welcome());
+    }
+    let library = Library::open(&file).unwrap();
+    library.change_settings(|settings| settings.set_wants_welcome(false)).unwrap();
+    assert_eq!(library.settings(), Settings::default());
+    drop(library);
+    assert!(!Library::open(&file).unwrap().settings().wants_welcome());
+
+    let old = folder.path().join("old.db");
+    let db = Connection::open(&old).unwrap();
+    db.execute_batch(VERSIONS[0]).unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
+    drop(db);
+    assert!(!Library::open(&old).unwrap().settings().wants_welcome());
+}
+
 #[test]
 fn updates_what_the_site_says() {
     let (library, _) = library();

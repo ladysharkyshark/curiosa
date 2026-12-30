@@ -3,6 +3,7 @@ package io.github.ladysharkyshark.curiosa.test
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -19,6 +20,10 @@ class UpdateTest : UsesApp() {
     fun before() {
         onlyFor("before")
         startApp()
+        // Releases before 0.6.0 have no welcome.
+        val goOn = By.text("I'm an adult. Show me")
+        find(By.text(Pattern.compile("Recommended|I'm an adult. Show me")), 60)
+        device.findObject(goOn)?.click()
         watch()
         press("Subscribe")
         find(By.text("Subscribed"))

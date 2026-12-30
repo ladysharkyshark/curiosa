@@ -26,6 +26,7 @@ mod shorts;
 mod site;
 mod subscriptions;
 mod watch;
+mod welcome;
 mod words;
 
 use std::collections::VecDeque;
@@ -139,6 +140,9 @@ struct App {
     queue: VecDeque<Arc<SiteVideo>>,
     /// How many videos of the subscriptions are new.
     new: u32,
+    /// What to search for once someone has gone past the welcome of a new app. Until then, nothing asks
+    /// the sites for anything.
+    welcome: Option<String>,
     /// Hides everything until someone types the password.
     lock: Option<Lock>,
     /// Since when another window is in use. This clock also goes on while the computer sleeps.
@@ -308,6 +312,7 @@ enum Message {
     Plugins(plugins::Message),
     Site(site::Message),
     Favourites,
+    Welcome(welcome::Message),
     Lock(lock::Message),
     /// Whether the window is in use.
     Focused(bool),
@@ -350,26 +355,59 @@ impl App {
             searching: false,
             queue: VecDeque::new(),
             new: 0,
+            welcome: None,
             lock: None,
             away: None,
         };
         app.read_library();
-        let page = if words.is_empty() { app.home() } else { app.search(words.into()) };
-        let check = app.check(CHECK);
+        let start = if settings.wants_welcome() {
+            app.welcome = Some(words.into());
+            Task::none()
+        } else {
+            app.start(words.into())
+        };
         let lock = app.lock();
         // For as long as the app runs.
-        let run = Task::future(app.core.run_downloads()).discard();
         let changes = futures::stream::unfold(app.core.download_changes(), |mut changes| async {
             changes.next().await;
             Some((Message::DownloadsChanged, changes))
         });
-        let updates = Task::future(app.core.run_plugin_updates()).discard();
         let plugins = futures::stream::unfold(app.core.plugin_changes(), |mut changes| async {
             changes.next().await;
             Some((Message::PluginsChanged, changes))
         });
-        let streams = [Task::stream(changes), Task::stream(plugins)];
-        (app, Task::batch([page, check, lock, run, updates].into_iter().chain(streams)))
+        (app, Task::batch([start, lock, Task::stream(changes), Task::stream(plugins)]))
+    }
+
+    /// Opens the first page, and starts everything that uses the network.
+    fn start(&mut self, words: String) -> Task<Message> {
+        let page = if words.is_empty() { self.home() } else { self.search(words) };
+        let check = self.check(CHECK);
+        // For as long as the app runs.
+        let run = Task::future(self.core.run_downloads()).discard();
+        let updates = Task::future(self.core.run_plugin_updates()).discard();
+        Task::batch([page, check, run, updates])
+    }
+
+    fn update_welcome(&mut self, message: welcome::Message) -> Task<Message> {
+        let library = self.core.library();
+        match message {
+            welcome::Message::Site(site, on) => {
+                watch::log_problem(library.change_settings(|now| {
+                    settings::toggle(&mut now.sites_off, &site, !on);
+                }));
+            }
+            welcome::Message::GoOn => {
+                // A second click can come before the page is gone.
+                if let Some(words) = self.welcome.take() {
+                    let change = library.change_settings(|now| now.set_wants_welcome(false));
+                    watch::log_problem(change);
+                    return self.start(words);
+                }
+            }
+            welcome::Message::Leave => return iced::exit(),
+        }
+        Task::none()
     }
 
     fn id(&mut self) -> u64 {
@@ -753,7 +791,7 @@ impl App {
                 self.searching = true;
                 return Task::batch([operation::focus(SEARCH), operation::select_all(SEARCH)]);
             }
-            Message::Back if self.lock.is_some() => {}
+            Message::Back if self.lock.is_some() || self.welcome.is_some() => {}
             Message::Back => return self.back(),
             Message::Scrolled(y) => {
                 if let Some(page) = self.pages.last_mut() {
@@ -976,6 +1014,7 @@ impl App {
                 }
             }
             Message::Favourites => return self.list(What::Favourites),
+            Message::Welcome(message) => return self.update_welcome(message),
             Message::Lock(message) => return self.update_lock(message),
             Message::Focused(focused) => {
                 let task = if focused { self.check_away() } else { Task::none() };
@@ -983,6 +1022,7 @@ impl App {
                 return task;
             }
             Message::CheckAway => return self.check_away(),
+            Message::Check if self.welcome.is_some() => {}
             Message::Check => return self.check(CHECK),
             Message::Checked(checked) => self.checked(&checked),
             Message::ToggleIncognito => return self.toggle_incognito(),
@@ -1235,6 +1275,12 @@ impl App {
         if self.lock.is_some() {
             return Task::none();
         }
+        if self.welcome.is_some() {
+            if key == Key::Named(Named::Tab) {
+                return reach::go(modifiers.shift());
+            }
+            return Task::none();
+        }
         if modifiers.alt() && key == Key::Named(Named::ArrowLeft) {
             return self.back();
         }
@@ -1373,6 +1419,9 @@ impl App {
     fn view(&self) -> Element<'_> {
         if let Some(lock) = &self.lock {
             return lock.view();
+        }
+        if self.welcome.is_some() {
+            return welcome::view(&self.core);
         }
         if self.fullscreen
             && let Some(Page::Watch(watch, _)) = self.pages.last()

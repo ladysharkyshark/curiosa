@@ -97,6 +97,9 @@ abstract class UsesApp {
         throw AssertionError("the short doesn't pause")
     }
 
+    /** Past the first page of a new app. */
+    protected fun goOn() = find(By.text("I'm an adult. Show me"), 60).click()
+
     protected fun openMenu() = pressControl("Quality, speed, and subtitles", By.text("Speed"))
 
     protected fun press(words: String) = find(By.text(words)).click()

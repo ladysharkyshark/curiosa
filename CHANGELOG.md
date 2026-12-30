@@ -3,6 +3,11 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
+## Next
+
+- The first time Curiosa opens, it says that it is for adults, and shows the sites that it uses, so that you can turn
+  some off. Nothing is loaded from them before you go on. If you already use Curiosa, you won't see this page.
+
 ## 0.5.2
 
 - Linux: the settings list the free software, fonts and icons inside the app, with their licenses. They are below

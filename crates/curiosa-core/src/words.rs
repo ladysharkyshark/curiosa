@@ -7,11 +7,13 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
 mod plugins;
+mod welcome;
 
 pub use plugins::{
     about_offer, about_repo, about_site, bare, before_install, plugin_connects, plugin_source,
     repo_name, waiting_update,
 };
+pub use welcome::{WelcomeSite, welcome_sites};
 
 use crate::http::OFFLINE;
 use crate::types::{self, Comment, Niche, Timestamp, VideoItem};

@@ -223,6 +223,11 @@ labels! {
     watch_anyway: l10n().watch_anyway(),
     watched: l10n().watched(),
     webview_too_old: l10n().webview_too_old(),
+    welcome_adults: l10n().welcome_adults(),
+    welcome_adults_details: l10n().welcome_adults_details(),
+    welcome_go_on: l10n().welcome_go_on(),
+    welcome_later: l10n().welcome_later(),
+    welcome_leave: l10n().welcome_leave(),
 }
 
 /// What an automatic quality with this name is called while it plays this height.

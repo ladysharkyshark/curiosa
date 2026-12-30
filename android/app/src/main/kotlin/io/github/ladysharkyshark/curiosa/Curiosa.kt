@@ -57,6 +57,15 @@ class Curiosa(private val app: CuriosaApp, val core: Core) {
 
     val lock = Lock(this)
 
+    private val _wantsWelcome = MutableStateFlow(core.wantsWelcome())
+    /** Whether the app is new. Nothing asks the sites before someone goes on. */
+    val wantsWelcome: StateFlow<Boolean> = _wantsWelcome
+
+    fun welcomed() {
+        _wantsWelcome.value = false
+        scope.launch(Dispatchers.IO) { attempt { core.welcomed() } }
+    }
+
     private val _isIncognito = MutableStateFlow(core.isIncognito())
     val isIncognito: StateFlow<Boolean> = _isIncognito
 

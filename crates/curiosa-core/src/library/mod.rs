@@ -154,6 +154,12 @@ impl Library {
             change.execute_batch(sql)?;
         }
         change.pragma_update(None, "user_version", VERSIONS.len() as i64)?;
+        if version == 0 {
+            // Said here, because the libraries of people who used the app before must not have it.
+            let mut settings = Settings::default();
+            settings.set_wants_welcome(true);
+            settings::save(&change, &settings)?;
+        }
         let clock = || SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, millis);
         answers::delete_old(&change, clock())?;
         change.commit()?;
