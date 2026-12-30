@@ -15,6 +15,10 @@ in the table at the top of the [roadmap](../ROADMAP.md).
   more places, toned down so that small ones don't disappear. Each site has "Less", "Normal" or "More" in
   its settings on top of that. The sections inside a site are still mixed evenly.
 
+- "Recommended" shows the sites' own recommendations. Curiosa doesn't make any itself: without a site's whole
+  database, it could only sort what it already fetched (2026-12-28). Don't suggest it again. The unfinished code stays
+  on the branch `wip/41`.
+
 **Accounts**
 
 - Curiosa tells sites what someone watches and likes, and whom they follow, so that the sites can recommend
@@ -22,7 +26,10 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Lewdex, PornHub and xHamster have that. RedGIFs has it for likes, creators and niches, but not for views.
 - Except for likes on PornHub. The site refuses them from the owner's browser too, so Curiosa doesn't offer them
   (2026-12-28).
-- Someone's own server has to use HTTPS.
+- Someone's own server has to use HTTPS. One Lewdex server is enough (2026-12-29).
+- Lewdex is the owner's own project. If the plugin needs something from its API, suggest that there instead of working
+  around it, so that it fits both.
+- A login for XVideos isn't urgent (2026-12-28).
 - Someone logs in with their normal browser, and Curiosa copies the cookies. It never sees a password.
   Android doesn't allow that, so there the site opens in Android's own WebView, inside Curiosa.
 - A login is used for everything on that site: home, search and videos. Incognito never uses it. The one
@@ -77,6 +84,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
   setting for the longest.
 - Shorts have a history of their own, so that they don't clutter the other one. Only those that someone watched
   to the end are in it.
+- Niches stay, although only RedGIFs has them. Another site could use them later, such as Reddit, but that is only an
+  idea. Before you build something that only one site needs, say what it costs.
 - Shorts are mostly from what someone follows. RedGIFs' own recommendations aren't great, and depend on followed
   niches and creators anyway. A login there is welcome, but nobody needs one.
 - The apps are in American English: "favorites", "color". Their text comes from Fluent files that Linux and

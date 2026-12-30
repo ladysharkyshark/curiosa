@@ -14,6 +14,10 @@ If a real request is needed:
   computer as often as needed (2026-12-28). Cloud machines usually can't reach the sites at all.
 - Go slowly, and stop at the first refusal, robot check or age check. Find out why before you try again. PornHub refused everything
   after some dozens of quick requests.
+- To find out whether a site blocks us or we made a mistake, look whether its own page can do the same in an ordinary
+  browser on the same connection. The owner allows opening it in theirs. It is no use to wait many minutes after each
+  refusal and then send the same again.
+- Only one agent tests a site at a time.
 - Only read. Never open an address that changes something in an account. The one exception is
   `--example login` with `send`, which needs the owner's word each time.
 - Report no titles, names, addresses or numbers from an account, and not which section it uses.

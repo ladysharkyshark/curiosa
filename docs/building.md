@@ -47,6 +47,9 @@
   looked fine. Changes to what is visible need a check of a screenshot, or a person who looks.
 - Zero-copy and hardware decoding can only be tested on a computer with a GPU.
 
+- `target` can grow to almost 50 GB. If the disk is full, the linker crashes without saying why.
+- Don't run `nix build` beside the app's test on a small computer. The test then waits too long and fails.
+
 ## Screenshots
 
 The pictures in the README are in `docs/screenshots`. Take them again after changes to what they show:
@@ -91,5 +94,9 @@ Studio. The first time downloads several GB.
 - `sample` is the same app with made-up sites, Alpha and Beta, and contacts nobody. The tests use it. A search
   there for "panic", "blocked" or "robots" shows what the app does then. The site "Test", which is off at first,
   is a real plugin with mistakes to search for: "panic", "loop" and "memory".
+- One case alone: `android/test.sh '-Pandroid.testInstrumentationRunnerArguments.class=…AppTest#name'`, with the whole
+  name of the class. All worktrees share one emulator, so only one can test at a time.
+- If Maven Central answers 429, try again later. For a while, a mirror such as
+  `https://maven-central.storage-download.googleapis.com/maven2/` in `~/.gradle/init.d` helps too. Don't commit that.
 - `test.sh` leaves pictures of all pages in `android/app/build/screenshots`. Look at them after changes, because
   a test can't tell whether a page looks right.

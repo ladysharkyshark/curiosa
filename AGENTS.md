@@ -64,10 +64,20 @@ cargo doc --workspace --no-deps --locked
 cargo test --workspace --locked
 ```
 
-With `RUSTFLAGS=-Dwarnings` and `RUSTDOCFLAGS=-Dwarnings`, as in CI. Also run `./test-asan.sh` after
-changes to `curiosa-video`, `./android.sh` after changes to `curiosa-core`, `nix build` after changes to
-`flake.nix` or dependencies, and `./licenses.sh` after changes to Rust dependencies. While you fix something, only
-repeat the tests that failed. A change to documents needs none of this.
+With `RUSTFLAGS=-Dwarnings` and `RUSTDOCFLAGS=-Dwarnings`, as in CI. Also run:
+
+| After changes to | |
+|---|---|
+| `curiosa-video` | `./test-asan.sh` |
+| `curiosa-core` | `./android.sh` |
+| `android` or `curiosa-android` | `android/build.sh :app:lintRelease :app:testSampleUnitTest` |
+| `flake.nix` or dependencies | `nix build` |
+| Rust dependencies | `./licenses.sh` |
+
+While you fix something, only repeat the tests that failed. A change to documents needs none of this.
+
+Then look at the newest run of CI on GitHub, because it also tests what your computer can't. [docs/building.md](docs/building.md)
+says what each job does.
 
 ## Changelog and releases
 
@@ -76,6 +86,18 @@ If people notice your change, add a line below "Next" in [CHANGELOG.md](CHANGELO
 **Ask the owner before every release**, and wait for a yes to that one. Raising the version on `master` starts a release
 by itself, and it can't be taken back, so don't push that before. [docs/releasing.md](docs/releasing.md) has the steps.
 
+## Working with the owner
+
+- They are an experienced Rust programmer, and want to follow the work: say what you do, what you found and what you
+  fixed. Keep it short.
+- Decide small things that are easy to change later by yourself, and say what you chose. Write it into
+  [docs/decisions.md](docs/decisions.md), below "Chosen on the way".
+- Ask first about what people see, such as a new page or another behavior. Show a sketch or a picture of it, with
+  your recommendation. The same goes for changes to the plugin interface.
+- Look for the reason of a problem in the log and the code first. Ask for a log instead of trying to repeat it.
+- What a person has to try, such as how something feels on a real phone, stays open until they said so. Don't write
+  that it works before.
+
 ## Rules
 
 - **The repository is public.** Commits, issues, test pages and logs must have no cookies, tokens, IP
@@ -83,6 +105,9 @@ by itself, and it can't be taken back, so don't push that before. [docs/releasin
   or computer. The addresses of streams contain the visitor's IP address.
 - **Ask before anything that reaches the sites with the owner's login.** Tests without it may use the owner's
   connection, slowly. Read [docs/sites.md](docs/sites.md) first. Fix site problems from the log and saved pages when possible.
+- **Delete the files of your tests** when you are done with them, also on the owner's computer, without asking. Only
+  those that you made yourself. Never touch the library, the downloads or the logins of the installed app: tests use
+  folders of their own.
 - **Ask before you open a window** on the owner's desktop. The tests don't: they use a compositor
   without a screen.
 - Site-specific code only goes into `plugins`. What Android would also need goes into `curiosa-core`,
@@ -105,6 +130,11 @@ by itself, and it can't be taken back, so don't push that before. [docs/releasin
 - When behavior or a plan changes, change the README, the roadmap or `docs` in the same commit.
 
 ## For Codex
+
+- What only concerns the owner's computer can't be in this repository. If it is written down, it is in
+  `~/.codex/AGENTS.md`, which Codex reads by itself. New notes of that kind belong there too.
+- Notes of Claude's that only Claude can see were compared with this repository on 2026-12-30, and what was missing
+  was added. So if something isn't written here, in `docs` or in an issue, ask the owner.
 
 - Start it inside the development shell: `nix develop --command codex`. Commands then have all tools, and
   don't have to run `nix` themselves.
