@@ -124,6 +124,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 
 Nobody objected to these, but the owner didn't pick them either. They can change if there is a reason.
 
+- The video tests disable Mesa's Wayland timestamps only for apps running directly in headless
+  Weston. [Why, and when to remove this](video.md#delayed-pictures-in-headless-weston).
 - History has one entry per video, and the last time counts.
 - Each site has a switch for what is watched, one for likes and one for subscriptions. All are off until
   someone turns them on, as the owner decided for Lewdex.

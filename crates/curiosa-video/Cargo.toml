@@ -39,6 +39,7 @@ wayland-protocols = { version = "0.32.13", features = ["client", "staging", "uns
 [dev-dependencies]
 iced = { version = "0.14.0", default-features = false, features = ["tokio"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+rustix = { version = "1", features = ["time"] }
 tempfile = "3"
 
 # Runs itself again as the app, and Iced wants the main thread for that.

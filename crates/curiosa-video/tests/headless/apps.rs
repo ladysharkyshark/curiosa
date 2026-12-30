@@ -511,9 +511,11 @@ impl App {
                         return iced::exit();
                     }
                 }
-                if self.name.starts_with("joined_hls") && position > 4.0 {
+                if self.name.starts_with("joined_hls") && position >= 3.0 {
                     println!("second part");
-                    self.video.as_ref().unwrap().pause();
+                    if position > 4.0 {
+                        self.video.as_ref().unwrap().pause();
+                    }
                 }
                 if self.name == "cropped" {
                     return self.scroll();

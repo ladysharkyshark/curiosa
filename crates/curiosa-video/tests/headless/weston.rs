@@ -108,9 +108,13 @@ impl Weston {
         }
     }
 
+    pub fn uses_niri(&self) -> bool {
+        self.niri.is_some()
+    }
+
     pub fn socket(&self) -> std::path::PathBuf {
         // Niri takes the first number that is free.
-        let name = if self.niri.is_some() { "wayland-1" } else { "wayland-test" };
+        let name = if self.uses_niri() { "wayland-1" } else { "wayland-test" };
         self.folder.path().join(name)
     }
 

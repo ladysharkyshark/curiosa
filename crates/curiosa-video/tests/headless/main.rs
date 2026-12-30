@@ -15,6 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use rustix::time::{ClockId, clock_gettime};
 use weston::Weston;
 
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -34,6 +35,7 @@ const TESTS: &[(&str, Test)] = &[
     ("cropped", |videos| cropped(Weston::fullscreen(), videos)),
     // Niri moves subsurfaces at other times than Weston.
     ("cropped_in_niri", |videos| cropped(Weston::with_niri(), videos)),
+    ("marker_during_capture", marker_during_capture),
     ("hidden", hidden),
     ("awake", awake),
     ("controls", |videos| exits("controls", videos)),
@@ -63,6 +65,10 @@ fn main() {
     if let Ok(app) = std::env::var("CURIOSA_TEST_APP") {
         return apps::run(&app);
     }
+    // Mesa can schedule a frame this far into the future on headless Weston (#68).
+    let seconds = |clock| Duration::try_from(clock_gettime(clock)).unwrap().as_secs_f64();
+    let offset = seconds(ClockId::Monotonic) - seconds(ClockId::MonotonicRaw);
+    println!("CLOCK_MONOTONIC minus CLOCK_MONOTONIC_RAW: {offset:.6} s");
     let filter = std::env::args().skip(1).find(|argument| !argument.starts_with('-'));
     let videos = tempfile::tempdir().unwrap();
     apps::make_videos(videos.path());
@@ -90,7 +96,12 @@ struct App {
 
 impl App {
     fn start(name: &str, weston: &Weston, videos: &Path) -> Self {
-        let mut process = Command::new(std::env::current_exe().unwrap())
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        if !weston.uses_niri() {
+            // Mesa 26.3.3 sends FIFO timestamps in the wrong clock for headless Weston (#68).
+            command.env("MESA_VK_WSI_DEBUG", "nowlts");
+        }
+        let mut process = command
             .env("CURIOSA_TEST_APP", name)
             .env("CURIOSA_TEST_VIDEOS", videos)
             // Works with a path as well as a name.
@@ -167,9 +178,42 @@ fn exits(name: &str, videos: &Path) {
 
 /// Waits until these places have these colours.
 fn expect_colours(weston: &Weston, expected: &[((u32, u32), [u8; 3])]) {
+    check_pictures(|| weston.screenshot(), expected);
+}
+
+/// A later view can show the same green picture. Stop at the end of the first one.
+fn first_picture(lines: &Receiver<String>, capture: impl Fn() -> image::RgbImage, until: &str) {
+    check_pictures(
+        || {
+            for line in lines.try_iter() {
+                assert_ne!(line, until, "the first picture was missing before {until:?}");
+                println!("  {line}");
+            }
+            capture()
+        },
+        &[((400, 300), GREEN)],
+    );
+}
+
+/// The app changes views while the screenshooter is still encoding the green frame.
+fn marker_during_capture(_: &Path) {
+    let (sender, lines) = channel();
+    first_picture(
+        &lines,
+        || {
+            let picture = image::RgbImage::from_pixel(800, 600, image::Rgb(GREEN));
+            sender.send(String::from("hidden")).unwrap();
+            picture
+        },
+        "hidden",
+    );
+    assert_eq!(lines.try_recv().unwrap(), "hidden");
+}
+
+fn check_pictures(capture: impl Fn() -> image::RgbImage, expected: &[((u32, u32), [u8; 3])]) {
     let start = Instant::now();
     loop {
-        let picture = weston.screenshot();
+        let picture = capture();
         let wrong: Vec<_> = expected
             .iter()
             .map(|&((x, y), colour)| ((x, y), picture.get_pixel(x, y).0, colour))
@@ -301,7 +345,7 @@ fn hidden(videos: &Path) {
     let weston = Weston::fullscreen();
     let app = App::start("hidden", &weston, videos);
     app.wait_for("playing");
-    expect_colours(&weston, &[((400, 300), GREEN)]);
+    first_picture(&app.lines, || weston.screenshot(), "hidden");
     app.wait_for("hidden");
     // The window is transparent there.
     expect_colours(&weston, &[((400, 300), MAGENTA)]);
@@ -328,7 +372,7 @@ fn joined_hls(name: &str, videos: &Path) {
     let weston = Weston::fullscreen();
     let app = App::start(name, &weston, videos);
     app.wait_for("playing");
-    expect_colours(&weston, &[((400, 300), GREEN)]);
+    first_picture(&app.lines, || weston.screenshot(), "second part");
     app.wait_for("second part");
     expect_colours(&weston, &[((400, 300), BLUE)]);
 }
