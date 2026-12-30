@@ -9,12 +9,11 @@ pub(crate) fn rgb_sink(sink: &gst::Element) -> Option<gst::Element> {
     let source = processor.static_pad("src")?.query_caps(None);
     let destination = sink.static_pad("sink")?.query_caps(None);
     let rgb = formats(&source.intersect(&destination), &["AR24", "XR24", "AB24", "XB24"]);
-    let nv12 = formats(&processor.static_pad("sink")?.query_caps(None), &["NV12"]);
-    if rgb.is_empty() || nv12.is_empty() {
+    let input = bt709_input(&processor.static_pad("sink")?.query_caps(None));
+    if rgb.is_empty() || input.is_empty() {
         return None;
     }
 
-    let input = dma_caps(nv12).field("colorimetry", "bt709").build();
     let output = dma_caps(rgb).build();
     let filter = gst::ElementFactory::make("capsfilter").property("caps", output).build().ok()?;
     let convert = gst::Bin::new();
@@ -36,9 +35,39 @@ fn rgb_switch(convert: &impl IsA<gst::Element>, input: gst::Caps) -> Option<gst:
     // Path 1 is the passthrough for other matrices, HDR, and system memory.
     let switch = gst::ElementFactory::make("switchbin").property("num-paths", 2u32).build().ok()?;
     let path = switch.dynamic_cast_ref::<gst::ChildProxy>()?.child_by_name("path0")?;
-    path.set_property("caps", input);
+    path.set_property("caps", &input);
     path.set_property("element", convert.as_ref());
+    let convert = convert.as_ref().clone();
+    switch.static_pad("sink")?.add_probe(
+        gst::PadProbeType::EVENT_DOWNSTREAM,
+        move |pad, info| {
+            if let Some(event) = info.event()
+                && let gst::EventView::Caps(event) = event.view()
+                && let Some(switch) = pad.parent_element()
+                && let Some(proxy) = switch.dynamic_cast_ref::<gst::ChildProxy>()
+                && let Some(path) = proxy.child_by_name("path0")
+            {
+                let caps = event.caps();
+                // An intersection can match even when the incoming caps omit colorimetry or dimensions.
+                // In that case switchbin selects path 0, so leave that path empty to pass the caps through.
+                let ambiguous = caps.can_intersect(&input) && !caps.is_subset(&input);
+                let element = (!ambiguous).then_some(&convert);
+                if path.property::<Option<gst::Element>>("element").as_ref() != element {
+                    path.set_property("element", element);
+                }
+            }
+            gst::PadProbeReturn::Ok
+        },
+    )?;
     Some(switch)
+}
+
+fn bt709_input(processor: &gst::CapsRef) -> gst::Caps {
+    let nv12 = formats(processor, &["NV12"]);
+    if nv12.is_empty() {
+        return gst::Caps::new_empty();
+    }
+    processor.intersect(&dma_caps(nv12).field("colorimetry", "bt709").build())
 }
 
 fn dma_caps(formats: Vec<String>) -> gst::caps::Builder<gst::caps::HasFeatures> {
@@ -96,22 +125,39 @@ mod tests {
         let output = gst::ElementFactory::make("fakesink").build().unwrap();
         let sink = output.static_pad("sink").unwrap();
         let convert = gst::ElementFactory::make("identity").build().unwrap();
-        let input = dma_caps(vec!["NV12".into()]).field("colorimetry", "bt709").build();
+        let processor = "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=NV12,\
+                         width=(int)[1,1920],height=(int)[1,1080]"
+            .parse::<gst::Caps>()
+            .unwrap();
+        let input = bt709_input(&processor);
         let switch = rgb_switch(&convert, input).unwrap();
+        let path =
+            switch.dynamic_cast_ref::<gst::ChildProxy>().unwrap().child_by_name("path0").unwrap();
         let input = switch.static_pad("sink").unwrap();
         switch.static_pad("src").unwrap().link(&sink).unwrap();
         sink.set_active(true).unwrap();
         switch.set_state(gst::State::Ready).unwrap();
         input.set_active(true).unwrap();
-        let check = |caps: &str, path| {
+        let check = |caps: &str, expected_conversion| {
             let caps = caps.parse::<gst::Caps>().unwrap();
             assert!(input.send_event(gst::event::Caps::new(&caps)));
-            assert_eq!(switch.property::<u32>("current-path"), path);
+            let using_converter = switch.property::<u32>("current-path") == 0
+                && path.property::<Option<gst::Element>>("element").is_some();
+            assert_eq!(using_converter, expected_conversion, "{caps}");
         };
-        check("video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=NV12,colorimetry=bt709", 0);
-        check("video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=NV12,colorimetry=bt601", 1);
-        check("video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=P010,colorimetry=bt2100-pq", 1);
-        check("video/x-raw,format=NV12,colorimetry=bt709", 1);
+        let nv12 = "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=NV12";
+        let bt709 = format!("{nv12},width=1920,height=1080,colorimetry=bt709");
+        check(&bt709, true);
+        check(&format!("{nv12},width=1920,height=1080"), false);
+        check(&bt709, true);
+        check(&format!("{nv12},width=1921,height=1080,colorimetry=bt709"), false);
+        check(&format!("{nv12},width=1920,height=1081,colorimetry=bt709"), false);
+        check(&format!("{nv12},width=1920,height=1080,colorimetry=bt601"), false);
+        check(
+            "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=P010,colorimetry=bt2100-pq",
+            false,
+        );
+        check("video/x-raw,format=NV12,colorimetry=bt709", false);
         input.set_active(false).unwrap();
         switch.set_state(gst::State::Null).unwrap();
         sink.set_active(false).unwrap();
