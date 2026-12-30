@@ -1,6 +1,6 @@
 //! Text for the pages that doesn't depend on anything. All of it is from the Fluent files of the core.
 
-use curiosa_core::l10n;
+use curiosa_core::{l10n, project};
 
 macro_rules! labels {
     ($($name:ident: $text:expr,)*) => {
@@ -21,6 +21,7 @@ macro_rules! labels {
 
 labels! {
     about: l10n().about(),
+    about_details: l10n().about_details(),
     account: l10n().account(),
     add: l10n().add(),
     add_site: l10n().add_site(),
@@ -92,13 +93,13 @@ labels! {
     install: l10n().install(),
     leave_fullscreen: l10n().leave_fullscreen(),
     library: l10n().library(),
+    licenses: l10n().licenses(),
+    licenses_details: l10n().licenses_details(),
     like: l10n().like(),
     liked: l10n().liked(),
     loading: l10n().loading(),
     lock_needs_screen_lock: l10n().lock_needs_screen_lock(),
     lock_on_phone: l10n().lock_on_phone(),
-    licenses: l10n().licenses(),
-    licenses_details: l10n().licenses_details(),
     log: l10n().log(),
     log_details: l10n().log_details(),
     log_in: l10n().log_in(),
@@ -115,6 +116,8 @@ labels! {
     new_playlist: l10n().new_playlist(),
     new_videos_appear: l10n().new_videos_appear(),
     newest: l10n().newest(),
+    news: l10n().news(),
+    news_details: l10n().news_details(),
     next_video: l10n().next_video(),
     niches: l10n().niches(),
     niches_of_short: l10n().niches_of_short(),
@@ -127,9 +130,9 @@ labels! {
     no_update: l10n().no_update(),
     not_ai: l10n().not_ai(),
     off: l10n().off(),
-    paste_token: l10n().paste_token(),
     open_links: l10n().open_links(),
     open_links_details: l10n().open_links_details(),
+    paste_token: l10n().paste_token(),
     pause: l10n().pause(),
     pause_all: l10n().pause_all(),
     pause_history: l10n().pause_history(),
@@ -157,6 +160,10 @@ labels! {
     rename: l10n().rename(),
     repo_address: l10n().repo_address(),
     repo_warning: l10n().repo_warning(),
+    report_problem: l10n().report_problem(),
+    report_problem_details: l10n().report_problem_details(),
+    report_security: l10n().report_security(),
+    report_security_details: l10n().report_security_details(),
     resume: l10n().resume(),
     resume_all: l10n().resume_all(),
     save: l10n().save(),
@@ -202,6 +209,8 @@ labels! {
     shuffle: l10n().shuffle(),
     sites: l10n().sites(),
     something_wrong: l10n().something_wrong(),
+    source_code: l10n().source_code(),
+    source_code_details: l10n().source_code_details(),
     speed: l10n().speed(),
     start_over: l10n().start_over(),
     subscribe: l10n().subscribe(),
@@ -264,4 +273,31 @@ mod tests {
         assert_eq!(quality_name(Some(720)), "720p");
         assert_eq!([0.75, 1.0, 1.5].map(speed_name), ["0.75×", "1×", "1.5×"]);
     }
+}
+
+/// Where Curiosa is on the web.
+#[derive(Clone, Debug, uniffi::Record)]
+#[allow(missing_docs, reason = "the core says it")]
+pub struct Links {
+    pub source: String,
+    pub news: String,
+    pub problem: String,
+    pub security: String,
+}
+
+/// The addresses for the page about Curiosa.
+#[uniffi::export]
+pub fn links() -> Links {
+    Links {
+        source: project::SOURCE.into(),
+        news: project::NEWS.into(),
+        problem: project::PROBLEM.into(),
+        security: project::SECURITY.into(),
+    }
+}
+
+/// Which version this is, in words.
+#[uniffi::export]
+pub fn version_words(version: &str) -> String {
+    l10n().about_version(version)
 }

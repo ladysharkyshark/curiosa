@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use curiosa_core::{Core, Library, l10n};
+use curiosa_core::{Core, Library, l10n, project};
 use iced::widget::{
     button, column, container, operation, pick_list, row, scrollable, space, text, text_input,
 };
@@ -52,6 +52,8 @@ pub enum Message {
     Tab(Tab),
     /// Opens the page of a site, or goes back to all of them.
     Open(Option<String>),
+    /// Opens an address in the browser.
+    Website(&'static str),
     /// Opens the page with the licenses.
     Licenses,
     License(licenses::Message),
@@ -89,6 +91,7 @@ pub enum Tab {
     Sites,
     Privacy,
     Keys,
+    About,
 }
 
 #[derive(Default)]
@@ -97,7 +100,7 @@ pub struct Settings {
     pub tab: Tab,
     /// The site whose page is open below [`Tab::Sites`].
     pub site: Option<String>,
-    /// The page below [`Tab::Privacy`], if it is open.
+    /// The page below [`Tab::About`], if it is open.
     licenses: Option<Licenses>,
     asking: bool,
     /// While someone sets or removes the password.
@@ -131,8 +134,9 @@ impl Settings {
                 let shown = crate::Message::Accounts(accounts::Message::Shown);
                 return Task::batch([to_top(), Task::done(shown)]);
             }
+            Message::Website(address) => downloads::show(address),
             Message::Licenses => {
-                self.licenses = Some(Licenses::read());
+                self.licenses = Licenses::read();
                 return to_top();
             }
             Message::License(message) => {
@@ -233,6 +237,7 @@ impl Settings {
             (Tab::Sites, l10n().sites()),
             (Tab::Privacy, l10n().privacy_tab()),
             (Tab::Keys, l10n().keys_tab()),
+            (Tab::About, l10n().about_tab()),
         ];
         let tabs = tabs.map(|(tab, words)| {
             let chosen = tab == self.tab;
@@ -272,11 +277,12 @@ impl Settings {
                 Some(id) => site::view(width, core, id, options, accounts, plugins),
                 None => plugins.view(width, core),
             },
-            Tab::Privacy => match &self.licenses {
-                Some(licenses) => licenses.view(),
-                None => self.privacy(width, core.library()),
-            },
+            Tab::Privacy => self.privacy(width, core.library()),
             Tab::Keys => playback(width, core),
+            Tab::About => match &self.licenses {
+                Some(licenses) => licenses.view(),
+                None => about(),
+            },
         };
         column![
             look::heading(l10n().settings(), 30.0),
@@ -357,14 +363,6 @@ impl Settings {
                 button(l10n().delete_ask(), Message::Ask(true)),
             ),
             asking,
-            text(l10n().no_statistics()).style(text::secondary),
-            container(look::heading(l10n().about(), 22.0)).padding(padding::top(14)),
-            text(crate::NAME).style(text::secondary),
-            setting(
-                l10n().licenses(),
-                l10n().licenses_details(),
-                button(l10n().licenses_open(), Message::Licenses),
-            ),
         ];
         columns(width, privacy.into(), backup.into())
     }
@@ -456,6 +454,34 @@ fn columns<'a>(width: f32, left: Element<'a>, right: Element<'a>) -> Element<'a>
         return column![left, right].spacing(24).into();
     }
     row![container(left).width(Fill), container(right).width(Fill)].spacing(48).into()
+}
+
+fn about<'a>() -> Element<'a> {
+    let button = |words: String, press| {
+        let button = look::filled(words, look::MEDIUM).style(look::secondary);
+        reach::button(button, Some(message(press)))
+    };
+    let page = |title: String, details: String, address| {
+        setting(title, details, button(l10n().open(), Message::Website(address)))
+    };
+    // Only what is installed has them. `licenses.sh` takes too long for every build.
+    let licenses = Licenses::exist().then(|| {
+        let show = button(l10n().licenses_open(), Message::Licenses);
+        setting(l10n().licenses(), l10n().licenses_details(), show)
+    });
+    let content = column![
+        look::name(48.0),
+        // For people who report a problem.
+        text(l10n().about_version(env!("CARGO_PKG_VERSION"))),
+        text(l10n().no_statistics()).style(text::secondary),
+        page(l10n().news(), l10n().news_details(), project::NEWS),
+        page(l10n().source_code(), l10n().source_code_details(), project::SOURCE),
+        page(l10n().report_problem(), l10n().report_problem_details(), project::PROBLEM),
+        page(l10n().report_security(), l10n().report_security_details(), project::SECURITY),
+        licenses,
+    ];
+    // Otherwise the buttons are far from their words.
+    container(content).max_width(TWO_COLUMNS).into()
 }
 
 /// The best quality to play, or `None` for the best that there is.

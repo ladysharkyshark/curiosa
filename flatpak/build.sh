@@ -27,6 +27,11 @@ for element in hlsdemux2 qtdemux h264parse; do
     check "$element" /app/lib/gstreamer-1.0
 done
 
+if ! flatpak run --user --command=sh "$id" -c 'grep -q GStreamer "$CURIOSA_LICENSES"'; then
+    echo "The Flatpak has no list of licenses." >&2
+    exit 1
+fi
+
 # Our plugins are newer than the rest of the runtime's GStreamer, so this looks whether they work together.
 samples=$(realpath ../crates/curiosa-core/src/download/testdata)
 for sample in "file.mp4 ! qtdemux" "ts0.ts ! tsdemux"; do

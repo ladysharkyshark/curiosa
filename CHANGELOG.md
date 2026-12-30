@@ -7,6 +7,7 @@ How to write here and when to release is in [docs/releasing.md](docs/releasing.m
 
 - The first time Curiosa opens, it says that it is for adults, and shows the sites that it uses, so that you can turn
   some off. Nothing is loaded from them before you go on. If you already use Curiosa, you won't see this page.
+- The settings have a page "About" with the version, the source code, where to report problems, and the licenses.
 
 ## 0.5.2
 

@@ -85,7 +85,8 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 **Releases** ([how](releasing.md))
 
 - The owner says yes before each release, so before the version on `master` is raised (2026-12-30). After that, it is
-  built, signed and published by itself, without an approval on GitHub (2026-12-28). So the signing key is on GitHub, where anyone who can push to `master` could misuse it.
+  built, signed and published by itself, without an approval on GitHub (2026-12-28). So the signing key is on GitHub,
+  where anyone who can push to `master` could misuse it.
 - A release signs the app that CI built and tested, instead of building it again. CI builds it without files of
   earlier runs (2026-12-29).
 

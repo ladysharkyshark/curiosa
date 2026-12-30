@@ -41,7 +41,6 @@ jobs:
           key: lint-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: lint-
       - run: cargo fmt --all --check
-      - run: ./licenses.sh --check
       # Otherwise a release would only notice it at the end.
       - run: '[[ $(./release/version.sh) == 0.0.0 ]] || ./release/version.sh notes'
       - run: cargo clippy --workspace --all-targets --locked

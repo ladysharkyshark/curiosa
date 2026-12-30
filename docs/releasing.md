@@ -54,12 +54,14 @@ developers notice.
 
 ## Libraries and their licenses
 
-The settings of both apps list the licenses of everything inside them. The Flatpak also has them in
-`/app/share/licenses`.
+The page "About" of both apps lists the licenses of everything inside them. The builds make the lists, so nobody has to
+update them:
 
-- After a change to the Rust dependencies, run `./licenses.sh`. It writes a list for each app, and CI fails if a crate
-  is missing. If a crate has a license that isn't in `about.toml` yet, the script stops.
-- C code, fonts and other things that Cargo doesn't know about are in `licenses.sh` itself.
+- `./licenses.sh` lists the Rust crates. Gradle, the Flatpak's manifest and `flake.nix` run it. With only
+  `cargo run`, the Linux app has no list, because it takes more than a minute.
+- If a crate has a license that isn't in `deny.toml` yet, the build stops, so that someone looks at it. If it is free,
+  add it there.
+- Cargo doesn't know about C code, fonts and icons. They are in `licenses.sh` itself.
 - Gradle finds its own libraries. If one has a license that isn't allowed yet, the build stops, and
   `android/app/build.gradle.kts` says what to do.
 

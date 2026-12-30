@@ -9,8 +9,8 @@ use serde::Deserialize;
 
 use crate::{Element, downloads, look, reach, settings};
 
-/// `licenses.sh` makes it.
-const LIST: &str = include_str!("../licenses.json");
+/// The variable with the file that `licenses.sh` makes. The Flatpak and the Nix package set it.
+const FILE: &str = "CURIOSA_LICENSES";
 
 #[derive(Deserialize)]
 pub struct Licenses {
@@ -45,10 +45,21 @@ pub enum Message {
 }
 
 impl Licenses {
-    pub fn read() -> Self {
-        let mut licenses: Self = serde_json::from_str(LIST).expect("a test reads it");
+    /// Whether this Curiosa comes with a list.
+    pub fn exist() -> bool {
+        std::env::var_os(FILE).is_some()
+    }
+
+    pub fn read() -> Option<Self> {
+        let list = std::fs::read(std::env::var_os(FILE)?);
+        let list = list.map_err(|error| log::error!("no licenses: {error}")).ok()?;
+        Self::parse(&list).map_err(|error| log::error!("damaged licenses: {error}")).ok()
+    }
+
+    fn parse(list: &[u8]) -> serde_json::Result<Self> {
+        let mut licenses: Self = serde_json::from_slice(list)?;
         licenses.libraries.sort_by_key(|library| library.name.to_lowercase());
-        licenses
+        Ok(licenses)
     }
 
     pub fn update(&mut self, message: Message) {
@@ -61,7 +72,7 @@ impl Licenses {
     }
 
     pub fn view(&self) -> Element<'_> {
-        let back = look::action(look::Icon::Back, l10n().privacy_tab());
+        let back = look::action(look::Icon::Back, l10n().about_tab());
         let back = reach::button(back, Some(settings::open(None)));
         let libraries = self.libraries.iter().enumerate();
         let libraries = libraries.map(|(index, library)| self.library(index, library));
@@ -76,7 +87,7 @@ impl Licenses {
     }
 
     fn library<'a>(&'a self, index: usize, library: &'a Library) -> Element<'a> {
-        let licenses = || library.licenses.iter().map(|license| &self.licenses[license]);
+        let licenses = || library.licenses.iter().filter_map(|license| self.licenses.get(license));
         let version = library.artifact_version.as_deref();
         let names = licenses().map(|license| text(&license.name).style(text::secondary).into());
         let title = row![
@@ -107,24 +118,4 @@ impl Licenses {
 
 fn message(message: Message) -> crate::Message {
     crate::Message::Settings(settings::Message::License(message))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// CI also compares the list with the dependencies: `licenses.sh --check`.
-    #[test]
-    fn everything_has_the_text_of_its_license() {
-        let licenses = Licenses::read();
-        for name in ["iced", "wasmtime", "BoringSSL", "SQLite", "GStreamer", "Alegreya Sans"] {
-            assert!(licenses.libraries.iter().any(|library| library.name == name), "{name}");
-        }
-        for library in &licenses.libraries {
-            assert!(!library.licenses.is_empty(), "{}", library.name);
-            for license in &library.licenses {
-                assert!(licenses.licenses[license].content.len() > 100, "{}", library.name);
-            }
-        }
-    }
 }

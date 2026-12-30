@@ -13,6 +13,7 @@ finish-args:
   - --socket=pulseaudio
   - --device=dri
   - --env=CURIOSA_PLUGINS=/app/share/curiosa/plugins
+  - --env=CURIOSA_LICENSES=/app/share/curiosa/licenses.json
   # Where downloads go, unless someone chooses another folder.
   - --filesystem=xdg-videos/Curiosa:create
   # The logins of browsers like Firefox, as in `browsers.rs`. Those like Chromium also need the desktop's
@@ -86,7 +87,7 @@ modules:
   - name: curiosa
     buildsystem: simple
     build-options:
-      append-path: /run/build/curiosa/rust/bin:/usr/lib/sdk/llvm22/bin
+      append-path: /run/build/curiosa/rust/bin:/run/build/curiosa/tools:/usr/lib/sdk/llvm22/bin
       # Cargo downloads the crates of Cargo.lock.
       build-args: [--share=network]
       env:
@@ -110,8 +111,9 @@ modules:
         sed -i "s|^</component>|<releases><release version=\"$(release/version.sh)\" date=\"$(date +%F)\"/></releases>&|"
         flatpak/$FLATPAK_ID.metainfo.xml
       - install -Dm644 flatpak/$FLATPAK_ID.metainfo.xml -t /app/share/metainfo
-      # The app shows the second one, but some people look here.
-      - install -Dm644 LICENSE crates/curiosa/licenses.json flatpak/LGPL-2.1.txt -t /app/share/licenses/$FLATPAK_ID
+      - chmod +x tools/jq
+      - ./licenses.sh linux /app/share/curiosa/licenses.json
+      - install -Dm644 LICENSE flatpak/LGPL-2.1.txt -t /app/share/licenses/$FLATPAK_ID
     sources:
       - type: dir
         path: ..
@@ -125,3 +127,13 @@ modules:
         dest: rust-installer-wasm
         url: https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-wasm32-unknown-unknown.tar.xz
         sha256: 1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a
+      # Both for licenses.sh.
+      - type: archive
+        dest: tools
+        url: https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+        sha256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+      - type: file
+        dest: tools
+        dest-filename: jq
+        url: https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64
+        sha256: 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d
