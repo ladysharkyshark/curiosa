@@ -69,3 +69,41 @@ PipeWire. Compare the frames with a script, because rare wrong frames are easy t
 found no dropped frames, and slightly wrong colors
 ([#59](https://github.com/ladysharkyshark/curiosa/issues/59)). It says nothing about HDR, or about a real screen
 with its refresh rate.
+
+### SDR colors in DMA-BUF
+
+A generated 720p H.264 clip had BT.709 primaries, transfer and matrix, with limited range. FFmpeg
+decoded its red, green and blue bars to `(254, 0, 0)`, `(0, 254, 0)` and `(0, 0, 254)`. GStreamer
+negotiated NV12 DMA-BUF with `colorimetry=bt709` at `waylandsink`.
+
+| Compositor | Color representation | Red, green and blue in the screen capture |
+|---|---|---|
+| niri 26.04 | No `wp_color_representation_manager_v1` | `(234, 0, 2)`, `(20, 255, 9)`, `(3, 0, 245)` |
+| sway 1.12 with GLES2 | Advertises the protocol and offers identity/full range only | `(234, 0, 2)`, `(20, 255, 9)`, `(3, 0, 245)` |
+| sway 1.12 with Vulkan | Offers BT.709 limited range and receives `set_coefficients_and_range(2, 2)` | `(255, 2, 0)`, `(0, 255, 3)`, `(2, 1, 255)` |
+
+mpv 0.42 with `--hwdec=vaapi --vo=dmabuf-wayland` gave the same wrong pixels in niri and in
+sway with GLES2. A compositor needs to accept BT.709 limited range to show the unchanged decoded
+buffers correctly. Advertising the protocol alone is insufficient.
+
+Converting the frames in VA-API also works in niri. Put
+`vapostproc ! video/x-raw(memory:VAMemory),format=RGBA ! vapostproc ! video/x-raw(memory:DMABuf),format=DMA_DRM`
+between the hardware decoder and `waylandsink`. On the test GPU this sent AR24 DMA-BUF and gave
+`(255, 1, 0)`, `(0, 255, 1)` and `(1, 0, 255)`. One `vapostproc` gave the same pixels when its
+output caps named the AR24 DMA-BUF format with the modifier advertised by the driver and the
+compositor. Plain `AR24` requests a linear buffer.
+
+The conversion adds work even though the frames stay in GPU memory. In headless niri at 60 fps,
+two four-second samples of direct playback and the single-stage conversion gave these fractions
+of elapsed time on each engine, from the DRM counters:
+
+| Video | Pipeline | Player compute | niri graphics |
+|---|---|---|---|
+| 1080p | NV12 DMA-BUF | No activity reported | 1.4% |
+| 1080p | RGB DMA-BUF | 6.2–6.3% | 7.6–7.8% |
+| 4K | NV12 DMA-BUF | No activity reported | 3.6–3.7% |
+| 4K | RGB DMA-BUF | 29–30% | 28.7% |
+
+With two stages, the player's 4K compute time was 49%. These runs used generated bars at a fixed
+size. They measured engine time, without measuring power or counting dropped frames. All captures
+and measurements came from headless compositors.
