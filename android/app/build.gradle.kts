@@ -92,7 +92,7 @@ android {
 // Its sheets, sliders and pulling to refresh.
 kotlin { compilerOptions { optIn.add("androidx.compose.material3.ExperimentalMaterial3Api") } }
 
-// Lists the licenses of the libraries below for the app. licenses.sh does the same for Rust.
+// Lists the licenses of the libraries below for the app. licenses.sh does the same for Rust, below.
 aboutLibraries {
     // The same result everywhere, also without internet.
     offlineMode = true
@@ -241,6 +241,26 @@ abstract class BuildPlugins : DefaultTask() {
     }
 }
 
+/** Lists the licenses of the Rust crates and the rest that Gradle doesn't know about. */
+@CacheableTask
+abstract class ListLicenses : DefaultTask() {
+    @get:Internal abstract val workspace: DirectoryProperty
+    /** What the list depends on. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val execOps: ExecOperations
+
+    @TaskAction
+    fun list() {
+        execOps.exec {
+            workingDir(workspace)
+            commandLine("./licenses.sh", "android", outputDir.file("raw/rust_libraries.json").get().asFile)
+        }
+    }
+}
+
 /** Makes the videos of the made-up sites with FFmpeg, in `videos/`. */
 @CacheableTask
 abstract class MakeVideos : DefaultTask() {
@@ -267,6 +287,14 @@ androidComponents {
     val makeVideos = tasks.register<MakeVideos>("makeVideos") {
         script = root.file("videos.sh")
         pictures = root.dir("../crates/curiosa-made-up/pictures")
+    }
+    val listLicenses = tasks.register<ListLicenses>("listLicenses") {
+        workspace = root.dir("..")
+        sources.from(
+            root.files("../licenses.sh", "../deny.toml", "../Cargo.toml", "../Cargo.lock"),
+            root.dir("..").asFileTree.matching { include("crates/*/Cargo.toml", "plugins/*/Cargo.toml") },
+            root.files("../crates/curiosa/fonts", "../crates/curiosa/icons/LICENSE", "../flatpak/LGPL-2.1.txt"),
+        )
     }
     val buildHostCore = tasks.register<BuildHostCore>("buildHostCore") { workspace = root.dir("..") }
     tasks.withType<Test>().configureEach {
@@ -312,6 +340,8 @@ androidComponents {
     tasks.named("buildSampleCore") { mustRunAfter("buildRealCore") }
 
     onVariants { variant ->
+        requireNotNull(variant.sources.res)
+            .addGeneratedSourceDirectory(listLicenses, ListLicenses::outputDir)
         if (variant.buildType == "sample") {
             addSample(variant)
             requireNotNull(variant.sources.assets)

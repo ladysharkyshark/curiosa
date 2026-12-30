@@ -230,6 +230,7 @@ impl Test {
         let weston = Weston::with_niri_config(SIZE, &config);
         let app = Command::new(std::env::current_exe().unwrap())
             .env(fake::FOLDER, folder)
+            .env("CURIOSA_LICENSES", made_up_licenses(folder))
             .env("WAYLAND_DISPLAY", weston.socket())
             .env_remove("WAYLAND_SOCKET")
             .env_remove("DISPLAY")
@@ -335,7 +336,7 @@ impl Test {
         self.run("wtype", &["-k", "Escape"]);
         std::thread::sleep(Duration::from_millis(300));
         // Without Alpha, no site has any.
-        self.press(5);
+        self.press(6);
         self.run("wtype", &["-k", "Escape"]);
         std::thread::sleep(Duration::from_millis(300));
         self.run("wtype", &["r"]);
@@ -343,7 +344,7 @@ impl Test {
             is_pink(p.get_pixel(5, 120).0) && !has(p, is_blue) && is_pink(p.get_pixel(295, 340).0)
         });
         self.open(772, "settings to turn a site on");
-        self.press(5);
+        self.press(6);
         self.run("wtype", &["-k", "Escape"]);
         std::thread::sleep(Duration::from_millis(300));
         self.click(559, 94);
@@ -665,22 +666,25 @@ impl Test {
         self.click(330, 114);
         std::thread::sleep(Duration::from_millis(500));
         self.expect("settings, privacy", |_| true);
-        // The last button.
-        self.press(-1);
-        self.expect("licenses", |_| true);
-        // The way back is the fourth button, after the tabs.
-        self.press(9);
-        self.expect("text of a license", |p| share(p, is_menu) > 0.4);
         self.run("wtype", &["?"]);
         std::thread::sleep(Duration::from_millis(500));
         self.expect("settings, keys", |_| true);
+        self.press(4);
+        self.expect("settings, about", |_| true);
+        // The last button.
+        self.press(-1);
+        self.expect("licenses", |_| true);
+        // The first one after the tabs and the way back.
+        self.press(6);
+        self.expect("text of a license", |p| share(p, is_menu) > 0.4);
     }
 
     /// Presses something in the settings with the keyboard: the button that is this many steps from the
     /// first one, or from the last one if it is negative.
     fn press(&mut self, steps: i32) {
-        // Nothing is here, so nothing has the focus after it.
-        self.click(600, 40);
+        // Nothing is here, so nothing has the focus after it. It is right of the tabs, which can be this far up when
+        // the page is scrolled, and between the columns.
+        self.click(740, 40);
         std::thread::sleep(Duration::from_millis(200));
         self.tab(steps);
         self.run("wtype", &["-k", "Return"]);
@@ -728,8 +732,8 @@ impl Test {
         assert!(niri.output().unwrap().status.success());
     }
 
-    /// Everything with a repo. Before those of the plugin are 3 tabs, and two buttons for
-    /// each of the 3 other sites. On its own page, they are 3 tabs, the way back and 3 settings.
+    /// Everything with a repo. Before those of the plugin are 4 tabs, and two buttons for
+    /// each of the 3 other sites. On its own page, they are 4 tabs, the way back and 3 settings.
     fn manage_plugins(&mut self, folder: &Path) {
         const REPO: &str = "https://plugins.test/someone/";
         const HOSTS: (&str, &str) = ("", "");
@@ -756,13 +760,13 @@ impl Test {
 
         // The question has a second button below the first one.
         let asks = |p: &image::RgbImage| (300..990).any(|y| is_pink(p.get_pixel(320, y).0));
-        self.press(10);
+        self.press(11);
         self.expect("asks before installing", asks);
         assert!(lantern(&plugins_now(folder)).is_none(), "installed without asking");
         // It closes the question, and not the page.
         self.run("wtype", &["-k", "Escape"]);
         self.expect("no question", |p| !asks(p) && is_pink(p.get_pixel(5, 965).0));
-        self.press(10);
+        self.press(11);
         self.expect("asks again", asks);
         self.set_width("45%");
         // What is behind it.
@@ -778,29 +782,29 @@ impl Test {
 
         // Past its own two buttons.
         publish(&author, 2, ("new.test", "cdn.new.test"));
-        self.press(12);
+        self.press(13);
         self.wait_for(folder, "update waits", |now| {
             lantern(now).is_some_and(|it| it.version == 1 && it.waiting.is_some())
         });
-        self.press(10);
+        self.press(11);
         self.wait_for(folder, "updated", |now| lantern(now).is_some_and(|it| it.version == 2));
-        self.press(10);
+        self.press(11);
         self.expect("page of the plugin", |_| true);
-        self.press(8);
+        self.press(9);
         self.wait_for(folder, "went back", |now| {
             lantern(now).is_some_and(|it| it.version == 1 && it.skipped == Some(2))
         });
 
         self.run("wtype", &["-k", "Escape"]);
         publish(&stranger, 3, HOSTS);
-        self.press(12);
+        self.press(13);
         self.wait_for(folder, "refused an update", |now| {
             lantern(now).is_some_and(|it| it.version == 1 && it.problem.is_some())
         });
         self.expect("says why", |p| warns(p, 540..600));
 
-        self.press(10);
-        self.press(8);
+        self.press(11);
+        self.press(9);
         self.expect("asks before removing", asks);
         assert!(lantern(&plugins_now(folder)).is_some(), "removed without asking");
         self.tab(1);
@@ -818,7 +822,7 @@ impl Test {
         self.expect("favourites", |p| has(p, is_blue) && !has(p, is_red));
         self.open(772, "settings again");
         // The settings of Alpha.
-        self.press(4);
+        self.press(5);
         self.expect("account of a site", |_| true);
         for (y, share) in [(373, Some(Share::More)), (332, None)] {
             self.click(1200, 250);
@@ -830,7 +834,7 @@ impl Test {
             });
         }
         // Copies the subscriptions.
-        self.press(5);
+        self.press(6);
         std::thread::sleep(Duration::from_secs(1));
         self.expect("copied subscriptions", |_| true);
     }
@@ -854,17 +858,17 @@ impl Test {
         let core = || runtime().block_on(fake::core(folder));
         self.run("wtype", &["-k", "Escape"]);
         std::thread::sleep(Duration::from_millis(300));
-        self.press(8);
+        self.press(9);
         self.expect("site without a server", |_| true);
-        self.press(5);
+        self.press(6);
         self.fill("http://192.0.2.1");
         self.expect("says that it needs HTTPS", |p| warns(p, 300..500));
         self.fill("192.0.2.1:8443/login");
         self.expect("server is saved", |p| !warns(p, 300..500));
         assert_eq!(core().site("gamma").unwrap().server(), Some("https://192.0.2.1:8443"));
 
-        self.press(6);
         self.press(7);
+        self.press(8);
         self.fill("7");
         self.expect("says what fits", |p| warns(p, 300..700));
         self.fill("50");
@@ -872,18 +876,18 @@ impl Test {
         assert_eq!(values[1].value, Some(SettingValue::Toggle(true)));
         assert_eq!(values[2].value, Some(SettingValue::Number(50)));
 
-        self.press(9);
+        self.press(10);
         self.fill("s3cret");
         self.expect("logged in with a token", |_| true);
         assert!(core().is_logged_in("gamma") && !core().sends_watched("gamma"));
         // After copying the subscriptions and logging out.
-        self.press(10);
+        self.press(11);
         self.expect("tells the site", |_| true);
         assert!(core().sends_watched("gamma") && !core().sends_likes("gamma"));
-        self.press(11);
+        self.press(12);
         self.expect("tells the site about likes too", |_| true);
         assert!(core().sends_likes("gamma") && !core().sends_subscriptions("gamma"));
-        self.press(12);
+        self.press(13);
         self.expect("tells the site about subscriptions too", |_| true);
         assert!(core().sends_subscriptions("gamma"));
         self.run("wtype", &["-k", "Escape"]);
@@ -959,6 +963,24 @@ impl Drop for Test {
         let _ = self.app.kill();
         let _ = self.app.wait();
     }
+}
+
+/// In the format of `licenses.sh`, which takes too long for a test.
+fn made_up_licenses(folder: &Path) -> PathBuf {
+    let list = serde_json::json!({
+        "libraries": [
+            { "name": "one", "artifactVersion": "1.2.3", "website": "https://one.test", "licenses": ["long"] },
+            // A font has no version.
+            { "name": "Another", "licenses": ["long", "short"] },
+        ],
+        "licenses": {
+            "long": { "name": "A long license", "content": "Do what you want.\n".repeat(80) },
+            "short": { "name": "A short one", "content": "The same." },
+        },
+    });
+    let file = folder.join("licenses.json");
+    std::fs::write(&file, list.to_string()).unwrap();
+    file
 }
 
 fn is_blue([r, g, b]: Rgb) -> bool {

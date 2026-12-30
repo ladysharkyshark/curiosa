@@ -699,8 +699,11 @@ class AppTest : UsesApp() {
         screenshot("log")
 
         device.pressBack()
-        scrollTo("Of the free software")
-        find(By.text(Pattern.compile("Curiosa [0-9].*")))
+        scrollTo("About Curiosa")
+        press("About Curiosa")
+        find(By.text(Pattern.compile("Version [0-9].*")))
+        find(By.text("Source code"))
+        screenshot("about")
         press("Licenses")
         find(By.textContains("AboutLibraries Core"))
         screenshot("licenses")

@@ -187,6 +187,7 @@ private fun Pages(
                         Page.Settings -> SettingsPage(curiosa, below, open, back)
                         Page.Plugins -> PluginsPage(curiosa, below, back)
                         Page.Log -> LogPage(below, back)
+                        Page.About -> AboutPage(below, open, back)
                         Page.Licenses -> LicensesPage(below, back)
                         is Page.Site -> SitePage(curiosa, page, below, open, back)
                         is Page.Login -> LoginPage(curiosa, page, below, back)
@@ -245,6 +246,7 @@ private fun note(page: Page) {
             Page.Settings -> "Settings"
             Page.Plugins -> "the plugins"
             Page.Log -> "Log"
+            Page.About -> "About"
             Page.Licenses -> "Licenses"
             is Page.Site -> "settings of ${page.id}"
             is Page.Login -> "login of ${page.id}"

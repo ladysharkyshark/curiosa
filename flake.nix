@@ -93,6 +93,8 @@
             toolchain
             android.androidsdk
             jdk
+            pkgs.cargo-about # For licenses.sh, together with jq.
+            pkgs.jq
             pkgs.cmake # Builds BoringSSL, for `wreq`, and Git patches it.
             pkgs.ffmpeg-headless # Makes the test videos.
             pkgs.git
@@ -222,6 +224,30 @@
         '';
       });
 
+      # The licenses of what is inside the app. Only made again when Cargo.lock, a Cargo.toml or these files change.
+      licenses = craneLib.mkCargoDerivation (source // {
+        pname = "curiosa-licenses";
+        src = craneLib.mkDummySrc {
+          inherit (source) src;
+          extraDummyScript = ''
+            cp ${./licenses.sh} $out/licenses.sh
+            cp ${./deny.toml} $out/deny.toml
+            mkdir -p $out/flatpak $out/crates/curiosa/{fonts,icons}
+            cp ${./flatpak/LGPL-2.1.txt} $out/flatpak/LGPL-2.1.txt
+            cp ${./crates/curiosa/fonts/OFL.txt} $out/crates/curiosa/fonts/OFL.txt
+            cp ${./crates/curiosa/fonts/OFL-Alegreya.txt} $out/crates/curiosa/fonts/OFL-Alegreya.txt
+            cp ${./crates/curiosa/icons/LICENSE} $out/crates/curiosa/icons/LICENSE
+            # Crane leaves this out, but cargo-about only skips our own crates because of it.
+            sed -i 's/^\[package\]$/&\npublish = false/' $out/crates/*/Cargo.toml $out/plugins/*/Cargo.toml
+          '';
+        };
+        cargoArtifacts = null;
+        nativeBuildInputs = [ pkgs.cargo-about pkgs.jq ];
+        buildPhaseCargoCommand = "bash ./licenses.sh linux licenses.json";
+        installPhaseCommand = "cp licenses.json $out";
+        doInstallCargoArtifacts = false;
+      });
+
       app = source // {
         pname = "curiosa";
         cargoExtraArgs = "--locked -p curiosa";
@@ -325,6 +351,7 @@
 
       wrapperArguments = [
         "--set" "CURIOSA_PLUGINS" "${plugins}"
+        "--set" "CURIOSA_LICENSES" "${licenses}"
         "--set" "GST_PLUGIN_SYSTEM_PATH_1_0" (pkgs.lib.makeSearchPath "lib/gstreamer-1.0" (map pkgs.lib.getLib gstreamer))
         # Apart from the system's GStreamer, which has other plugins.
         "--run" "export GST_REGISTRY=\"\${XDG_CACHE_HOME:-$HOME/.cache}/curiosa/gstreamer.bin\""

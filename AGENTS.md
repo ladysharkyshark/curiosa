@@ -71,8 +71,7 @@ With `RUSTFLAGS=-Dwarnings` and `RUSTDOCFLAGS=-Dwarnings`, as in CI. Also run:
 | `curiosa-video` | `./test-asan.sh` |
 | `curiosa-core` | `./android.sh` |
 | `android` or `curiosa-android` | `android/build.sh :app:lintRelease :app:testSampleUnitTest` |
-| `flake.nix` or dependencies | `nix build` |
-| Rust dependencies | `./licenses.sh` |
+| `flake.nix`, `licenses.sh` or dependencies | `nix build` |
 
 While you fix something, only repeat the tests that failed. A change to documents needs none of this.
 

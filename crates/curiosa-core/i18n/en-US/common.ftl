@@ -18,6 +18,7 @@ load-again = Load again
 log-in = Log in
 # $site (String)
 log-in-to = Log in to { $site }
+open = Open
 pause = Pause
 play = Play
 remove = Remove

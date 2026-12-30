@@ -48,6 +48,7 @@ mod plugin;
 mod plugin_log;
 mod plugin_settings;
 mod plugins;
+pub mod project;
 mod repo;
 pub mod search;
 mod sends;

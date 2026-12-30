@@ -41,7 +41,7 @@ fun LicensesPage(below: PaddingValues, onBack: () -> Unit) {
     }
 }
 
-/** What is inside the app: the libraries found by Gradle, and those listed by licenses.sh. */
+/** What is inside the app: the libraries found by Gradle, and those listed by licenses.sh during the build. */
 private fun loadLibraries(resources: Resources): Libs {
     fun read(@RawRes list: Int) =
         Libs.Builder()

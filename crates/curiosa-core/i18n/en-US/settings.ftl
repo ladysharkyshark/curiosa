@@ -2,6 +2,7 @@
 
 privacy-tab = Privacy and backup
 keys-tab = Playback and keys
+about-tab = About
 
 ## Incognito
 
@@ -96,6 +97,17 @@ setting-at-once = At the same time
 ## About Curiosa
 
 about = About Curiosa
+    .details = Its version, its source code, and the licenses of what is inside
+# $version (String)
+about-version = Version { $version }
+news = What is new
+    .details = The changes in each version
+source-code = Source code
+    .details = Curiosa is free software under the Apache License 2.0
+report-problem = Report a problem
+    .details = On GitHub, where everyone can read it
+report-security = Report a security problem
+    .details = Only the people who work on Curiosa can read it
 licenses = Licenses
     .details = Of the free software, fonts and icons inside the app
     .open = Show

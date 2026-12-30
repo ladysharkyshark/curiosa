@@ -45,7 +45,6 @@ import io.github.ladysharkyshark.curiosa.core.logText
 import io.github.ladysharkyshark.curiosa.core.qualityName
 import io.github.ladysharkyshark.curiosa.labels
 import io.github.ladysharkyshark.curiosa.shareFile
-import io.github.ladysharkyshark.curiosa.version
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -105,10 +104,7 @@ fun SettingsPage(curiosa: Curiosa, below: PaddingValues, onOpen: (Page) -> Unit,
             Line(labels.log, labels.logDetails) {
                 onOpen(Page.Log)
             }
-            Heading(labels.about)
-            // For people who report a problem.
-            Muted("Curiosa ${context.version()}", Modifier.padding(EDGE, 8.dp))
-            Line(labels.licenses, labels.licensesDetails) { onOpen(Page.Licenses) }
+            Line(labels.about, labels.aboutDetails) { onOpen(Page.About) }
         }
     }
     val choice = @Composable { words: String, isChosen: Boolean, new: Settings ->
