@@ -34,6 +34,22 @@ GStreamer 1.28.9, Weston 16.0.0 and niri 26.04.
   headers to send. `announce_from` in `player.rs` does. Some of PornHub's servers refuse requests
   without a `User-Agent`.
 
+## Delayed pictures in headless Weston
+
+Weston 16 uses `CLOCK_MONOTONIC_RAW` for presentation on its headless output. With Mesa 26.3.3,
+the Vulkan driver [converts presentation feedback](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.3/src/vulkan/wsi/wsi_common_wayland.c#L3130)
+to `CLOCK_MONOTONIC` and sends the next FIFO target back without converting it to
+[Weston's clock](https://wayland.app/protocols/commit-timing-v1#wp_commit_timer_v1:request:set_timestamp).
+When the first clock lags by several seconds, the black loading picture can cover a whole HLS
+segment even as GStreamer keeps sending frames underneath it. The headless tests print the
+difference between the clocks because it varies by machine and over time.
+
+For [#68](https://github.com/ladysharkyshark/curiosa/issues/68), only test apps running directly
+in Weston set `MESA_VK_WSI_DEBUG=nowlts`. This keeps FIFO but skips the timestamps. To check
+whether a newer Mesa still needs it, remove that setting and run the `joined_hls` tests with
+`WAYLAND_DEBUG=client` when the clocks differ. The first `wp_commit_timer_v1.set_timestamp`
+should be about one refresh after the first presentation feedback, even then.
+
 ## Our patches
 
 | Patch in `nix` | Why | Until |

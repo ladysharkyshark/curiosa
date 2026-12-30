@@ -39,6 +39,7 @@ wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
 [dev-dependencies]
 iced = { version = "0.14.0", default-features = false, features = ["tokio"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+rustix = { version = "1", features = ["time"] }
 tempfile = "3"
 # Tells when nobody has done anything for a while.
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
