@@ -113,6 +113,13 @@ in the table at the top of the [roadmap](../ROADMAP.md).
 - Problems are found from logs, not by trying to repeat them on the real sites.
 - HDR to SDR conversion is for later, and should use something that exists.
 
+**Colors of videos on Linux**
+
+- The app can correct them on desktops that show them wrong. In power saving mode it pauses, and people can also let it
+  pause on battery. Only `power-profiles-daemon` is supported for that. Without it, the switch is grayed out and says why.
+- Videos in HD that don't say which colors they use count as BT.709 in the app. In the video library, that guess is an
+  option, and off.
+
 ## Chosen on the way
 
 Nobody objected to these, but the owner didn't pick them either. They can change if there is a reason.
@@ -165,3 +172,5 @@ Nobody objected to these, but the owner didn't pick them either. They can change
 - A new app first shows one page, on Linux and Android: that it is for adults, the sites with switches, and a button
   to go on (2026-12-30). Nothing asks the sites or looks for updates of plugins before that. The page only has sites
   that work without a login or a server. Only new libraries show it, so nobody sees it after an update.
+- Correcting the colors is on from the start, and pausing on battery is off. The switches only show on desktops that need
+  them, below "Playback and keys", because a tab of their own would be empty everywhere else.

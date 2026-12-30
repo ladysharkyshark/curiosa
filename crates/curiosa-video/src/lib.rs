@@ -8,6 +8,7 @@ mod subtitles;
 mod wayland;
 mod widget;
 
+pub use color::{ColorSupport, color_support};
 pub use player::{Error, ErrorKind, Event, Memory, State, Video, VideoBuilder};
 pub use renderer::{Compositor, Renderer, Surface};
 pub use subtitles::SubtitleTrack;

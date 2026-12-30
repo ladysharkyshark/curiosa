@@ -12,6 +12,7 @@ use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformati
 use iced_wgpu::primitive;
 use raw_window_handle::HasWindowHandle;
 
+use crate::color;
 use crate::hole::Hole;
 use crate::player::{Error, Player};
 use crate::wayland::{Area, Display, Rect};
@@ -113,7 +114,11 @@ impl graphics::Compositor for Compositor {
             backend,
         )
         .await?;
-        Ok(Self { inner, display: Display::new(display).map(Arc::new) })
+        let display = Display::new(display).map(Arc::new);
+        if let Ok(display) = &display {
+            color::remember(display);
+        }
+        Ok(Self { inner, display })
     }
 
     fn create_renderer(&self) -> Renderer {

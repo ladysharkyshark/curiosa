@@ -159,15 +159,30 @@ pub struct VideoBuilder {
     subtitles: Option<String>,
     headers: Headers,
     rgb_for_bt709: bool,
+    bt709_for_untagged_hd: bool,
 }
 
 impl VideoBuilder {
     /// Converts compatible BT.709 NV12 DMA-BUF frames to RGB on the GPU before sending them to
     /// Wayland. This helps on compositors that do not use the video's matrix and range. It costs
     /// extra GPU time and is off by default. Playback uses its usual path when the converter or
-    /// a compatible RGB DMA-BUF format is unavailable.
+    /// a compatible RGB DMA-BUF format is unavailable, and when the compositor says that it can show
+    /// BT.709 itself. [`color_support`](crate::color_support) tells which of these it is.
     pub fn rgb_for_bt709(mut self, enabled: bool) -> Self {
         self.rgb_for_bt709 = enabled;
+        self
+    }
+
+    /// Whether video in HD that doesn't say which colors it uses counts as BT.709. Off by default, because it
+    /// is a guess: one that uses BT.601 would get wrong colors. mpv guesses the same, for video that is at
+    /// least 1280 pixels wide or more than 576 high.
+    ///
+    /// A compositor that can show BT.709 itself is then told so. For others, this only matters together with
+    /// [`rgb_for_bt709`](Self::rgb_for_bt709).
+    ///
+    /// Video that only names the matrix of BT.709 doesn't need this.
+    pub fn bt709_for_untagged_hd(mut self, enabled: bool) -> Self {
+        self.bt709_for_untagged_hd = enabled;
         self
     }
 
@@ -276,6 +291,7 @@ pub(crate) struct Player {
     pipeline: gst::Element,
     volume: gst::Element,
     rgb_for_bt709: bool,
+    bt709_for_untagged_hd: bool,
     control: Mutex<Control>,
     /// Separate from `control`, because GStreamer's threads change it, and `control` is locked while
     /// waiting for them. If both are needed, `control` is locked first.
@@ -362,11 +378,13 @@ impl Video {
             subtitles: None,
             headers: Headers::default(),
             rgb_for_bt709: false,
+            bt709_for_untagged_hd: false,
         }
     }
 
     fn create(builder: VideoBuilder) -> Result<Self, Error> {
-        let VideoBuilder { uri, subtitles, headers, rgb_for_bt709 } = builder;
+        let VideoBuilder { uri, subtitles, headers, rgb_for_bt709, bt709_for_untagged_hd } =
+            builder;
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
         gst::init().map_err(|error| Error::new(ErrorKind::MissingPlugin, error.to_string()))?;
@@ -408,6 +426,7 @@ impl Video {
             pipeline,
             volume,
             rgb_for_bt709,
+            bt709_for_untagged_hd,
             control: Mutex::new(Control {
                 screen: None,
                 failed_window: None,
@@ -1069,6 +1088,7 @@ impl Player {
         let handle = handle
             .window_handle()
             .map_err(|error| Error::new(ErrorKind::Display, error.to_string()))?;
+        let knows_bt709 = display.knows_bt709;
         let stage = Stage::new(display, handle)?;
         let sink = stage.sink()?;
         set_area(&sink, area, area.visible);
@@ -1082,7 +1102,15 @@ impl Player {
             let _ = self.pipeline.set_state(gst::State::Null);
         }
         self.subtitles().stop();
-        let video_sink = if self.rgb_for_bt709 { color::rgb_sink(&sink) } else { None };
+        let guess = self.bt709_for_untagged_hd;
+        let video_sink = if knows_bt709 {
+            color::tell(&sink, guess);
+            None
+        } else if self.rgb_for_bt709 {
+            color::rgb_sink(&sink, guess)
+        } else {
+            None
+        };
         self.pipeline.set_property("video-sink", video_sink.as_ref().unwrap_or(&sink));
         stage.show();
         control.screen = Some(Screen { window, stage, sink, area, visible: true, awake: None });

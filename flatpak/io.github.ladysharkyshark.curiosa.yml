@@ -12,6 +12,8 @@ finish-args:
   - --socket=wayland
   - --socket=pulseaudio
   - --device=dri
+  # To ask power-profiles-daemon whether the computer saves power. The desktop portal can't tell when that isn't there.
+  - --system-talk-name=org.freedesktop.UPower.PowerProfiles
   - --env=CURIOSA_PLUGINS=/app/share/curiosa/plugins
   - --env=CURIOSA_LICENSES=/app/share/curiosa/licenses.json
   # Where downloads go, unless someone chooses another folder.

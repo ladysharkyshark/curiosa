@@ -17,7 +17,7 @@ use crate::card::{self, Names};
 use crate::discussion::Discussion;
 use crate::look::{self, Icon};
 use crate::pictures::Pictures;
-use crate::{Element, PADDING, downloads, list, niches, words};
+use crate::{Element, PADDING, colors, downloads, list, niches, words};
 
 pub const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 /// Narrower pages have everything below each other.
@@ -430,6 +430,9 @@ impl Watch {
             }),
         };
         let Some(builder) = builder else { return };
+        let corrects = colors::corrects(&self.core.library().settings());
+        // Most videos of the sites don't say which colors they use.
+        let builder = builder.rgb_for_bt709(corrects).bt709_for_untagged_hd(true);
         let video = match builder.build() {
             Ok(video) => video,
             Err(error) => {

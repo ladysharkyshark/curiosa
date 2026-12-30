@@ -57,6 +57,8 @@ CI builds it on every push, and keeps the file at the bottom of the page of the 
 - Logins can only be copied from browsers like Firefox. Those like Chromium need the desktop's keyring, which has every
   password in it. The owner decided to skip that for now.
 - It has a library of its own, below `~/.var/app`. Export and import move the history, subscriptions and playlists.
+- It may talk to `power-profiles-daemon`, only to ask for the power mode. The desktop portal also tells that, but not when
+  the service is missing, and the settings have to say so.
 - An unfinished download is a hidden file in the folder where the video will be, as without Flatpak.
 
 ## Checked on a real GPU
