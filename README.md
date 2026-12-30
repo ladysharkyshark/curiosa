@@ -56,11 +56,15 @@ For adults only. Curiosa is young, and some things haven't been tried much. If s
 [latest release](https://github.com/ladysharkyshark/curiosa/releases/latest). To get updates by themselves, add
 `https://github.com/ladysharkyshark/curiosa` to [Obtainium](https://obtainium.imranr.dev) instead.
 
-**Linux:** you need a 64-bit PC (x86-64) with Wayland, and [Flatpak](https://flatpak.org/setup/). Download the
-`.flatpak` file from the [latest release](https://github.com/ladysharkyshark/curiosa/releases/latest), and open it or
-run `flatpak install --user` with it. The first time, Flatpak also downloads up to 1 GB from Flathub, if other apps
-haven't brought it already. Curiosa doesn't update by itself, so install the next version the same way. It can copy
-logins from Firefox, LibreWolf, Zen, and Floorp, but not from browsers like Chromium.
+**Linux:** you need a 64-bit PC (x86-64) with Wayland, and [Flatpak](https://flatpak.org/setup/):
+
+```sh
+flatpak install --user https://ladysharkyshark.github.io/curiosa/curiosa.flatpakref
+```
+
+The first time, Flatpak also downloads up to 1 GB from Flathub, if other apps haven't brought it already. New versions
+come with `flatpak update`. If you have 0.6.0 or older, [switch over once](docs/flatpak.md#updates); your library and
+logins stay. Curiosa can copy logins from Firefox, LibreWolf, Zen, and Floorp, but not from browsers like Chromium.
 
 With [Nix](https://nixos.org/download/) and [flakes](https://wiki.nixos.org/wiki/Flakes), this downloads, builds,
 and starts it instead, which takes a while the first time:

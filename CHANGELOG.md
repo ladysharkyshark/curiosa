@@ -3,13 +3,16 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
-## Next
+## 0.7.0
 
 - Linux: some desktops, such as niri, show HD videos in slightly wrong colors. Curiosa corrects them now, if your graphics
   card can do that. It uses a little more power, so it pauses in power saving mode. You can also let it pause on battery,
   or turn it off, below "Playback and keys" in the settings.
 - Linux: some desktops that can show these colors themselves, such as sway with Vulkan, got them wrong for videos that don't
   say which colors they use. That is fixed.
+- Linux: the Flatpak gets new versions with `flatpak update`. If you have an older one, you have to
+  [switch over once](https://github.com/ladysharkyshark/curiosa/blob/master/docs/flatpak.md#updates). Your library and
+  logins stay.
 
 ## 0.6.0
 
