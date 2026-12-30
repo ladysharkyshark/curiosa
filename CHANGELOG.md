@@ -3,7 +3,7 @@
 For people who use Curiosa. Each version's part becomes the text of its release on GitHub.
 How to write here and when to release is in [docs/releasing.md](docs/releasing.md).
 
-## Next
+## 0.6.0
 
 - The first time Curiosa opens, it says that it is for adults, and shows the sites that it uses, so that you can turn
   some off. Nothing is loaded from them before you go on. If you already use Curiosa, you won't see this page.

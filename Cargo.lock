@@ -1389,7 +1389,7 @@ dependencies = [
 
 [[package]]
 name = "curiosa"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "argon2",
  "curiosa-core",
@@ -1414,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "curiosa-android"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "curiosa-core",
  "curiosa-made-up",
