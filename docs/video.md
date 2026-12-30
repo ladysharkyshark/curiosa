@@ -110,6 +110,7 @@ and measurements came from headless compositors.
 
 Library callers can opt in per video with `VideoBuilder::rgb_for_bt709(true)`. It switches NV12
 DMA-BUF explicitly tagged BT.709 to a single VA-API RGB conversion when the frame is within the
-processor's limits and the processor and sink agree on an RGB format and modifier. Other inputs use
-the usual path. The example player enables the option with `CURIOSA_RGB_FOR_BT709=1`. The Curiosa
-settings control is tracked in [#67](https://github.com/ladysharkyshark/curiosa/issues/67).
+processor's limits and the processor and sink agree on both the NV12 input and RGB output formats
+and modifiers. This lets the sink still accept the frame if conversion is skipped. The example player
+enables the option with `CURIOSA_RGB_FOR_BT709=1`. The Curiosa settings control is tracked in
+[#67](https://github.com/ladysharkyshark/curiosa/issues/67).

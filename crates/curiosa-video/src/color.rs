@@ -9,7 +9,7 @@ pub(crate) fn rgb_sink(sink: &gst::Element) -> Option<gst::Element> {
     let source = processor.static_pad("src")?.query_caps(None);
     let destination = sink.static_pad("sink")?.query_caps(None);
     let rgb = formats(&source.intersect(&destination), &["AR24", "XR24", "AB24", "XB24"]);
-    let input = bt709_input(&processor.static_pad("sink")?.query_caps(None));
+    let input = bt709_input(&processor.static_pad("sink")?.query_caps(None), &destination);
     if rgb.is_empty() || input.is_empty() {
         return None;
     }
@@ -62,12 +62,15 @@ fn rgb_switch(convert: &impl IsA<gst::Element>, input: gst::Caps) -> Option<gst:
     Some(switch)
 }
 
-fn bt709_input(processor: &gst::CapsRef) -> gst::Caps {
-    let nv12 = formats(processor, &["NV12"]);
+fn bt709_input(processor: &gst::CapsRef, destination: &gst::CapsRef) -> gst::Caps {
+    // Decoders can choose a DMA-BUF modifier before providing colorimetry. Any advertised
+    // input must also work as passthrough if the negotiated caps do not qualify for conversion.
+    let shared = processor.intersect(destination);
+    let nv12 = formats(&shared, &["NV12"]);
     if nv12.is_empty() {
         return gst::Caps::new_empty();
     }
-    processor.intersect(&dma_caps(nv12).field("colorimetry", "bt709").build())
+    shared.intersect(&dma_caps(nv12).field("colorimetry", "bt709").build())
 }
 
 fn dma_caps(formats: Vec<String>) -> gst::caps::Builder<gst::caps::HasFeatures> {
@@ -129,7 +132,7 @@ mod tests {
                          width=(int)[1,1920],height=(int)[1,1080]"
             .parse::<gst::Caps>()
             .unwrap();
-        let input = bt709_input(&processor);
+        let input = bt709_input(&processor, &processor);
         let switch = rgb_switch(&convert, input).unwrap();
         let path =
             switch.dynamic_cast_ref::<gst::ChildProxy>().unwrap().child_by_name("path0").unwrap();
@@ -161,5 +164,26 @@ mod tests {
         input.set_active(false).unwrap();
         switch.set_state(gst::State::Null).unwrap();
         sink.set_active(false).unwrap();
+    }
+
+    #[test]
+    fn advertises_only_nv12_modifiers_the_sink_can_import() {
+        gst::init().unwrap();
+        let caps = |formats| dma_caps(formats).build();
+        let destination = caps(vec!["NV12:0x02".into(), "AR24:0x03".into()]);
+        let rgb = caps(vec!["AR24:0x03".into()]);
+        assert_eq!(formats(&rgb.intersect(&destination), &["AR24"]), ["AR24:0x03"]);
+
+        let output =
+            gst::ElementFactory::make("capsfilter").property("caps", &destination).build().unwrap();
+        let convert = gst::ElementFactory::make("identity").build().unwrap();
+        let processor = caps(vec!["NV12:0x01".into()]);
+        let input = bt709_input(&processor, &destination);
+        let switch = rgb_switch(&convert, input).unwrap();
+        switch.link(&output).unwrap();
+
+        // The decoder can query formats before producing caps with a colorimetry field.
+        let upstream = switch.static_pad("sink").unwrap().query_caps(None);
+        assert_eq!(formats(&upstream, &["NV12"]), ["NV12:0x02"]);
     }
 }
